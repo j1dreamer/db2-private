@@ -14,7 +14,7 @@ def private_admin_peer(peer,networks):
  except ValueError:return False
  return any(ip.version==n.version and ip in n for n in networks)
 
-def admin_path(path):return path=='/admin'or path.startswith('/admin/')or path in('/admin.css','/admin.js','/db2test','/db2test/')or path.startswith('/assets/')
+def admin_path(path):return path=='/admin'or path.startswith('/admin/')or path in('/admin.css','/admin.js')or path.startswith('/db2test')or path.startswith('/assets/')
 
 class AttemptLimiter:
  def __init__(self,limit,seconds=60,capacity=4096):self.limit=limit;self.seconds=seconds;self.capacity=capacity;self.rows=OrderedDict()
@@ -56,7 +56,7 @@ def middleware(networks=None):
     sockets[source]-=1
     if not sockets[source]:sockets.pop(source,None)
   if admin_path(req.path)or req.path=='/':
-   script_policy="'self' 'unsafe-inline'"if req.path in('/db2test','/db2test/')else"'self'"
+   script_policy="'self'" 
    response.headers.update({'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Cache-Control':'no-store','Content-Security-Policy':f"default-src 'self'; script-src {script_policy}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
   return response
  return guard

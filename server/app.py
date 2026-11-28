@@ -308,7 +308,7 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
     async def admin_css(req):return web.FileResponse(ROOT/'web/admin.css')
     async def admin_js(req):return web.FileResponse(ROOT/'web/admin.js')
     app.router.add_get('/admin',admin_page);app.router.add_static('/assets/',ROOT/'web/assets');app.router.add_get('/admin.css',admin_css);app.router.add_get('/admin.js',admin_js)
-    app.router.add_get('/db2test',draft_page);app.router.add_get('/db2test/',draft_page)
+    app.router.add_get('/db2test',draft_page);app.router.add_get('/db2test/',draft_page);app.router.add_static('/db2test/static/',ROOT/'draft-studio')
     async def close(app):
         if liveops_task and not liveops_task.done():
             liveops_task.cancel();await asyncio.gather(liveops_task,return_exceptions=True)

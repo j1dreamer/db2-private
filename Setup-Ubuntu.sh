@@ -86,7 +86,7 @@ curl --fail --location --retry 3 "https://codeload.github.com/j1dreamer/db2-priv
 mkdir "$work/app"
 tar -xzf "$work/source.tar.gz" --strip-components=1 -C "$work/app" \
  "db2-private-$REF/server" "db2-private-$REF/web" "db2-private-$REF/tables" \
- "db2-private-$REF/client" "db2-private-$REF/analysis/route-coverage.json" \
+ "db2-private-$REF/client" "db2-private-$REF/draft-studio" "db2-private-$REF/analysis/route-coverage.json" \
  "db2-private-$REF/deploy" "db2-private-$REF/requirements.txt" "db2-private-$REF/tools/public_proxy.py"
 id db2 >/dev/null 2>&1 || useradd --system --home-dir /var/lib/db2 --shell /usr/sbin/nologin db2
 # Probe as the service account, not root, before stopping an existing server.
