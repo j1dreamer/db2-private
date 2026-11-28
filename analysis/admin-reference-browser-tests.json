@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "flows": [
+    "separate-vip-pool-and-unset-photo-rates",
+    "58-cell-editor-and-event-to-reward-toggle",
+    "sp-gogeta-reference-parameters",
+    "inactive-ruins-shop-event-limits",
+    "mobile-reference-catalog"
+  ],
+  "errors": [],
+  "dataset": "isolated temporary SQLite, never the running user database"
+}

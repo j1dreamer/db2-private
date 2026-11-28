@@ -180,7 +180,10 @@
     "auto.defaultRecord": "Recorded actions",
     "connection.loading": "Connecting to server…",
     "bag.titleUnlocked": "Title unlocked. Select it in your player profile.",
-    "bag.frameUnlocked": "New frame unlocked."
+    "bag.frameUnlocked": "New frame unlocked.",
+    "tools.title": "Game tools",
+    "tools.speed": "Speed · 1–10×",
+    "tools.auto": "Auto click"
   },
   "vi": {
     "ui.001": "×",
@@ -363,6 +366,9 @@
     "auto.defaultRecord": "Ghi thao tác",
     "connection.loading": "Đang kết nối server...",
     "bag.titleUnlocked": "Đã mở danh hiệu. Chọn trong hồ sơ nhân vật để dùng.",
-    "bag.frameUnlocked": "Đã mở khung ảnh mới."
+    "bag.frameUnlocked": "Đã mở khung ảnh mới.",
+    "tools.title": "Công cụ game",
+    "tools.speed": "Tăng tốc · 1–10×",
+    "tools.auto": "Auto click"
   }
 }

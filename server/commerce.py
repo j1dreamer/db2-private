@@ -26,6 +26,7 @@ EXCHANGES={
  'exchange2':{'list':[{'id':1,'getDesc':'120x1','needDesc':'119x5','maxBuyTimes':1}]},
  'exchange4':{'moneyId':105,'list':[{'id':1,'entityId':23001,'count':10,'price':100,'maxBuyTimes':5,'extra':{}}]},
  'spWishExchange':{'moneyId':116,'list':[{'id':1,'entityId':120,'count':1,'price':100,'maxBuyTimes':3,'extra':{}}]},
+ 'privateRuins':{'moneyId':93,'exchangeId':2,'name':'Ancient Ruins Exchange','limitPeriod':'event','isDreamExchange':True,'priority':20,'enabled':False,'list':[{'id':i,'entityId':k,'count':count,'price':price,'maxBuyTimes':limit,'extra':{}}for i,(k,count,price,limit)in enumerate([(604,1,888,1),(724,1,200,10),(601,1,888,1),(60005,1,150,5),(60006,1,666,3),(60007,2000,100,20)],1)]},
  'privateGuild':{'moneyId':107,'exchangeId':1,'name':'Vật phẩm bang','isDreamExchange':True,'priority':10,'list':[{'id':1,'entityId':21001,'count':5,'price':100,'maxBuyTimes':5,'extra':{}}]},
 }
 
@@ -42,6 +43,12 @@ def catalog(p,store=None):
         if str(ident)in result:result[str(ident)].update({flag:1,'gem':1,'dailyGem':daily})
     return result
 
+def exchange_counts(p,name,config,ident):
+    if config.get('limitPeriod','daily')=='event':
+        from .liveops import window
+        period=name+':'+str(window(config)['start']);return p['privateCommerce'].setdefault('eventCounts',{}).setdefault(period,{}),str(ident)
+    return p['privateCommerce']['counts'],name+':'+str(ident)
+
 def refresh(p,store=None):
     import json
     before=json.dumps(p,sort_keys=True);private=p.setdefault('privateCommerce',{})
@@ -57,8 +64,9 @@ def refresh(p,store=None):
             w=window(config);value.update(start_time=w['start']*1000,end_time=w['end']*1000)
         if not active(config):value.update(start_time=0,end_time=1)
         value.setdefault('name',name);value.setdefault('desc','Vật phẩm đổi trong server riêng');value.setdefault('resId',126);value.setdefault('priority',300)
-        for row in value['list']:row['buyTimes']=private['counts'].get(name+':'+str(row['id']),0)
-        if name=='privateGuild':p['activity'].setdefault('exchangeMap',{})['1']=value
+        for row in value['list']:
+            counts,entry=exchange_counts(p,name,config,row['id']);row['buyTimes']=counts.get(entry,0)
+        if name in ('privateGuild','privateRuins'):p['activity'].setdefault('exchangeMap',{})[str(config['exchangeId'])]=value
         else:p['activity'][name]=value
     # Legacy daily vouchers get their first server expiry at the next midnight.
     for item in p['bag']['items'].values():
@@ -87,8 +95,7 @@ def purchase(p,action,args,store=None):
 
 def exchange(p,action,args,store=None):
     if action=='exchange':
-        if integer(args.get('exchangeId'),'Nhóm đổi',1)!=1:raise ValueError('Nhóm đổi không tồn tại')
-        name='privateGuild'
+        group=integer(args.get('exchangeId'),'Nhóm đổi',1,2);name={1:'privateGuild',2:'privateRuins'}[group]
     else:name={'exchangeBuy':'exchange','exchange2Buy':'exchange2','exchange4Buy':'exchange4','spWishExchangeBuy':'spWishExchange'}[action]
     from .economy import exchanges,active
     config=exchanges(store)[name]
@@ -96,13 +103,13 @@ def exchange(p,action,args,store=None):
     ident=integer(args.get('id'),'Mã vật phẩm đổi',1);row=next((r for r in config['list']if r['id']==ident),None)
     if not row:raise ValueError('Vật phẩm đổi không tồn tại')
     if name=='privateGuild'and not p.get('guildId'):raise ValueError('Đổi vật phẩm bang cần gia nhập bang')
-    key=name+':'+str(ident);used=p['privateCommerce']['counts'].get(key,0)
+    counts,key=exchange_counts(p,name,config,ident);used=counts.get(key,0)
     if used>=row['maxBuyTimes']:raise ValueError('Đã hết lượt đổi hôm nay')
     if name=='exchange2':
         for cost in description(row['needDesc']):consume(p,cost['entityId'],cost['count'])
         rewards=description(row['getDesc'])
     else:consume(p,config['moneyId'],row['price']);rewards=[{'entityId':row['entityId'],'count':row['count'],'extra':row['extra']}]
-    result=grant(p,rewards);p['privateCommerce']['counts'][key]=used+1;return result
+    result=grant(p,rewards);counts[key]=used+1;return result
 
 def handle(store,account,route,args):
     if route not in ROUTES:raise ValueError('Đổi vật phẩm không tồn tại')

@@ -1,0 +1,27 @@
+{
+  "build": 19,
+  "source_commit_before_changes": "e97803e23a3e2bd5ccb92026e334709331d04542",
+  "packagedBridgeAndAwake20Verified": true,
+  "downloadedJavaScriptRemainsDisabled": true,
+  "reconstructedPatchesMatchFullFiles": true,
+  "iosRequiresResigning": true,
+  "nativeDeviceTested": false,
+  "files": {
+    "DB2-ENG-SPSSS-v19-unsigned.ipa": {
+      "bytes": 511150334,
+      "sha256": "09f2e17d6ea63d31966f7fedf074cd3bc46f51c2d88c1ff848b816180fd6c5e2"
+    },
+    "DB2-ENG-SPSSS-v19.apk": {
+      "bytes": 525362076,
+      "sha256": "4e6411f4d51d85c52ca138db3af2041fa785916107eab98d4e9e22511b5e26e1"
+    },
+    "Client-ENG-SPSSS-IOS-v19.zip": {
+      "bytes": 3648120,
+      "sha256": "13ce3604c1a6367b0fdc9934848f2c8efc5ef946ad0019f4c38801a09de867af"
+    },
+    "Client-ENG-SPSSS-Android-v19.zip": {
+      "bytes": 5324473,
+      "sha256": "27e7b8081c613ecb0facdfdfb95aa10b87e5f017526bb33dccc36e89b53c6915"
+    }
+  }
+}

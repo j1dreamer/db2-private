@@ -90,6 +90,9 @@ def save(store,body):
   name=body.get('name')
   if name not in EXCHANGES:raise ValueError('Nhóm đổi không tồn tại')
   value={'enabled':body.get('enabled',True),'list':[]}
+  value['limitPeriod']=body.get('limitPeriod',exchanges(store)[name].get('limitPeriod','daily'))
+  if value['limitPeriod']not in ('daily','event'):raise ValueError('Chu kỳ giới hạn cần daily hoặc event')
+  if value['limitPeriod']=='event'and value['enabled']and not body.get('schedule'):raise ValueError('Giới hạn theo sự kiện cần lịch bắt đầu/kết thúc')
   if name!='exchange2':
    value['moneyId']=integer(body.get('moneyId',EXCHANGES[name]['moneyId']),'Tiền đổi',1);entity(value['moneyId'])
    if entity(value['moneyId'])['type']=='role':raise ValueError('Không dùng tướng trong đội làm tiền đổi')

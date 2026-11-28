@@ -1,0 +1,29 @@
+{
+  "focusedRegression": {
+    "tests": 78,
+    "passed": true,
+    "seconds": 47.913
+  },
+  "browser": "analysis/admin-reference-browser-tests.json",
+  "toolbox": {
+    "functions": [
+      "speed",
+      "auto"
+    ],
+    "size": [
+      248,
+      188
+    ],
+    "speedPanelSize": [
+      300,
+      200
+    ],
+    "fullScreenInputBlocker": false
+  },
+  "referenceSource": "user-supplied screenshots",
+  "visibleBoardCellsImported": 17,
+  "editableBoardCells": 58,
+  "hiddenRatesFabricated": false,
+  "referenceShopEnabledByDefault": false,
+  "nativeDeviceTested": false
+}

@@ -42,7 +42,7 @@ def stamp(store):
   if 'start'in cfg:rows.append((key,liveops.window(cfg,now)))
  day=datetime.datetime.fromtimestamp(now,liveops.ZONE).date().isoformat()
  from .lobby import stamp as lobby_stamp
- return hashlib.sha256(json.dumps([lobby_stamp(store),store.db.execute("SELECT coalesce(sum(version),0)FROM ops_records WHERE key LIKE 'activity:%'OR key LIKE 'event-revision:%'OR key='wheel-prizes'OR key='sp-banners'OR key LIKE 'economy:%'").fetchone()[0],day,rows],sort_keys=True).encode()).hexdigest()
+ return hashlib.sha256(json.dumps([lobby_stamp(store),store.db.execute("SELECT coalesce(sum(version),0)FROM ops_records WHERE key LIKE 'activity:%'OR key LIKE 'event-revision:%'OR key LIKE 'wheel-prizes%'OR key='sp-banners'OR key LIKE 'economy:%'").fetchone()[0],day,rows],sort_keys=True).encode()).hexdigest()
 
 class Admin:
  def __init__(self,store,token,online_ids,flush):self.store=store;self.token=token;self.online_ids=online_ids;self.flush=flush;self.started=time.time()
@@ -106,6 +106,9 @@ class Admin:
    for slot,r in p['bag']['items'].items():bag.append({**item_view(entities()[r['kindId']]),'slot':slot,'count':r['count'],'instance':r})
    for slot,r in p['team']['roles'].items():team.append({**item_view(entities()[r['kindId']]),'slot':slot,'count':1,'instance':r})
    return {'player':self.player_summary(p,self.online_ids()),'bag':bag,'team':team,'profile':p}
+  if path=='/admin/event-references':
+   from .event_references import catalog
+   return catalog()
   if path=='/admin/provenance':return provenance.summary()
   if path=='/admin/events':
    events=[self.event_view(e)for e in liveops.custom_events(s)if not e.get('deleted')];templates=self.templates()
@@ -149,8 +152,10 @@ class Admin:
    for field,label in (('boxes','Rương mốc'),('choices','Lựa chọn'),('tiles','Nhóm ô')):
     groups.extend({'label':f'{label} {i+1}','items':items}for i,items in enumerate((options or {}).get(field,[])))
    if (options or {}).get('lap'):groups.append({'label':'Qua một vòng','items':options['lap']})
+   for pos,items in (options or {}).get('board',{}).items():
+    if items!='event':groups.append({'label':'Ô '+pos,'items':items})
    if key.startswith('dial:'):
-    groups=[{'label':f'Ô quay {i+1}','items':[{'entityId':kind,'count':count,'extra':{}}]}for i,(kind,count,weight)in enumerate(liveops.prizes(self.store))]
+    groups=[{'label':f'Ô quay {i+1}','items':[{'entityId':kind,'count':count,'extra':{}}]}for i,(kind,count,weight)in enumerate(liveops.prizes(self.store,key.split(':',1)[1]))]
    result.append({'id':key,'title':title,'period':period,'enabled':cfg.get('enabled',True),'open':liveops.is_open(self.store,key),'description':cfg.get('description',''),'schedule':{k:cfg[k]for k in('start','end','repeat','until')}if'start'in cfg else None,'version':row[0]if row else 0,'rewards':reward_rows,'rewardGroups':groups,'options':options,'clientVisibility':'Nút vòng quay có thể còn hiện trên client cũ; server chặn lượt quay khi đóng'if key.startswith('dial:')else'Theo thời gian và dữ liệu activity của game'})
   return result
  def sp_data(self):
@@ -188,6 +193,13 @@ class Admin:
    try:r['parsed']=json.loads(r['detail'])
    except ValueError:r['parsed']={}
   return {'items':rows,'total':total,'page':page,'pages':max(1,math.ceil(total/limit)),'actions':[r[0]for r in self.store.db.execute('SELECT DISTINCT action FROM audit ORDER BY action')]}
+ def wheels(self):
+  from .activities import DIAL_COST
+  result=[]
+  for kind in [None,*DIAL_COST]:
+   key='wheel-prizes'+(':'+kind if kind else'');row=self.store.db.execute('SELECT version FROM ops_records WHERE key=?',(key,)).fetchone()
+   result.append({'type':kind or'','name':liveops.TEMPLATES['dial:'+kind][0]if kind else'Bảng chung / quay điểm','version':row[0]if row else 0,'currency':item_view(entities()[DIAL_COST[kind]])if kind else None,'custom':row is not None,'entries':[{'entityId':k,'count':n,'weight':w,'item':item_view(entities()[k])}for k,n,w in liveops.prizes(self.store,kind)]})
+  return result
  def gacha(self):
   from .gameplay import rows
   result=[]
@@ -196,7 +208,7 @@ class Admin:
    view=[{**r,'item':item_view(entities()[r['entityId']]),'probability':r['weight']/total}for r in custom]
    source=[r for r in rows('drop')if r['classId']==pool]
    result.append({'id':pool,'name':name,'custom':bool(custom),'entries':view,'sourceRows':source,'totalWeight':total})
-  return {'gachaSource':{'source':'longzhidao-client','gameId':17327,'matchesEngDropTable':True,'onlineRatesVerified':False},'pools':result,'wheelPrizes':[{'entityId':k,'count':n,'weight':w,'item':item_view(entities()[k])}for k,n,w in liveops.prizes(self.store)]}
+  return {'gachaSource':{'source':'longzhidao-client','gameId':17327,'matchesEngDropTable':True,'onlineRatesVerified':False},'pools':result,'wheelPrizes':[{'entityId':k,'count':n,'weight':w,'item':item_view(entities()[k])}for k,n,w in liveops.prizes(self.store)],'wheels':self.wheels()}
  async def post(self,req):
   self.auth(req)
   try:
@@ -256,7 +268,11 @@ class Admin:
     template=next(t for t in self.templates()if t['id']==b['id'])
     if len(cfg['rewards'])!=len(template['rewards']):raise ValueError('Cần giữ đúng số mốc thưởng của client')
    liveops.put(s,'activity:'+b['id'],cfg,b.get('version'));return
-  if a=='wheel_prizes':liveops.put(s,'wheel-prizes',liveops.validate_prizes(b['entries']));return
+  if a=='wheel_prizes':
+   from .activities import DIAL_COST
+   kind=b.get('type')or None
+   if kind is not None and(not isinstance(kind,str)or kind not in DIAL_COST):raise ValueError('Loại vòng quay không hợp lệ')
+   liveops.put(s,'wheel-prizes'+(':'+kind if kind else''),liveops.validate_prizes(b['entries']),b.get('version'));return
   if a in('giftcode','giftcode_save'):
    code=str(b['code']).strip();gem=int(b.get('gem',0));uses=int(b.get('max_uses',100));expires=int(b.get('expires',time.time()+30*86400));loot=liveops.rewards(b.get('rewards',[]),True);enabled=b.get('enabled',True)
    if a=='giftcode_save'and gem==0 and not loot:raise ValueError('Giftcode cần gem hoặc ít nhất một vật phẩm')

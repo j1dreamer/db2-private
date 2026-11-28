@@ -51,6 +51,15 @@
         });
         return e;
     };
+    U.floating = function(name,title,width,height,x,y){
+        var c=U.canvas();if(!c)return null;U.destroy(c.getChildByName(name));
+        var box=new cc.Node(name);box.parent=c;box.zIndex=32400;box.setContentSize(width,height);
+        var mx=Math.max(0,c.width/2-width/2-16),my=Math.max(0,c.height/2-height/2-16);
+        box.setPosition(Math.max(-mx,Math.min(mx,x||0)),Math.max(-my,Math.min(my,y||0)));box.addComponent(cc.BlockInputEvents);
+        var g=box.addComponent(cc.Graphics);g.fillColor=cc.color(16,25,40,250);g.roundRect(-width/2,-height/2,width,height,12);g.fill();
+        U.text(box,title,20,-20,height/2-28,width-90,34);U.button(box,'×',44,width/2-26,height/2-28,function(){U.destroy(box);},true);
+        return {box:box,shade:box};
+    };
     U.modal = function(name,title,width,height) {
         var canvas=U.canvas();if(!canvas)return null;
         if(window.DB2PrivateAuto){if(window.DB2PrivateAuto.beforeModal)window.DB2PrivateAuto.beforeModal();else{window.DB2PrivateAuto.finishRecord();window.DB2PrivateAuto.stop();}}

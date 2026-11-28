@@ -127,12 +127,21 @@ def validate_activity(name,body):
    tiles=options.get('tiles',[])
    if not isinstance(tiles,list)or len(tiles)!=4:raise ValueError('Cần 4 nhóm thưởng ô bàn cờ')
    out['options']={'tiles':[rewards(r)for r in tiles],'lap':rewards(options.get('lap',[]))}
+   board=options.get('board',{})
+   if not isinstance(board,dict)or len(board)>58:raise ValueError('Bàn cờ cần tối đa 58 ô')
+   out['options']['board']={}
+   for key,value in board.items():
+    if not str(key).isdigit()or not 1<=int(key)<=58:raise ValueError('Ô bàn cờ cần từ 1 đến 58')
+    out['options']['board'][str(int(key))]='event'if value=='event'else rewards(value)
   else:raise ValueError('Sự kiện này không có thiết lập nâng cao')
  return out
 
-def prizes(store):
+def prizes(store,kind=None):
  from .activities import PRIZES
- value=record(store,'wheel-prizes')
+ from .activities import DIAL_COST
+ if kind is not None and(not isinstance(kind,str)or kind not in DIAL_COST):raise ValueError('Loại vòng quay không hợp lệ')
+ value=record(store,'wheel-prizes:'+kind)if kind else None
+ if not value:value=record(store,'wheel-prizes')
  return [tuple(r)for r in value]if value else PRIZES
 
 def validate_prizes(rows):
@@ -171,6 +180,7 @@ def apply(store,p):
   if name=='dream'and options:
    from .activities import EVENT_TILES
    target['fillReward']=desc(options['lap']);target['rewardMap']={str(i):'event'if i in EVENT_TILES else desc(options['tiles'][(i-1)%4])for i in range(1,59)}
+   target['rewardMap'].update({key:'event'if value=='event'else desc(value)for key,value in options.get('board',{}).items()})
  # Old custom DTOs are removed with a tombstone by state.delta when disabled/deleted.
  for key in p.get('privateManagedEventIds',[]):maps.pop(key,None)
  ids=[]

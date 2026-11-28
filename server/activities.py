@@ -75,7 +75,7 @@ def refresh(store,p):
     maps['privateSpWish']=event('privateSpWish','spWish',ws,we,spReach,[],spClassId=55,maxLuck=20,costGem=300,costGemMaxTiems=10,rdDropListDesc=SP_POOL)
     from . import liveops
     pool_desc=','.join(f'{kind}x{n}_W{w}'for kind,n,w in liveops.prizes(store))
-    p['activity']['dial']={**{typ+'Desc':pool_desc for typ in DIAL_COST},'shenEndTime':we,'payGetTicketNeedMoney':1,'payFirstRunNeedGoodsId':4,'payRunNeedGoodsId':4,'payData':{'receiveIdxs':daily['dial'].get('pay',[]),'todayTopUpMoney':0,'todayGetFull':len(daily['dial'].get('pay',[]))==8}}
+    p['activity']['dial']={**{typ+'Desc':','.join(f'{kind}x{n}_W{w}'for kind,n,w in liveops.prizes(store,typ))for typ in DIAL_COST},'shenEndTime':we,'payGetTicketNeedMoney':1,'payFirstRunNeedGoodsId':4,'payRunNeedGoodsId':4,'payData':{'receiveIdxs':daily['dial'].get('pay',[]),'todayTopUpMoney':0,'todayGetFull':len(daily['dial'].get('pay',[]))==8}}
     info=p['activity']['scorePointInfoMap']
     for name,cost in (('scorePoint1',113),('scorePointStarSign',61002)):
         value=weekly['score'].get(name,0);info[name]={'activityName':name,'score':value,'receivedScoreMap':weekly['boxes'].get(name,{}),'isReset':False,'activityItem':{'name':name,'desc':'Private score draw','costMoneyId':cost,'rdDropListDesc':pool_desc,'needScoresDesc':json.dumps(SCORES),'boxDropListDescs':BOXES,'start_time':ws,'end_time':we,'rewards':[]}}
@@ -162,7 +162,7 @@ def dream_roll(p,args):
     dream.pop('multiple',None);old=dream['curPos'];pos=(old+point-1)%58+1;awards=[];event_id=0;skip=dream.pop('skip',False);triple=dream.pop('triple',1)
     if not skip:
         if old+point>58:awards.extend(description(p['activity']['dream']['activityItem']['fillReward']))
-        if pos in EVENT_TILES:
+        if p['activity']['dream']['activityItem']['rewardMap'][str(pos)]=='event':
             event_id=secrets.randbelow(6)+1
             if event_id==1:dream['triple']=3
             elif event_id==2:awards.extend(description('95x1'))
@@ -235,7 +235,7 @@ def handle(store,account,route,args):
                 consume_boost(p,3)
             else:consume(p,DIAL_COST[typ],times)
             indices=daily['dial'].setdefault('pay',[])if typ=='pay'else None
-            awards,selected=draw_prizes(p,times,indices,liveops.prizes(store))
+            awards,selected=draw_prizes(p,times,indices,liveops.prizes(store,typ))
             if indices is not None:indices.extend(selected)
             temp['idxs']=selected;temp['idx']=selected[0]
         elif action in ('scorePoint','receiveScorePointBoxReward'):

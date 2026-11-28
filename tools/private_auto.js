@@ -125,7 +125,7 @@
     function isToolNode(node){for(var n=node;n;n=n.parent)if(/^DB2Private/.test(n.name||''))return true;return false;}
     function isControl(p){
         var c=canvas();if(!c)return true;
-        for(var i=0,names=['DB2PrivateControls','DB2PrivateServerPanel','DB2PrivateAutoBar','DB2PrivateAutoQuick','DB2PrivateSpeed','DB2PrivateServerButton'];i<names.length;i++){
+        for(var i=0,names=['DB2PrivateControls','DB2PrivateServerPanel','DB2PrivateAutoBar','DB2PrivateAutoQuick','DB2PrivateToolbox','DB2PrivateSpeed','DB2PrivateServerButton'];i<names.length;i++){
             var n=c.getChildByName(names[i]);if(!n||n.active===false)continue;
             if(names[i]==='DB2PrivateControls'||names[i]==='DB2PrivateServerPanel')return true;
             var q=n.convertToNodeSpaceAR?n.convertToNodeSpaceAR(p):{x:p.x-n.x,y:p.y-n.y};if(Math.abs(q.x)<=n.width/2&&Math.abs(q.y)<=n.height/2)return true;
