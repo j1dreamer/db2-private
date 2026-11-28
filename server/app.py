@@ -97,6 +97,7 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
         return web.json_response({'code':200})
     async def notice(req):return web.json_response({'title':'DB2 Private','content':'Server thử nghiệm tương thích client.'})
     async def admin_page(req):return web.FileResponse(ROOT/'web/index.html',headers={'Cache-Control':'no-store'})
+    async def draft_page(req):return web.FileResponse(ROOT/'draft-studio/index.html',headers={'Cache-Control':'no-store'})
     from .admin import Admin
     control=Admin(store,token,lambda:set(selected_players.values()),start_notifications)
     async def admin(req):return await(control.get(req)if req.method=='GET'else control.post(req))
@@ -307,6 +308,7 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
     async def admin_css(req):return web.FileResponse(ROOT/'web/admin.css')
     async def admin_js(req):return web.FileResponse(ROOT/'web/admin.js')
     app.router.add_get('/admin',admin_page);app.router.add_static('/assets/',ROOT/'web/assets');app.router.add_get('/admin.css',admin_css);app.router.add_get('/admin.js',admin_js)
+    app.router.add_get('/db2test',draft_page);app.router.add_get('/db2test/',draft_page)
     async def close(app):
         if liveops_task and not liveops_task.done():
             liveops_task.cancel();await asyncio.gather(liveops_task,return_exceptions=True)
