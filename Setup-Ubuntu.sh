@@ -2,7 +2,7 @@
 # DB2 ENG v19: first install / repeat install with backup; no SSH backdoor.
 set -Eeuo pipefail
 umask 077
-REF=6c1b91a455f375f5b8e5f35e6edb134492d64eec
+REF=a0777b9
 BASE=/opt/db2
 if (( EUID != 0 )); then exec sudo bash "$0" "$@"; fi
 NETWORK=private
