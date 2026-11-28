@@ -38,10 +38,17 @@ IPA_V17_SIZE=510881941
 V18_REF='6d31aefb32cd38ea89e5de312ec88a892a3ce211'
 APK_V18_PATCH_SHA='9387a709b7ed7f4e3b01355511190fac251fdfce9c8eed3b117fafb35a2e583a'
 IPA_V18_PATCH_SHA='799c8d81b307fd69db33b6e7d2c9129049a9df26323ca1a0656d86993df7dea7'
-APK_SHA='1a475ee920d22e3ba6db2914f74665899ec80b199f73c8af03f899d649fe8bc2'
-IPA_SHA='03b6125f3665f946db421bef05e0b090dbc0145ecd00f3dbe65b53bc2916621d'
+APK_V18_SHA='1a475ee920d22e3ba6db2914f74665899ec80b199f73c8af03f899d649fe8bc2'
+IPA_V18_SHA='03b6125f3665f946db421bef05e0b090dbc0145ecd00f3dbe65b53bc2916621d'
+APK_V18_SIZE=525362076
+IPA_V18_SIZE=511149926
+V19_REF='6c1b91a455f375f5b8e5f35e6edb134492d64eec'
+APK_V19_PATCH_SHA='27e7b8081c613ecb0facdfdfb95aa10b87e5f017526bb33dccc36e89b53c6915'
+IPA_V19_PATCH_SHA='13ce3604c1a6367b0fdc9934848f2c8efc5ef946ad0019f4c38801a09de867af'
+APK_SHA='4e6411f4d51d85c52ca138db3af2041fa785916107eab98d4e9e22511b5e26e1'
+IPA_SHA='09f2e17d6ea63d31966f7fedf074cd3bc46f51c2d88c1ff848b816180fd6c5e2'
 APK_SIZE=525362076
-IPA_SIZE=511149926
+IPA_SIZE=511150334
 CHUNK=1024*1024
 
 def sha(path):
@@ -143,7 +150,7 @@ def finish(temporary,output,size,digest):
     os.replace(temporary,output);print('COMPLETE:',output,flush=True)
 
 def android(output,cache,workers,source=None):
-    target=output/'DB2-ENG-SPSSS-v18.apk'
+    target=output/'DB2-ENG-SPSSS-v19.apk'
     if ready(target,APK_SIZE,APK_SHA):return target
     if source is not None:
         source=Path(source).expanduser().resolve()
@@ -165,13 +172,16 @@ def android(output,cache,workers,source=None):
     last_plan,last_literal=load_patch(patch,APK_V16_SHA,APK_V17_SHA)
     if last_plan['old_size']!=APK_V16_SIZE or last_plan['new_size']!=APK_V17_SIZE:raise ValueError('Unexpected APK v17 sizes')
     patch=fetch(RAW+V18_REF+'/Client-ENG-SPSSS-Android-v18.zip',cache/'android-v18.zip',APK_V18_PATCH_SHA)
-    plan,literal=load_patch(patch,APK_V17_SHA,APK_SHA)
-    if plan['old_size']!=APK_V17_SIZE or plan['new_size']!=APK_SIZE:raise ValueError('Unexpected APK reconstruction sizes')
+    prior_plan,prior_literal=load_patch(patch,APK_V17_SHA,APK_V18_SHA)
+    if prior_plan['old_size']!=APK_V17_SIZE or prior_plan['new_size']!=APK_V18_SIZE:raise ValueError('Unexpected APK v18 sizes')
+    patch=fetch(RAW+V19_REF+'/Client-ENG-SPSSS-Android-v19.zip',cache/'android-v19.zip',APK_V19_PATCH_SHA)
+    plan,literal=load_patch(patch,APK_V18_SHA,APK_SHA)
+    if plan['old_size']!=APK_V18_SIZE or plan['new_size']!=APK_SIZE:raise ValueError('Unexpected APK reconstruction sizes')
     temporary=target.with_name(target.name+'.downloading');print('APK: creating complete signed PublicReady file...',flush=True)
     with contextlib.ExitStack()as stack,temporary.open('wb')as dest:
         src=PartSource(paths,stack)
         if first is not None:src=FixedSource(FixedSource(src,first,lit1),second,lit2)
-        src=FixedSource(FixedSource(FixedSource(src,base_plan,base_literal),middle_plan,middle_literal),last_plan,last_literal)
+        src=FixedSource(FixedSource(FixedSource(FixedSource(src,base_plan,base_literal),middle_plan,middle_literal),last_plan,last_literal),prior_plan,prior_literal)
         for op in plan['operations']:
             if'literal'in op:dest.write(literal[op['literal']:op['literal']+op['size']])
             else:
@@ -181,7 +191,7 @@ def android(output,cache,workers,source=None):
     finish(temporary,target,APK_SIZE,APK_SHA);return target
 
 def ios(output,cache,workers,source=None):
-    target=output/'DB2-ENG-SPSSS-v18-unsigned.ipa'
+    target=output/'DB2-ENG-SPSSS-v19-unsigned.ipa'
     if ready(target,IPA_SIZE,IPA_SHA):return target
     if source is not None:
         source=Path(source).expanduser().resolve()
@@ -199,11 +209,14 @@ def ios(output,cache,workers,source=None):
     last_plan,last_literal=load_patch(patch,IPA_V16_SHA,IPA_V17_SHA)
     if last_plan['old_size']!=IPA_V16_SIZE or last_plan['new_size']!=IPA_V17_SIZE:raise ValueError('Unexpected IPA v17 sizes')
     patch=fetch(RAW+V18_REF+'/Client-ENG-SPSSS-IOS-v18.zip',cache/'ios-v18.zip',IPA_V18_PATCH_SHA)
-    plan,literal=load_patch(patch,IPA_V17_SHA,IPA_SHA)
-    if plan['old_size']!=IPA_V17_SIZE or plan['new_size']!=IPA_SIZE:raise ValueError('Unexpected IPA reconstruction sizes')
+    prior_plan,prior_literal=load_patch(patch,IPA_V17_SHA,IPA_V18_SHA)
+    if prior_plan['old_size']!=IPA_V17_SIZE or prior_plan['new_size']!=IPA_V18_SIZE:raise ValueError('Unexpected IPA v18 sizes')
+    patch=fetch(RAW+V19_REF+'/Client-ENG-SPSSS-IOS-v19.zip',cache/'ios-v19.zip',IPA_V19_PATCH_SHA)
+    plan,literal=load_patch(patch,IPA_V18_SHA,IPA_SHA)
+    if plan['old_size']!=IPA_V18_SIZE or plan['new_size']!=IPA_SIZE:raise ValueError('Unexpected IPA reconstruction sizes')
     temporary=target.with_name(target.name+'.downloading');print('IPA: creating complete unsigned PublicReady file...',flush=True)
     with contextlib.ExitStack()as stack,temporary.open('wb')as dest:
-        source=FixedSource(FixedSource(FixedSource(PartSource(paths,stack),base_plan,base_literal),middle_plan,middle_literal),last_plan,last_literal)
+        source=FixedSource(FixedSource(FixedSource(FixedSource(PartSource(paths,stack),base_plan,base_literal),middle_plan,middle_literal),last_plan,last_literal),prior_plan,prior_literal)
         for op in plan['operations']:
             if 'literal'in op:dest.write(literal[op['literal']:op['literal']+op['size']])
             else:

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# DB2 ENG v18: first install / repeat install with backup; no SSH backdoor.
+# DB2 ENG v19: first install / repeat install with backup; no SSH backdoor.
 set -Eeuo pipefail
 umask 077
-REF=6d31aefb32cd38ea89e5de312ec88a892a3ce211
+REF=6c1b91a455f375f5b8e5f35e6edb134492d64eec
 BASE=/opt/db2
 if (( EUID != 0 )); then exec sudo bash "$0" "$@"; fi
 NETWORK=private
@@ -133,7 +133,7 @@ done
 if (( ! healthy )); then journalctl -u db2 -n 40 --no-pager; exit 1; fi
 python3 - "$work/health.json" <<'PY'
 import json,sys
-h=json.load(open(sys.argv[1]));assert h.get('status')=='ok' and h.get('build')=='eng-sp-sss-input-locale-v18' and h.get('profile_schema')==30 and h.get('combat',{}).get('available'),h
+h=json.load(open(sys.argv[1]));assert h.get('status')=='ok' and h.get('build')=='eng-sp-sss-reference-events-v19' and h.get('profile_schema')==30 and h.get('combat',{}).get('available'),h
 print(json.dumps(h,ensure_ascii=False,indent=2))
 PY
 switched=0

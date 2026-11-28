@@ -15,10 +15,12 @@ class IpaDownloadTests(unittest.TestCase):
    with zipfile.ZipFile(last,'w')as z:z.writestr('plan.json',json.dumps(final));z.writestr('literals.bin',b'?')
    top=root/'v18.zip';old=new;new=old+b'@';top_plan={'old_size':len(old),'new_size':len(new),'old_sha256':final['new_sha256'],'new_sha256':hashlib.sha256(new).hexdigest(),'operations':[{'copy':0,'size':len(old)},{'literal':0,'size':1}]}
    with zipfile.ZipFile(top,'w')as z:z.writestr('plan.json',json.dumps(top_plan));z.writestr('literals.bin',b'@')
+   tip=root/'v19.zip';old=new;new=old+b'#';tip_plan={'old_size':len(old),'new_size':len(new),'old_sha256':top_plan['new_sha256'],'new_sha256':hashlib.sha256(new).hexdigest(),'operations':[{'copy':0,'size':len(old)},{'literal':0,'size':1}]}
+   with zipfile.ZipFile(tip,'w')as z:z.writestr('plan.json',json.dumps(tip_plan));z.writestr('literals.bin',b'#')
    expected=new
-   with patch.multiple(d,IPA_BASE_SIZE=14,IPA_V15_SIZE=12,IPA_V16_SIZE=13,IPA_V17_SIZE=14,IPA_SIZE=15,IPA_BASE_SHA=plan['old_sha256'],IPA_V15_SHA=old_sha,IPA_V16_SHA=middle_plan['new_sha256'],IPA_V17_SHA=final['new_sha256'],IPA_SHA=top_plan['new_sha256']),patch.object(d,'fetch',side_effect=lambda url,*args:top if 'v18.zip'in url else last if 'v17.zip'in url else middle if 'v16.zip'in url else archive)as fetch,patch.object(d,'parts')as parts:
+   with patch.multiple(d,IPA_BASE_SIZE=14,IPA_V15_SIZE=12,IPA_V16_SIZE=13,IPA_V17_SIZE=14,IPA_V18_SIZE=15,IPA_SIZE=16,IPA_BASE_SHA=plan['old_sha256'],IPA_V15_SHA=old_sha,IPA_V16_SHA=middle_plan['new_sha256'],IPA_V17_SHA=final['new_sha256'],IPA_V18_SHA=top_plan['new_sha256'],IPA_SHA=tip_plan['new_sha256']),patch.object(d,'fetch',side_effect=lambda url,*args:tip if 'v19.zip'in url else top if 'v18.zip'in url else last if 'v17.zip'in url else middle if 'v16.zip'in url else archive)as fetch,patch.object(d,'parts')as parts:
     target=d.ios(root,root/'cache',1,source);self.assertEqual(target.read_bytes(),expected);self.assertFalse(parts.called)
-    d.ios(root,root/'cache',1,source);self.assertEqual(fetch.call_count,4)
+    d.ios(root,root/'cache',1,source);self.assertEqual(fetch.call_count,5)
     target.unlink();parts.return_value=[source];self.assertEqual(d.ios(root,root/'cache',1).read_bytes(),expected);parts.assert_called_once_with(root/'cache'/'ios',d.IOS_REF,d.IOS_MANIFEST,14,plan['old_sha256'],'IPA',1)
  def test_signed_or_other_input_rejected_without_network(self):
   with tempfile.TemporaryDirectory()as td,patch.object(d,'fetch')as fetch:
@@ -44,8 +46,10 @@ class IpaDownloadTests(unittest.TestCase):
    with zipfile.ZipFile(last,'w')as z:z.writestr('plan.json',json.dumps(final));z.writestr('literals.bin',b'?')
    top=root/'v18.zip';old=new;new=old+b'@';top_plan={'old_size':len(old),'new_size':len(new),'old_sha256':final['new_sha256'],'new_sha256':hashlib.sha256(new).hexdigest(),'operations':[{'copy':0,'size':len(old)},{'literal':0,'size':1}]}
    with zipfile.ZipFile(top,'w')as z:z.writestr('plan.json',json.dumps(top_plan));z.writestr('literals.bin',b'@')
+   tip=root/'v19.zip';old=new;new=old+b'#';tip_plan={'old_size':len(old),'new_size':len(new),'old_sha256':top_plan['new_sha256'],'new_sha256':hashlib.sha256(new).hexdigest(),'operations':[{'copy':0,'size':len(old)},{'literal':0,'size':1}]}
+   with zipfile.ZipFile(tip,'w')as z:z.writestr('plan.json',json.dumps(tip_plan));z.writestr('literals.bin',b'#')
    expected=new
-   with patch.multiple(d,APK_BOXINFO_SIZE=13,APK_V15_SIZE=10,APK_V16_SIZE=11,APK_V17_SIZE=12,APK_SIZE=13,APK_BOXINFO_SHA=plan['old_sha256'],APK_V15_SHA=old_sha,APK_V16_SHA=middle_plan['new_sha256'],APK_V17_SHA=final['new_sha256'],APK_SHA=top_plan['new_sha256']),patch.object(d,'fetch',side_effect=lambda url,*args:top if 'v18.zip'in url else last if 'v17.zip'in url else middle if 'v16.zip'in url else archive),patch.object(d,'parts')as parts:
+   with patch.multiple(d,APK_BOXINFO_SIZE=13,APK_V15_SIZE=10,APK_V16_SIZE=11,APK_V17_SIZE=12,APK_V18_SIZE=13,APK_SIZE=14,APK_BOXINFO_SHA=plan['old_sha256'],APK_V15_SHA=old_sha,APK_V16_SHA=middle_plan['new_sha256'],APK_V17_SHA=final['new_sha256'],APK_V18_SHA=top_plan['new_sha256'],APK_SHA=tip_plan['new_sha256']),patch.object(d,'fetch',side_effect=lambda url,*args:tip if 'v19.zip'in url else top if 'v18.zip'in url else last if 'v17.zip'in url else middle if 'v16.zip'in url else archive),patch.object(d,'parts')as parts:
     target=d.android(root,root/'cache',1,source);self.assertEqual(target.read_bytes(),expected);self.assertFalse(parts.called)
    with patch.object(sys,'argv',['Download-Clients.py','--only','apk','--apk-source',str(source),'--output',str(root)]),patch.object(d,'android',return_value=target)as android:
     d.main();self.assertEqual(android.call_args.args[-1],source)

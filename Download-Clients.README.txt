@@ -1,6 +1,6 @@
-DB2 Private v18
+DB2 Private v19
 Windows: run Download-Clients.bat. Or run: python3 Download-Clients.py --only ipa
-The downloader verifies every transport part and reconstructs the complete v18 file.
-Outputs: DB2-ENG-SPSSS-v18.apk and DB2-ENG-SPSSS-v18-unsigned.ipa.
+The downloader verifies every transport part and reconstructs the complete v19 file.
+Outputs: DB2-ENG-SPSSS-v19.apk and DB2-ENG-SPSSS-v19-unsigned.ipa.
 IPA is unsigned. Sign using your legitimate device certificate/profile before installing.
-Existing v17 server remains compatible. Details: INPUT-LOCALE-V18.md.
+Update the server to v19 for separate wheel pools and event editors. Details: REFERENCES-TOOLBOX-V19.md.
