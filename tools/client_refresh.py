@@ -5,16 +5,19 @@ from .client_patches import patch_private_startup,patch_private_recovery
 ROOT=Path(__file__).resolve().parents[1]
 def refresh(old):
  missing_button='this.triggerTopUpBt.active = !!t.triggerTopUpPanel && !t.triggerTopUpPanel.isExpire && !k.isHideActivityBt;'
- if old.count(missing_button)!=1:raise ValueError('Unexpected trigger top-up button implementation')
- old=old.replace(missing_button,'this.triggerTopUpBt && ('+missing_button[:-1]+');',1)
+ guarded_button='this.triggerTopUpBt && ('+missing_button[:-1]+');'
+ if guarded_button not in old:
+  if old.count(missing_button)!=1:raise ValueError('Unexpected trigger top-up button implementation')
+  old=old.replace(missing_button,guarded_button,1)
  # A ninth War Soul makes the original exact-eight frame checks fail.
  start=old.index('var u = 0, m = t.values(e.soulLevelMap);')
  end=old.index('return {\nkindId:',start)
  frame=old[start:end]
- if frame.count('8 == t.filter(m, function(e)') != 4 or frame.count('8 != t.filter(m, function(e)') != 1:
+ if frame.count('8 == t.filter(m, function(e)') == 4 and frame.count('8 != t.filter(m, function(e)') == 1:
+  frame=frame.replace('8 == t.filter(m, function(e)', '8 <= t.filter(m, function(e)')
+  frame=frame.replace('8 != t.filter(m, function(e)', '8 > t.filter(m, function(e)')
+ elif frame.count('8 <= t.filter(m, function(e)') != 4 or frame.count('8 > t.filter(m, function(e)') != 1:
   raise ValueError('Unexpected War Soul frame conditions')
- frame=frame.replace('8 == t.filter(m, function(e)', '8 <= t.filter(m, function(e)')
- frame=frame.replace('8 != t.filter(m, function(e)', '8 > t.filter(m, function(e)')
  old=old[:start]+frame+old[end:]
  locale='window.DB2_PRIVATE_UI_LOCALES='
  catalog=json.dumps(json.loads((ROOT/'tables/localization/private-ui.json').read_text()),ensure_ascii=False,separators=(',',':'))
