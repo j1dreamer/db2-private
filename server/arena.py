@@ -149,5 +149,7 @@ async def handle(store,account,route,args):
         store.save(p);result=delta(before,p,route,temp)
         # The scene can be entered with an incomplete local arena model; send
         # the authoritative fields even when the database values did not change.
-        if action=='info':result['arena']=copy.deepcopy(p['arena'])
+        if action=='info':
+            result['arena']=copy.deepcopy(p['arena'])
+            result['_temp']['rank']=p['arena']['rank']
         return result
