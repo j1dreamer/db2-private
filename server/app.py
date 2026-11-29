@@ -57,6 +57,19 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
     def start_notifications():
         nonlocal notification_task
         if notification_task is None or notification_task.done():notification_task=asyncio.create_task(flush_notifications())
+    from .auto_adventure import AutoAdventure
+    auto_adventure=AutoAdventure(store,start_notifications)
+    async def auto_adventure_api(req):
+        try:
+            body=await req.json();uid=store.account(str(body.get('token','')))
+            if not uid:return web.json_response({'error':'Phiên đăng nhập không hợp lệ'},status=401)
+            action=body.get('action')
+            if action=='status':result=auto_adventure.status(uid)
+            elif action=='stop':result=auto_adventure.stop(uid)
+            elif action=='start':result=auto_adventure.start(uid,body.get('team'),body.get('ships',[]),body.get('lossLimit'),body.get('mode','endless'))
+            else:raise ValueError('Thao tác tự đi không hợp lệ')
+            return web.json_response({'ok':True,'run':{k:v for k,v in result.items() if k!='pending'}})
+        except (ValueError,TypeError,KeyError) as exc:return web.json_response({'error':str(exc)},status=400)
     async def maintain_guild_wars():
         while True:
             for mode in guild_wars.MODES:
@@ -170,10 +183,14 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
                             try:result=commerce.handle(store,uid,route,args)
                             except ValueError as exc:result={'code':500,'msg':str(exc)}
                         elif route in expedition.ROUTES or route==expedition.BEGIN_ROUTE:
-                            try:result=await expedition.handle(store,uid,route,args)
+                            try:
+                                if auto_adventure.status(uid).get('status')=='running':raise ValueError('Hãy dừng tự đi trước khi điều khiển viễn chinh')
+                                result=await expedition.handle(store,uid,route,args)
                             except ValueError as exc:result={'code':500,'msg':str(exc)}
                         elif route in endless.ROUTES:
-                            try:result=await endless.handle(store,uid,route,args)
+                            try:
+                                if auto_adventure.status(uid).get('status')=='running':raise ValueError('Hãy dừng tự đi trước khi điều khiển Xà Đạo')
+                                result=await endless.handle(store,uid,route,args)
                             except ValueError as exc:result={'code':500,'msg':str(exc)}
                         elif route in eye.ROUTES:
                             try:result=await eye.handle(store,uid,route,args)
@@ -300,6 +317,7 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
     app.router.add_get('/',root);app.router.add_get('/health',health)
     app.router.add_get('/user/clientConfig',config);app.router.add_get('/client_config.json',config)
     app.router.add_post('/user/reportClientError',report_error)
+    app.router.add_post('/user/autoAdventure',auto_adventure_api)
     app.router.add_post('/user/register',account);app.router.add_post('/user/login',account)
     app.router.add_route('*','/user/serverInfo',servers);app.router.add_get('/notice.json',notice)
     app.router.add_route('*','/admin/api',admin);app.router.add_get('/admin/catalog',admin)
@@ -310,6 +328,7 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
     app.router.add_get('/admin',admin_page);app.router.add_static('/assets/',ROOT/'web/assets');app.router.add_get('/admin.css',admin_css);app.router.add_get('/admin.js',admin_js)
     app.router.add_get('/db2test',draft_page);app.router.add_get('/db2test/',draft_page);app.router.add_static('/db2test/static/',ROOT/'draft-studio')
     async def close(app):
+        await auto_adventure.close()
         if liveops_task and not liveops_task.done():
             liveops_task.cancel();await asyncio.gather(liveops_task,return_exceptions=True)
         if war_maintenance_task and not war_maintenance_task.done():

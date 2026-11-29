@@ -240,7 +240,8 @@
                 colorButton(b,status==='paused'?window.DB2PrivateI18n.t("auto.049"):window.DB2PrivateI18n.t("auto.013"),120,-66,-65,function(){collapsed=false;hideDialog();if(status==='paused')api.resume();else api.playCurrent();},true);
                 colorButton(b,window.DB2PrivateI18n.t("auto.014"),120,66,-65,function(){api.stop();api.openQuick();});
             }else ui.text(b,window.DB2PrivateI18n.t("auto.050"),15,0,-52,260,44);
-            colorButton(b,window.DB2PrivateI18n.t("auto.051"),252,0,-121,function(){api.openLibrary();});
+            colorButton(b,window.DB2PrivateI18n.t("auto.051"),120,-66,-121,function(){api.openLibrary();});
+            colorButton(b,window.DB2PrivateI18n.t('farm.open'),120,66,-121,function(){hideDialog();window.DB2PrivateFarm.open();},true);
         },
         openLibrary:function(){
             api.beforeModal();hideDialog();var m=ui.modal('DB2PrivateControls',window.DB2PrivateI18n.t("auto.052"),540,366);if(!m)return;var b=m.box,rows=plans.slice(page*4,page*4+4);
