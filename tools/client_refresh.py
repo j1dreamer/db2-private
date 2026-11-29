@@ -33,4 +33,6 @@ def refresh(old):
  a=text.index('// Authored quantity/close controls around the original ENG reward panel and RPCs.');b=text.index('// Private control panel: the shipped archive has no Time Peak scene module.',a)
  text=text[:a]+(ROOT/'tools/private_box.js').read_text()+'\n'+text[b:]
  a=text.index('// Private control panel: the shipped archive has no Time Peak scene module.');b=text.index('window.DB2_PRIVATE_VI=',a)
- return text[:a]+(ROOT/'tools/private_time_peak.js').read_text()+'\n'+text[b:]
+ extras=(ROOT/'tools/private_time_peak.js').read_text()+'\n'+(ROOT/'tools/private_expedition.js').read_text()+'\n'
+ extras+='window.DB2NativeCompat=function(){'+(ROOT/'server/native_compat.js').read_text()+'};\n'+(ROOT/'tools/private_server_config.js').read_text()+'\n'
+ return text[:a]+extras+text[b:]
