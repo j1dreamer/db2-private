@@ -75,6 +75,10 @@ class Admin:
  def raw_players(self):return [json.loads(r[0])for r in self.store.db.execute('SELECT data FROM players ORDER BY id DESC')]
  def read(self,req):
   s=self.store;path=req.path;now=int(time.time())
+  if path=='/admin/system':
+   database=s.db.execute('PRAGMA database_list').fetchone()[2]
+   from .system_stats import snapshot
+   return snapshot(database)
   if path=='/admin/box-presets':
    from .box_presets import presets
    return {'presets':[{**r,'choices':[{**v,'item':item_view(entities()[v['entityId']])}for v in r['choices']]}for r in presets().values()]}
