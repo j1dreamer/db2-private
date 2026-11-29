@@ -36,7 +36,7 @@ def caddyfile(game,admin,user,password_hash,legacy=False,test_port=None,backend_
     handle @websocket {{
         {proxy}
     }}
-    @game path /user/login /user/register /user/serverInfo /user/clientConfig /user/reportClientError /client_config.json /notice.json /health
+    @game path /user/login /user/register /user/serverInfo /user/clientConfig /user/reportClientError /user/autoAdventure /client_config.json /notice.json /health
     handle @game {{
         {proxy}
     }}
@@ -62,7 +62,7 @@ def caddyfile(game,admin,user,password_hash,legacy=False,test_port=None,backend_
     handle @websocket {{
         {proxy}
     }}
-    @game path /user/login /user/register /user/serverInfo /user/clientConfig /user/reportClientError /client_config.json /notice.json /health
+    @game path /user/login /user/register /user/serverInfo /user/clientConfig /user/reportClientError /user/autoAdventure /client_config.json /notice.json /health
     handle @game {{
         {proxy}
     }}

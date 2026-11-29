@@ -17,6 +17,9 @@ class PeerTests(unittest.TestCase):
   with self.assertRaises(ValueError):caddyfile('game.example.com','admin.example.com','admin','plaintext')
   text=caddyfile('game.example.com','admin.example.com','admin','$2b$10$'+'a'*53)
   self.assertIn('basic_auth',text);self.assertIn('header_up -Authorization',text);self.assertNotIn('/admin/api',text.split('admin.example.com')[0])
+  self.assertIn('/user/autoAdventure',text.split('admin.example.com')[0])
+  same=caddyfile('game.example.com','game.example.com','admin','$2b$10$'+'a'*53)
+  self.assertIn('/user/autoAdventure',same)
 class PublicAccessTests(unittest.IsolatedAsyncioTestCase):
  async def asyncSetUp(self):self.t=tempfile.TemporaryDirectory();self.clients=[]
  async def asyncTearDown(self):
