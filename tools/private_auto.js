@@ -53,33 +53,13 @@
         if(!touch)return;
         var event=new ET([touch]);event._eventCode=kind==='start'?ET.BEGAN:kind==='move'?ET.MOVED:kind==='cancel'?ET.CANCELED:ET.ENDED;
         var manager=cc.internal&&cc.internal.eventManager||cc.eventManager;
+        if(!manager||!manager.dispatchEvent)throw Error(window.DB2PrivateI18n.t("auto.009"));
+        // Dispatch through Cocos so priority, masks, claimed touches and native
+        // button bubbling follow the same path as a real in-game gesture.
+        if(kind==='start'&&isControl(q))throw Error(window.DB2PrivateI18n.t('auto.miss'));
         injecting=true;
-        try{
-            if(manager._getListeners){
-                if(kind==='start'){
-                    targetListener=null;lastTarget=null;
-                    var id=cc.EventListener.ListenerID?cc.EventListener.ListenerID.TOUCH_ONE_BY_ONE:'__cc_touch_one_by_one';
-                    manager._sortEventListeners(id);var registry=manager._getListeners(id),list=registry?registry.getSceneGraphPriorityListeners():[];
-                    for(var i=0;i<list.length;i++){
-                        var candidate=list[i],node=candidate._node||candidate.owner;
-                        if(!node||isToolNode(node)||node.activeInHierarchy===false||candidate._isPaused&&candidate._isPaused()||candidate.isEnabled&&!candidate.isEnabled()||candidate._isRegistered&&!candidate._isRegistered())continue;
-                        if(!node._hitTest||!node._hitTest(q,candidate)||!candidate.onTouchBegan)continue;
-                        event.touch=event.currentTouch=touch;event.currentTarget=node;
-                        if(candidate.onTouchBegan(touch,event)){targetListener=candidate;lastTarget=node;break;}
-                    }
-                    if(!targetListener)throw Error(window.DB2PrivateI18n.t('auto.miss'));
-                }else if(targetListener){
-                    if(lastTarget.activeInHierarchy===false||cc.isValid&&!cc.isValid(lastTarget))throw Error(window.DB2PrivateI18n.t('auto.miss'));
-                    event.touch=event.currentTouch=touch;event.currentTarget=lastTarget;
-                    var callback=kind==='move'?'onTouchMoved':kind==='cancel'?'onTouchCancelled':'onTouchEnded';
-                    if(targetListener[callback])targetListener[callback](touch,event);
-                    if(kind==='end')hits++;
-                }
-            }else{
-                // Compatibility for older Cocos runtimes without listener access.
-                manager.dispatchEvent(event);
-            }
-        }finally{injecting=false;if(kind==='end'||kind==='cancel'){touch=null;targetListener=null;}}
+        try{manager.dispatchEvent(event);if(kind==='end')hits++;}
+        finally{injecting=false;if(kind==='end'||kind==='cancel'){touch=null;targetListener=null;}}
 
     }
     function cancelTouch(){if(touch){try{var p=normalize(touch.getLocation());inject('cancel',p);}catch(ignored){touch=null;}}}
@@ -233,6 +213,10 @@
             if(cc.BlockInputEvents)b.addComponent(cc.BlockInputEvents);
             var g=b.addComponent(cc.Graphics);g.fillColor=cc.color(16,25,40,250);g.roundRect(-144,-152,288,304,12);g.fill();
             ui.text(b,window.DB2PrivateI18n.t('auto.title'),20,-18,119,218,32);
+            var grip=new cc.Node('DB2PrivateDrag');grip.parent=b;grip.setPosition(-18,119);grip.setContentSize(218,40);var drag=null;
+            grip.on(cc.Node.EventType.TOUCH_START,function(e){e.stopPropagation();drag={p:ui.point(c,e.getLocation()),x:b.x,y:b.y};});
+            grip.on(cc.Node.EventType.TOUCH_MOVE,function(e){e.stopPropagation();if(!drag)return;var p=ui.point(c,e.getLocation());b.setPosition(Math.max(-c.width/2+b.width/2,Math.min(c.width/2-b.width/2,drag.x+p.x-drag.p.x)),Math.max(-c.height/2+b.height/2,Math.min(c.height/2-b.height/2,drag.y+p.y-drag.p.y)));});
+            grip.on(cc.Node.EventType.TOUCH_END,function(e){e.stopPropagation();drag=null;});grip.on(cc.Node.EventType.TOUCH_CANCEL,function(){drag=null;});
             colorButton(b,'×',44,112,119,hideDialog);
             ui.text(b,window.DB2PrivateI18n.t("auto.041"),15,0,76,260,34);
             ['single','multi','record'].forEach(function(type,i){colorButton(b,[window.DB2PrivateI18n.t("auto.042"),window.DB2PrivateI18n.t("auto.043"),window.DB2PrivateI18n.t("auto.044")][i],80,-88+i*88,30,function(){
