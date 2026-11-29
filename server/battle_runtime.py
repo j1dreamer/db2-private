@@ -3,6 +3,9 @@ import atexit,json,os,queue,subprocess,threading
 from pathlib import Path
 DAEMON=Path(__file__).with_name('battle_daemon.cjs')
 _lock=threading.Lock();_pools={}
+def worker_count():
+ try:return max(1,min(16,int(os.environ.get('DB2_BATTLE_WORKERS','4'))))
+ except ValueError:return 4
 class Worker:
  def __init__(self,node):self.node=node;self.process=None;self.serial=0
  def stop(self):
@@ -30,7 +33,7 @@ class Worker:
   except (OSError,ValueError,queue.Empty):self.stop();raise ValueError('Không thể kiểm tra trận đấu; kết quả chưa được nhận thưởng')from None
 class Pool:
  def __init__(self,node):
-  count=max(1,min(2,int(os.environ.get('DB2_BATTLE_WORKERS','1'))));self.workers=[Worker(node)for _ in range(count)];self.available=queue.Queue()
+  count=worker_count();self.workers=[Worker(node)for _ in range(count)];self.available=queue.Queue()
   for w in self.workers:self.available.put(w)
  def run(self,payload):
   try:w=self.available.get(timeout=10)
