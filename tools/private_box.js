@@ -22,7 +22,6 @@
             original.setCountLabelActive_&&original.setCountLabelActive_(true);
             var amount=Number(value),short=amount>=1000000&&amount%1000000===0?amount/1000000+'M':amount>=10000&&amount%1000===0?amount/1000+'K':String(value);
             l.string='×'+short;
-            l.fontSize=22;l.lineHeight=25;l.node.scale=1;
             return;
         }
         var n=target.getChildByName('DB2BoxQuantity');
@@ -33,25 +32,8 @@
         }
         n.active=true;n._label.string='×'+value;
     }
-    function compact(view) {
-        ['roleItemNodeMap','itemItemMap'].forEach(function(map){Object.keys(view[map]||{}).forEach(function(k){
-            var node=view[map][k],target=node.getChildByName('item_item')||node.getChildByName('role_item');
-            if(!node.active||!target)return;
-            var nameNode=node.getChildByName('name_label'),l=nameNode&&nameNode.getComponent(cc.Label);
-            if(l){l.string=String(l.string||'');l.fontSize=22;l.lineHeight=25;l.enableWrapText=true;
-                // Keep one readable font size and wrap long translated names on the
-                // original ENG font instead of shrinking the entire name to fit.
-                l.overflow=cc.Label.Overflow.CLAMP;
-                nameNode.scale=1;nameNode.setContentSize(node.width||100,50);nameNode.setPosition(target.x||0,(target.y||0)-(target.height||80)/2-27);
-                if(window.DB2PrivateFonts)window.DB2PrivateFonts.custom(l);}
-            // Preserve the source prefab's checkbox position and art. Moving it over
-            // the portrait made it disappear behind the quantity badge on small screens.
-            if(node.setContentSize)node.setContentSize(node.width||100,142);
-        });});
-        if(view.itemItemsLayout&&cc.Layout){var layout=view.itemItemsLayout.getComponent(cc.Layout);if(layout){layout.spacingY=8;if(layout.cellSize)layout.cellSize.height=142;layout.updateLayout&&layout.updateLayout();}}
-        // Do not move Confirm onto the quantity selector. The source modal places
-        // these in separate rows with enough room for the chest count controls.
-    }
+    // Preserve the ENG prefab's typeface, sizing and layout for reward entries.
+    function compact(view) {}
     function rowQuantities(view,multiplier) {
         ['roleItemNodeMap','itemItemMap'].forEach(function(map){var nodes=view[map]||{};Object.keys(nodes).forEach(function(key){var node=nodes[key];if(node.active&&node.data){var count=node.data.privateRewardCount;if(count===undefined)count=node.data.count;if(count!==undefined)quantity(node,Number(count)*multiplier);}});});
     }
