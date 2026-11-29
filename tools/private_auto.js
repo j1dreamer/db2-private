@@ -98,7 +98,14 @@
             inject(a.kind,a);if(!run||status!=='running')return;run.index++;
             if(run.index===run.steps.length){run.loops++;if(run.cycles&&run.loops>=run.cycles){api.stop();return;}run.index=0;}
             redraw(false);schedule(run.steps[run.index].wait);
-        }catch(e){api.stop();hint(e.message);}
+        }catch(e){
+            if(e&&e.message===window.DB2PrivateI18n.t('auto.miss')){
+                // The point can stop matching when a battle ends and the Victory
+                // overlay replaces its control. Pause with the step retained so the
+                // user can move the in-game marker and resume; do not discard the run.
+                api.pause();hint(window.DB2PrivateI18n.t('auto.miss'));
+            }else{api.stop();hint(e.message);}
+        }
     }
     function beginRun(cycles){
         picking=false;

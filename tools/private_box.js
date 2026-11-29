@@ -37,20 +37,19 @@
             var node=view[map][k],target=node.getChildByName('item_item')||node.getChildByName('role_item');
             if(!node.active||!target)return;
             var nameNode=node.getChildByName('name_label'),l=nameNode&&nameNode.getComponent(cc.Label);
-            if(l){l.string=String(l.string||'');l.fontSize=14;l.lineHeight=17;l.enableWrapText=true;
-                l.overflow=cc.Label.Overflow.SHRINK===undefined?cc.Label.Overflow.CLAMP:cc.Label.Overflow.SHRINK;
-                nameNode.setContentSize(node.width||100,42);nameNode.setPosition(target.x||0,(target.y||0)-(target.height||80)/2-23);}
-            var select=node.getChildByName('select_bt');
-            if(select){select.setPosition((target.x||0)+(target.width||80)/2-12,(target.y||0)+(target.height||80)/2-12);
-                var bg=cc.Sprite&&select.getComponent(cc.Sprite);if(bg)bg.enabled=false;}
+            if(l){l.string=String(l.string||'');l.fontSize=15;l.lineHeight=18;l.enableWrapText=true;
+                // Keep one readable font size and wrap long translated names on the
+                // original ENG font instead of shrinking the entire name to fit.
+                l.overflow=cc.Label.Overflow.CLAMP;
+                nameNode.setContentSize(node.width||100,42);nameNode.setPosition(target.x||0,(target.y||0)-(target.height||80)/2-23);
+                if(window.DB2PrivateFonts)window.DB2PrivateFonts.custom(l);}
+            // Preserve the source prefab's checkbox position and art. Moving it over
+            // the portrait made it disappear behind the quantity badge on small screens.
             if(node.setContentSize)node.setContentSize(node.width||100,142);
         });});
         if(view.itemItemsLayout&&cc.Layout){var layout=view.itemItemsLayout.getComponent(cc.Layout);if(layout){layout.spacingY=8;if(layout.cellSize)layout.cellSize.height=142;layout.updateLayout&&layout.updateLayout();}}
-        if(view.yesBt&&view.useCountNode&&view.yesBt.setPosition){
-            var pos=view.useCountNode.position;
-            if(view.useCountNode.convertToWorldSpaceAR&&view.yesBt.parent&&view.yesBt.parent.convertToNodeSpaceAR)pos=view.yesBt.parent.convertToNodeSpaceAR(view.useCountNode.convertToWorldSpaceAR(cc.v2(0,0)));
-            if(pos)view.yesBt.setPosition(pos);
-        }
+        // Do not move Confirm onto the quantity selector. The source modal places
+        // these in separate rows with enough room for the chest count controls.
     }
     function rowQuantities(view,multiplier) {
         ['roleItemNodeMap','itemItemMap'].forEach(function(map){var nodes=view[map]||{};Object.keys(nodes).forEach(function(key){var node=nodes[key];if(node.active&&node.data){var count=node.data.privateRewardCount;if(count===undefined)count=node.data.count;if(count!==undefined)quantity(node,Number(count)*multiplier);}});});
@@ -76,8 +75,8 @@
             var ui=tools(view,function(){close(view);}),data=view.data,box=data.privateBoxInfo;
             view._db2BoxInfo=null;view._db2BoxOpen=null;
             if(view.canSelect){
-                // Keep the original ENG selection, quantity buttons and confirm action.
-                if(view.useCountNode)view.useCountNode.active=false;
+                // Keep the ENG quantity selector and confirm action in their source rows.
+                if(view.useCountNode)view.useCountNode.active=true;
                 if(view.yesBt)view.yesBt.active=true;
                 count(view,1);compact(view);
             } else {

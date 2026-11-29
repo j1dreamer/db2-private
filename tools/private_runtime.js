@@ -130,7 +130,8 @@
             console.error(message);
             try {
                 var view = window.__require('baseView');view.removeLoading();
-                view.addHintPanel('Client error recorded. Return home or restart the game.');
+                var detail=String((error&&(error.message||error.stack))||error||'').split('\n')[0].slice(0,110);
+                view.addHintPanel(window.DB2PrivateI18n.t('runtime.clientError',[route,detail]));
             } catch (ignored) {}
             try { window.__require('helper').sendError(message); } catch (ignored) {}
         }
