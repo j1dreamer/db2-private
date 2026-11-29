@@ -451,6 +451,7 @@ def patch_private_startup(text):
 
 
 def patch_private_recovery(text):
+    if 'DB2PrivateConnection.isNetworkMessage(e)' in text:return text
     candidates=['g.addMessageBox = function(e, a, t, n, i, r, o, s) {','g.addMessageBox = function(e, a, t, n, i, r, s, o) {']
     matches=[x for x in candidates if text.count(x)==1]
     if len(matches)!=1:raise ValueError('Unexpected message box boundary')
