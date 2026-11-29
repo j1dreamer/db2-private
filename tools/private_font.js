@@ -5,7 +5,7 @@
  function language(){return window.DB2PrivateI18n?window.DB2PrivateI18n.language():cc.sys.localStorage.getItem('defaultLanguage')||'en';}
  function style(label){
   if(!label||label.__db2FontBusy)return;
-  var text=String(label.string||''),viet=/[\u0102\u0103\u0110\u0111\u0128\u0129\u0168\u0169\u01a0\u01a1\u01af\u01b0\u1ea0-\u1ef9\u0300-\u036f]/.test(text),useViet=language()==='vi'||viet;
+  var text=String(label.string||''),viet=/[\u0102\u0103\u0110\u0111\u0128\u0129\u0168\u0169\u01a0\u01a1\u01af\u01b0\u1ea0-\u1ef9\u0300-\u036f]/.test(text),useViet=viet;
   if(/[\u3400-\u9fff]/.test(text)&&!viet)useViet=false;
   var font=fonts[useViet?'vi':'original'];
   if(!font||!useViet&&!label.__db2CustomFont)return;
