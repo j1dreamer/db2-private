@@ -4,6 +4,15 @@ from pathlib import Path
 from .client_patches import patch_private_startup,patch_private_recovery
 ROOT=Path(__file__).resolve().parents[1]
 def refresh(old):
+ # A ninth War Soul makes the original exact-eight frame checks fail.
+ start=old.index('var u = 0, m = t.values(e.soulLevelMap);')
+ end=old.index('return {\nkindId:',start)
+ frame=old[start:end]
+ if frame.count('8 == t.filter(m, function(e)') != 4 or frame.count('8 != t.filter(m, function(e)') != 1:
+  raise ValueError('Unexpected War Soul frame conditions')
+ frame=frame.replace('8 == t.filter(m, function(e)', '8 <= t.filter(m, function(e)')
+ frame=frame.replace('8 != t.filter(m, function(e)', '8 > t.filter(m, function(e)')
+ old=old[:start]+frame+old[end:]
  locale='window.DB2_PRIVATE_UI_LOCALES='
  catalog=json.dumps(json.loads((ROOT/'tables/localization/private-ui.json').read_text()),ensure_ascii=False,separators=(',',':'))
  a=old.index(locale);b=old.index('\n// Declarative UI catalogs; use the same saved language as the original client.',a)
