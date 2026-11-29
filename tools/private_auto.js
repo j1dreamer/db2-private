@@ -58,7 +58,20 @@
         // button bubbling follow the same path as a real in-game gesture.
         if(kind==='start'&&isControl(q))throw Error(window.DB2PrivateI18n.t('auto.miss'));
         injecting=true;
-        try{manager.dispatchEvent(event);if(kind==='end')hits++;}
+        try{
+            manager.dispatchEvent(event);
+            if(kind==='start'){
+                targetListener=null;lastTarget=null;
+                var key=cc.EventListener.ListenerID.TOUCH_ONE_BY_ONE,registry=manager._getListeners&&manager._getListeners(key);
+                var candidates=registry?(registry.getSceneGraphPriorityListeners()||[]).concat(registry.getFixedPriorityListeners()||[]):[];
+                for(var i=0;i<candidates.length;i++){
+                    var item=candidates[i],node=item._node||item.owner;
+                    if(item._claimedTouches&&item._claimedTouches.indexOf(touch)>=0&&(!node||!isToolNode(node))){targetListener=item;lastTarget=node||null;break;}
+                }
+                if(!targetListener)throw Error(window.DB2PrivateI18n.t('auto.miss'));
+            }
+            if(kind==='end'&&targetListener)hits++;
+        }
         finally{injecting=false;if(kind==='end'||kind==='cancel'){touch=null;targetListener=null;}}
 
     }
