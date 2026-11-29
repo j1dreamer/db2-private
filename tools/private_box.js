@@ -20,8 +20,9 @@
         var l=original&&original.countLabel;
         if(l){
             original.setCountLabelActive_&&original.setCountLabelActive_(true);
-            l.string='×'+value;
-            l.fontSize=17;l.lineHeight=20;
+            var amount=Number(value),short=amount>=1000000&&amount%1000000===0?amount/1000000+'M':amount>=10000&&amount%1000===0?amount/1000+'K':String(value);
+            l.string='×'+short;
+            l.fontSize=22;l.lineHeight=25;l.node.scale=1;
             return;
         }
         var n=target.getChildByName('DB2BoxQuantity');
@@ -37,11 +38,11 @@
             var node=view[map][k],target=node.getChildByName('item_item')||node.getChildByName('role_item');
             if(!node.active||!target)return;
             var nameNode=node.getChildByName('name_label'),l=nameNode&&nameNode.getComponent(cc.Label);
-            if(l){l.string=String(l.string||'');l.fontSize=15;l.lineHeight=18;l.enableWrapText=true;
+            if(l){l.string=String(l.string||'');l.fontSize=22;l.lineHeight=25;l.enableWrapText=true;
                 // Keep one readable font size and wrap long translated names on the
                 // original ENG font instead of shrinking the entire name to fit.
                 l.overflow=cc.Label.Overflow.CLAMP;
-                nameNode.setContentSize(node.width||100,42);nameNode.setPosition(target.x||0,(target.y||0)-(target.height||80)/2-23);
+                nameNode.scale=1;nameNode.setContentSize(node.width||100,50);nameNode.setPosition(target.x||0,(target.y||0)-(target.height||80)/2-27);
                 if(window.DB2PrivateFonts)window.DB2PrivateFonts.custom(l);}
             // Preserve the source prefab's checkbox position and art. Moving it over
             // the portrait made it disappear behind the quantity badge on small screens.
