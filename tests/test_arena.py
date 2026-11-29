@@ -18,8 +18,8 @@ class ArenaTests(unittest.IsolatedAsyncioTestCase):
  async def begin(self):
   await self.call('info');matched=await self.call('match');target=matched['_temp']['smaller']['playerId'];args={'defenderId':target,'attackTeamIndexs':[1],'attackShipIndexs':[]};return args,await self.call('choose',args)
  async def test_info_match_defense_and_buy_limits_are_persisted(self):
-  info=await self.call('info');self.assertEqual(info['arena']['rank'],21)
-  repeated=await self.call('info');self.assertEqual(repeated['arena']['rank'],21)
+  info=await self.call('info');self.assertEqual(info['arena']['rank'],21);self.assertEqual(info['_temp']['rank'],21)
+  repeated=await self.call('info');self.assertEqual(repeated['arena']['rank'],21);self.assertEqual(repeated['_temp']['rank'],21)
   r=await self.call('match');self.assertEqual(len({r['_temp'][key]['playerId']for key in ('smaller','middle','larger')}),3)
   await self.call('setDefenseTeamIndexs',{'defenseTeamIndexs':[1],'defenseShipIndexs':[]})
   target=r['_temp']['smaller']['playerId'];self.assertTrue((await self.call('defenseTeam',{'playerId':target,'isShow':True}))['_temp']['defenseTeam']['roles'])
