@@ -4,6 +4,9 @@ from pathlib import Path
 from .client_patches import patch_private_startup,patch_private_recovery
 ROOT=Path(__file__).resolve().parents[1]
 def refresh(old):
+ missing_button='this.triggerTopUpBt.active = !!t.triggerTopUpPanel && !t.triggerTopUpPanel.isExpire && !k.isHideActivityBt;'
+ if old.count(missing_button)!=1:raise ValueError('Unexpected trigger top-up button implementation')
+ old=old.replace(missing_button,'this.triggerTopUpBt && ('+missing_button[:-1]+');',1)
  # A ninth War Soul makes the original exact-eight frame checks fail.
  start=old.index('var u = 0, m = t.values(e.soulLevelMap);')
  end=old.index('return {\nkindId:',start)
