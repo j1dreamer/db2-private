@@ -8,7 +8,11 @@ SCHEMA_VERSION=30
 TABLES=Path(__file__).resolve().parent.parent/'tables'
 @lru_cache(None)
 def table(name):
-    rows=json.loads((TABLES/(name+'Data.json')).read_text());return [dict(zip(rows[0],r)) for r in rows[1:]]
+    rows=json.loads((TABLES/(name+'Data.json')).read_text());result=[dict(zip(rows[0],r)) for r in rows[1:]]
+    if name=='smap':
+        from .endless_extension import extend
+        extend(result)
+    return result
 def character(kind_id,idx,star=1):
     role=next(r for r in table('role') if r['kindId']==kind_id)
     exp=next(r for r in table('experience') if r['level']==1)

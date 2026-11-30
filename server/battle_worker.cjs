@@ -4,6 +4,8 @@ const input=JSON.parse(fs.readFileSync(0,'utf8'));const events=[];
 const cache={'cryptoApi':{},'buildExt':{},'async':{},'resource':{},'battleScene':{instance:null},'i18n':{t:x=>x,a:x=>x},'md5':s=>crypto.createHash('md5').update(s).digest('hex'),'data':{},
  'battle.msgHandler':{emit:(name,data)=>{if(name==='onOver')events.push(data);}}};
 for(const file of fs.readdirSync(path.join(__dirname,'../tables')).filter(x=>x.endsWith('Data.json'))){cache.data[file.slice(0,-9)]=JSON.parse(fs.readFileSync(path.join(__dirname,'../tables',file),'utf8'));}
+// Private extension mirrors server/endless_extension.py; preserve source rows.
+(function(){const rows=cache.data.smap,cols=rows[0],id=cols.indexOf('kindId'),no=cols.indexOf('no'),bmap=cols.indexOf('bmapId'),coin=cols.indexOf('coin'),templates=new Map(),ids=new Set();for(const row of rows.slice(1)){ids.add(row[id]);if(row[bmap]===401&&row[no]>=3601&&row[no]<=3700)templates.set(row[no],row);}for(let n=3701;n<=5000;n++){const base=templates.get(3601+(n-3701)%100);if(!base||ids.has(40000+n))throw Error('Invalid endless extension');const row=base.slice();row[id]=40000+n;row[no]=n;row[coin]=371900+100*(n-3700);rows.push(row);}})();
 const context={cc:{macro:{},_RF:{push(){},pop(){}}},console:{log(){},warn(){}},Date,Math,Uint8Array,
  _setTimeout(){throw Error('Unexpected renderer timer');},_clearTimeout(){},_clearInterval(){}};
 const records={};

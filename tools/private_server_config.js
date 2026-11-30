@@ -18,6 +18,15 @@
                 ['box2','box3'].forEach(function(k){var value=boxes[id][k];if(typeof value==='string'&&value.length<=4096)D.bmap.data[id][k]=value;});
             });
         }
+        // Private floors reuse original 3601–3700 enemy layouts and rewards.
+        if(latest&&latest.endlessMaxFloor===5000&&D.smap&&D.smap.data&&D.bmap&&D.bmap.data&&D.bmap.data[401]){
+            var map=D.smap.data,parent=D.bmap.data[401];
+            for(var no=3701;no<=5000;no++){
+                var id=40000+no,base=map[40000+3601+(no-3701)%100];
+                if(!base)throw Error('Missing endless floor template');
+                if(!map[id]){var row={};Object.keys(base).forEach(function(k){row[k]=base[k];});row.kindId=id;row.no=no;row.coin=371900+100*(no-3700);row.bmap=parent;map[id]=row;if(parent.smaps)parent.smaps.push(row);}
+            }
+        }
         var socket=R('socket');
         if(!socket.__db2BoxContentGuard&&typeof socket.request==='function'){
             var request=socket.request;
