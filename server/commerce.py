@@ -41,6 +41,9 @@ def catalog(p,store=None):
         used=counters.get('goods:'+str(ident),0);result[str(ident)]={'id':ident,'name':offer['name'],'price':offer['cost'],'privateCostGem':offer['cost'] if offer.get('allowGem',True) else 0,'needPoint':offer['point'],'imgId':ident,'show':str(offer['cost'])+' Gem' if offer.get('allowGem',True) else str(offer['point'])+' vé','gem':0,'gift':0,'firstGiftRate':0,'isFirstDouble':False,'priceRate':1,'isRecommend':False,'isMonthCard':False,'isBigMonthCard':False,'isYearCard':False,'isWeekCard':False,'dailyGem':0,'point':False,'privateEnabled':active(offer),'desc':(('Đổi bằng gem/phiếu' if offer.get('allowGem',True) else 'Chỉ đổi bằng phiếu')+' trong game. Còn lại hôm nay: '+str(max(0,offer['limit']-used)))if active(offer)else'Gói đang đóng hoặc ngoài thời gian chạy'}
     for ident,(field,flag,days,daily)in CARDS.items():
         if str(ident)in result:result[str(ident)].update({flag:1,'gem':1,'dailyGem':daily})
+    if store is not None:
+        from .offer_shops import catalog as offer_catalog
+        result.update(offer_catalog(store,p))
     return result
 
 def exchange_counts(p,name,config,ident):
@@ -125,6 +128,9 @@ def handle(store,account,route,args):
             if str(ident)in p['extra']['goodsList']and p['extra']['goodsList'][str(ident)].get('spBannerId'):
                 from .sp_events import purchase as sp_purchase
                 temp['entityCountMap']=sp_purchase(store,p,action,args)
+            elif p['extra']['goodsList'].get(str(ident),{}).get('privateOfferShopId'):
+                from .offer_shops import purchase as offer_purchase
+                temp['entityCountMap']=offer_purchase(store,p,action,args)
             else:temp['entityCountMap']=purchase(p,action,args,store)
         elif action!='topUpGoodsList':temp['entityCountMap']=exchange(p,action,args,store)
         refresh(p,store)

@@ -113,6 +113,8 @@ def refresh(store,p):
         if goods:goods['dailyGem']=sum(r['count']for r in description(maps['buyCard7day']['rewards'][index]['dropListDesc'])if r['entityId']==102)
     from . import sp_events
     sp_events.refresh(store,p)
+    from . import offer_shops
+    offer_shops.refresh(store,p)
     return before!=json.dumps(p,sort_keys=True)
 
 def name_arg(args,allowed):

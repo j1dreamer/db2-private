@@ -36,7 +36,9 @@ def page_args(req):
 def stamp(store):
  from .sp_events import config
  from .economy import goods,exchanges
+ from .offer_shops import config as offer_config
  now=time.time();rows=[(key,liveops.window(value,now))for key,value in [(('goods:'+str(k)),v)for k,v in goods(store).items()]+list(exchanges(store).items())if'start'in value]+[('sp:'+b['id'],liveops.window(b,now))for b in config(store)['banners']]+[(e['id'],liveops.window(e,now))for e in liveops.custom_events(store)]
+ rows += [('offer:'+s['id'],liveops.window(s,now)) for s in offer_config(store)['shops']]
  for key in liveops.TEMPLATES:
   cfg=liveops.configured(store,key)
   if 'start'in cfg:rows.append((key,liveops.window(cfg,now)))
@@ -192,7 +194,8 @@ class Admin:
    rows=[]
    for row in cfgx['list']:rows.append({**row,'rewards':description(row['getDesc'])if name=='exchange2'else[{'entityId':row['entityId'],'count':row['count'],'extra':row['extra']}],'costs':description(row['needDesc'])if name=='exchange2'else[]})
    swaps.append({**cfgx,'id':name,'rows':rows,'open':economy.active(cfgx)})
-  return {'shops':[{'id':i+1,'name':name}for i,name in enumerate(names)],'shopType':kind,'shopRows':stock,'shopHours':cfg['hours'],'shopVersion':economy.version(s,'shop:'+str(kind)),'shopRefreshCosts':constants('server.SHOP.CONSTS.REFRESH_COST_MONEY_MAP').get(str(kind),[0,50,100,100,200]),'shopSource':'eng-client','offers':offers,'goodsVersion':economy.version(s,'goods'),'exchanges':swaps,'exchangeVersion':economy.version(s,'exchanges'),'rewardSettings':economy.reward_settings(s),'rewardVersion':economy.version(s,'rewards'),'rewardSource':'private-server-rule','offerSource':'private-server-rule','expeditionFinals':{'normal':13,'six':12}}
+  from . import offer_shops
+  return {'offerShops':offer_shops.config(s)['shops'],'offerShopsVersion':offer_shops.version(s),'shops':[{'id':i+1,'name':name}for i,name in enumerate(names)],'shopType':kind,'shopRows':stock,'shopHours':cfg['hours'],'shopVersion':economy.version(s,'shop:'+str(kind)),'shopRefreshCosts':constants('server.SHOP.CONSTS.REFRESH_COST_MONEY_MAP').get(str(kind),[0,50,100,100,200]),'shopSource':'eng-client','offers':offers,'goodsVersion':economy.version(s,'goods'),'exchanges':swaps,'exchangeVersion':economy.version(s,'exchanges'),'rewardSettings':economy.reward_settings(s),'rewardVersion':economy.version(s,'rewards'),'rewardSource':'private-server-rule','offerSource':'private-server-rule','expeditionFinals':{'normal':13,'six':12}}
  def codes(self):
   rows=[]
   for r in self.store.db.execute('SELECT *FROM giftcodes ORDER BY rowid DESC'):
@@ -226,7 +229,7 @@ class Admin:
    body=await req.json();before=self.snapshots()
    with self.store.transaction():
     self.mutate(body);action=str(body.get('action'));self.store.audit(action if action in('giftcode','grant','set_gm','gacha_reset','gacha_entry','event')else'admin_'+action,body)
-    if action in('event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_credit','economy_save','inventory_recall','inventory_restore','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
+    if action in('event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_credit','economy_save','offer_shop_save','inventory_recall','inventory_restore','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
    return web.json_response({'ok':True,'version':liveops.revision(self.store)})
   except (ValueError,KeyError,TypeError,sqlite3.IntegrityError)as e:return web.json_response({'error':str(e)if isinstance(e,ValueError)else'Dữ liệu không hợp lệ hoặc mã đã tồn tại'},status=409 if'cửa sổ khác'in str(e)else 400)
  def mutate(self,b):
@@ -262,6 +265,9 @@ class Admin:
   if a=='inventory_restore':
    from .inventory_admin import restore
    restore(s,b);return
+  if a=='offer_shop_save':
+   from .offer_shops import save
+   save(s,b);return
   if a=='economy_save':
    from .economy import save
    save(s,b);return
