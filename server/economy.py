@@ -81,7 +81,8 @@ def save(store,body):
   ident=integer(body.get('id'),'Gói',1)
   if ident not in GOODS:raise ValueError('Chỉ sửa gói đã có màn tương thích')
   value={'name':str(body.get('name',GOODS[ident]['name'])).strip()[:80],'cost':integer(body.get('cost'),'Giá Gem',1,10**9),'point':integer(body.get('point'),'Giá vé nạp',1,10**9),'limit':integer(body.get('limit'),'Giới hạn/ngày',1,10000),'rewards':liveops.desc(liveops.rewards(body.get('rewards',[]))),'enabled':body.get('enabled',True)}
-  if type(value['enabled'])is not bool:raise ValueError('Trạng thái không hợp lệ')
+  value['allowGem']=body.get('allowGem',True)
+  if type(value['enabled'])is not bool or type(value['allowGem'])is not bool:raise ValueError('Trạng thái không hợp lệ')
   if body.get('schedule'):value.update(liveops.schedule(body['schedule']))
   edits=liveops.record(store,KEY+'goods',{});edits[str(ident)]=value
   liveops.put(store,KEY+'goods',edits,expected);return

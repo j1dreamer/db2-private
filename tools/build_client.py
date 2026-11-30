@@ -87,7 +87,6 @@ def patch_client(text,source,server):
     text=patch_private_recovery(patch_private_startup(patch_box_quantities(patch_eng_ui_repairs(text))))
     settings='window.DB2_PRIVATE_UI_LOCALES='+json.dumps(json.loads((Path(__file__).resolve().parents[1]/'tables/localization/private-ui.json').read_text()),ensure_ascii=False,separators=(',',':'))+';\n'+(Path(__file__).parent/'private_i18n.js').read_text()+'\n'+(Path(__file__).parent/'private_ui.js').read_text()+'\n'+(Path(__file__).parent/'private_connection.js').read_text()+'\n'+(Path(__file__).parent/'private_font.js').read_text()+'\n'+(Path(__file__).parent/'private_settings.js').read_text()
     settings+='\n'+(Path(__file__).parent/'private_runtime.js').read_text()
-    settings+='\n'+(Path(__file__).parent/'private_auto.js').read_text()
     settings+='\n'+(Path(__file__).parent/'private_farm.js').read_text()
     settings+='\n'+(Path(__file__).parent/'private_gm.js').read_text()
     settings+='\n'+(Path(__file__).parent/'private_box.js').read_text()

@@ -39,6 +39,9 @@ TEMPLATES={
  'dream':('Bàn cờ mộng ước','weekly'),
  **{'dial:'+x:(label,'weekly')for x,label in [('luck','Vòng quay may mắn'),('vip','Vòng quay VIP'),('svip','Vòng quay SVIP'),('shen','Vòng quay thần'),('pay','Vòng quay đặc biệt')]}}
 
+# These activity panels use dynamic reward lists and the normal indexed claim path.
+TIER_BASE={'saveGemUpgradeLevel':2,'saveGemUpgradeLevelFree':1,'upgradeVip':16,'dreamRollQuest':3}
+
 def record(store,key,default=None):
  if store is None:return copy.deepcopy(default if default is not None else {})
  row=store.db.execute('SELECT data FROM ops_records WHERE key=?',(key,)).fetchone()
@@ -108,6 +111,14 @@ def validate_activity(name,body):
   rows=body['rewards']
   if not isinstance(rows,list)or len(rows)>32:raise ValueError('Bảng thưởng không hợp lệ')
   out['rewards']=[rewards(r)for r in rows]
+ if 'extraTiers' in body:
+  if name not in TIER_BASE:raise ValueError('Sự kiện này không hỗ trợ thêm mốc')
+  tiers=body['extraTiers']
+  if not isinstance(tiers,list) or len(tiers)>32-TIER_BASE[name]:raise ValueError('Số mốc không hợp lệ')
+  out['extraTiers']=[]
+  for tier in tiers:
+   if not isinstance(tier,dict) or not isinstance(tier.get('needMap'),dict):raise ValueError('Điều kiện mốc không hợp lệ')
+   out['extraTiers'].append({'needMap':{str(k):integer(v,'Điều kiện mốc',0,10**9) for k,v in tier['needMap'].items()},'items':rewards(tier.get('items',[]))})
  if 'options'in body:
   options=body['options']
   if not isinstance(options,dict):raise ValueError('Thiết lập không hợp lệ')
@@ -170,6 +181,11 @@ def apply(store,p):
   overrides=cfg.get('rewards',[])
   for i,items in enumerate(overrides):
    if i<len(target.get('rewards',[])):target['rewards'][i]['dropListDesc']=desc(items)
+  if name in TIER_BASE:
+   from .activities import reward
+   claimed=p['privateActivities'].get('claims',{}).get(name,{}).get(target.get('privateClaimPeriod'),[])
+   for tier in cfg.get('extraTiers',[]):
+    i=len(target['rewards']);target['rewards'].append(reward(desc(tier['items']),tier['needMap'],i in claimed,target.get('reachMap',{})))
   options=cfg.get('options',{})
   if name=='privateSpWish':target.update(costGem=options.get('costGem',300),costGemMaxTiems=options.get('dailyGemLimit',10),maxLuck=options.get('maxLuck',20))
   if name.startswith('scorePoint')and options:

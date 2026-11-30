@@ -146,6 +146,7 @@ class Admin:
    if key in p['activity']['scorePointInfoMap']:dto=p['activity']['scorePointInfoMap'][key]['activityItem']
    if key=='dream':dto=p['activity']['dream']['activityItem']
    reward_rows=[{'items':description(r['dropListDesc']),'needMap':r.get('needMap',{})}for r in dto.get('rewards',[])if r.get('dropListDesc')]
+   if key in liveops.TIER_BASE:reward_rows=reward_rows[:liveops.TIER_BASE[key]]
    if key=='privateSelect':reward_rows=[]
    options=cfg.get('options')
    if key=='privateSpWish'and options is None:options={'costGem':300,'dailyGemLimit':10,'maxLuck':20}
@@ -160,7 +161,7 @@ class Admin:
     if items!='event':groups.append({'label':'Ô '+pos,'items':items})
    if key.startswith('dial:'):
     groups=[{'label':f'Ô quay {i+1}','items':[{'entityId':kind,'count':count,'extra':{}}]}for i,(kind,count,weight)in enumerate(liveops.prizes(self.store,key.split(':',1)[1]))]
-   result.append({'id':key,'title':title,'period':period,'enabled':cfg.get('enabled',True),'open':liveops.is_open(self.store,key),'description':cfg.get('description',''),'schedule':{k:cfg[k]for k in('start','end','repeat','until')}if'start'in cfg else None,'version':row[0]if row else 0,'rewards':reward_rows,'rewardGroups':groups,'options':options,'clientVisibility':'Nút vòng quay có thể còn hiện trên client cũ; server chặn lượt quay khi đóng'if key.startswith('dial:')else'Theo thời gian và dữ liệu activity của game'})
+   result.append({'id':key,'title':title,'period':period,'enabled':cfg.get('enabled',True),'open':liveops.is_open(self.store,key),'description':cfg.get('description',''),'schedule':{k:cfg[k]for k in('start','end','repeat','until')}if'start'in cfg else None,'version':row[0]if row else 0,'rewards':reward_rows,'extraTiers':cfg.get('extraTiers',[]),'canAddTiers':key in liveops.TIER_BASE,'rewardGroups':groups,'options':options,'clientVisibility':'Nút vòng quay có thể còn hiện trên client cũ; server chặn lượt quay khi đóng'if key.startswith('dial:')else'Theo thời gian và dữ liệu activity của game'})
   return result
  def sp_data(self):
   from . import sp_events
@@ -271,6 +272,12 @@ class Admin:
    if 'rewards'in cfg:
     template=next(t for t in self.templates()if t['id']==b['id'])
     if len(cfg['rewards'])!=len(template['rewards']):raise ValueError('Cần giữ đúng số mốc thưởng của client')
+   if 'extraTiers' in cfg:
+    base=liveops.TIER_BASE[b['id']];current=liveops.configured(s,b['id']).get('extraTiers',[])
+    template=next(t for t in self.templates() if t['id']==b['id'])
+    keys=set(template['rewards'][0]['needMap'])
+    if any(set(t['needMap'])!=keys for t in cfg['extraTiers']):raise ValueError('Điều kiện mốc phải đúng các chỉ số của sự kiện')
+    if len(cfg['extraTiers'])<len(current) and s.db.execute('SELECT 1 FROM activity_claims WHERE name=? AND idx>=? LIMIT 1',(b['id'],base+len(cfg['extraTiers']))).fetchone():raise ValueError('Không thể xóa mốc đã có người nhận; giữ lại để bảo toàn lịch sử')
    liveops.put(s,'activity:'+b['id'],cfg,b.get('version'));return
   if a=='wheel_prizes':
    from .activities import DIAL_COST

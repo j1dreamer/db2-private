@@ -38,7 +38,7 @@ def catalog(p,store=None):
     from .economy import goods,active
     for ident,offer in goods(store).items():
         if not active(offer)and ident not in CARDS:continue
-        used=counters.get('goods:'+str(ident),0);result[str(ident)]={'id':ident,'name':offer['name'],'price':offer['cost'],'privateCostGem':offer['cost'],'needPoint':offer['point'],'imgId':ident,'show':str(offer['cost'])+' Gem','gem':0,'gift':0,'firstGiftRate':0,'isFirstDouble':False,'priceRate':1,'isRecommend':False,'isMonthCard':False,'isBigMonthCard':False,'isYearCard':False,'isWeekCard':False,'dailyGem':0,'point':False,'privateEnabled':active(offer),'desc':('Đổi bằng gem/phiếu trong game. Còn lại hôm nay: '+str(max(0,offer['limit']-used)))if active(offer)else'Gói đang đóng hoặc ngoài thời gian chạy'}
+        used=counters.get('goods:'+str(ident),0);result[str(ident)]={'id':ident,'name':offer['name'],'price':offer['cost'],'privateCostGem':offer['cost'] if offer.get('allowGem',True) else 0,'needPoint':offer['point'],'imgId':ident,'show':str(offer['cost'])+' Gem' if offer.get('allowGem',True) else str(offer['point'])+' vé','gem':0,'gift':0,'firstGiftRate':0,'isFirstDouble':False,'priceRate':1,'isRecommend':False,'isMonthCard':False,'isBigMonthCard':False,'isYearCard':False,'isWeekCard':False,'dailyGem':0,'point':False,'privateEnabled':active(offer),'desc':(('Đổi bằng gem/phiếu' if offer.get('allowGem',True) else 'Chỉ đổi bằng phiếu')+' trong game. Còn lại hôm nay: '+str(max(0,offer['limit']-used)))if active(offer)else'Gói đang đóng hoặc ngoài thời gian chạy'}
     for ident,(field,flag,days,daily)in CARDS.items():
         if str(ident)in result:result[str(ident)].update({flag:1,'gem':1,'dailyGem':daily})
     return result
@@ -81,6 +81,7 @@ def purchase(p,action,args,store=None):
     key='goods:'+str(ident);used=p['privateCommerce']['counts'].get(key,0)
     if used>=offer['limit']:raise ValueError('Gói đã hết lượt trong ngày')
     if action=='buyGemGoods':
+        if not offer.get('allowGem',True):raise ValueError('Gói này chỉ đổi bằng vé')
         if integer(args.get('costGem'),'Giá gem',1)!=offer['cost']:raise ValueError('Giá gem không khớp catalog server')
         consume(p,102,offer['cost'])
     else:

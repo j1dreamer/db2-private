@@ -11,7 +11,6 @@
   }catch(error){done(error.message||T.t('farm.error'));}
  }
  api.open=function(){
-  if(window.DB2PrivateAuto)window.DB2PrivateAuto.beforeModal();
   var m=U.modal('DB2PrivateControls',T.t('farm.title'),560,360);if(!m)return;
   var b=m.box,formation;try{formation=window.__require('selectBattleRolesScene').instance;}catch(ignored){}
   var selected=formation&&formation.data&&formation.data.selectIdxs,ships=formation&&formation.data&&formation.data.selectShipIdxs;

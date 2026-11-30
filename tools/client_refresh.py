@@ -29,7 +29,7 @@ def refresh(old):
  text=old[:a]+settings+old[end:]
  text=patch_private_recovery(patch_private_startup(text))
  a=text.index('// Private client: persistent engine speed;');b=text.index('// Authored private-server GM UI.',a)
- text=text[:a]+(ROOT/'tools/private_runtime.js').read_text()+'\n'+(ROOT/'tools/private_auto.js').read_text()+'\n'+(ROOT/'tools/private_farm.js').read_text()+'\n'+text[b:]
+ text=text[:a]+(ROOT/'tools/private_runtime.js').read_text()+'\n'+(ROOT/'tools/private_farm.js').read_text()+'\n'+text[b:]
  a=text.index('// Authored quantity/close controls around the original ENG reward panel and RPCs.');b=text.index('// Private control panel: the shipped archive has no Time Peak scene module.',a)
  text=text[:a]+(ROOT/'tools/private_box.js').read_text()+'\n'+text[b:]
  a=text.index('// Private control panel: the shipped archive has no Time Peak scene module.');b=text.index('window.DB2_PRIVATE_VI=',a)
