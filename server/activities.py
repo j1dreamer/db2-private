@@ -10,6 +10,7 @@ from .item_actions import description
 ROUTES={'logic.playerHandler.'+a for a in ('activitySaveGem','activitySelectDropList','dreamRoll','fillLoginTopUp','fillTaskActive','receiveScorePointBoxReward','rollDial','scorePoint','spWish','updateFreeActivity','updateRepeatReceiveActivityTime')}
 ZONE=datetime.timezone(datetime.timedelta(hours=7))
 DIAL_COST={'luck':113,'vip':114,'svip':117,'shen':89,'pay':88}
+RECRUIT_TICKETS={'scorePoint1':90,'scorePoint2':91,'scorePoint3':92}
 # Exactly eight visible prizes, matching the eight slots in both original panels.
 PRIZES=[(101,5000,30),(20001,5,20),(23001,5,15),(119,1,10),(120,1,2),(21001,2,10),(102,50,5),(113,2,8)]
 POOL=','.join(f'{kind}x{n}_W{w}'for kind,n,w in PRIZES)
@@ -38,6 +39,11 @@ def refresh(store,p):
     if daily.get('day')!=day:daily.clear();daily.update(day=day,filled=0,spGem=0,dial={},repeat={})
     weekly=state.setdefault('weekly',{})
     if weekly.get('week')!=week:weekly.clear();weekly.update(week=week,loginDays=[],filled=0,score={},boxes={},dream={'curPos':0,'logs':[]},dreamTimes=0,spLuck=0,spTimes=0)
+    # Older private builds recorded one point per draw for scorePoint1, while
+    # the ENG recruit panel specifies ten. Convert once; claimed boxes stay put.
+    if not weekly.get('recruitScoreV2'):
+        if 'scorePoint1' in weekly.get('score',{}):weekly['score']['scorePoint1']*=10
+        weekly['recruitScoreV2']=True
     dream_cfg=liveops.configured(store,'dream');dream_window=liveops.window(dream_cfg)if 'start'in dream_cfg else None
     if dream_window:
         managed=state.setdefault('managedDream',{})
@@ -77,8 +83,9 @@ def refresh(store,p):
     pool_desc=','.join(f'{kind}x{n}_W{w}'for kind,n,w in liveops.prizes(store))
     p['activity']['dial']={**{typ+'Desc':','.join(f'{kind}x{n}_W{w}'for kind,n,w in liveops.prizes(store,typ))for typ in DIAL_COST},'shenEndTime':we,'payGetTicketNeedMoney':1,'payFirstRunNeedGoodsId':4,'payRunNeedGoodsId':4,'payData':{'receiveIdxs':daily['dial'].get('pay',[]),'todayTopUpMoney':0,'todayGetFull':len(daily['dial'].get('pay',[]))==8}}
     info=p['activity']['scorePointInfoMap']
-    for name,cost in (('scorePoint1',113),('scorePointStarSign',61002)):
+    for name,cost in (*RECRUIT_TICKETS.items(),('scorePointStarSign',61002)):
         value=weekly['score'].get(name,0);info[name]={'activityName':name,'score':value,'receivedScoreMap':weekly['boxes'].get(name,{}),'isReset':False,'activityItem':{'name':name,'desc':'Private score draw','costMoneyId':cost,'rdDropListDesc':pool_desc,'needScoresDesc':json.dumps(SCORES),'boxDropListDescs':BOXES,'start_time':ws,'end_time':we,'rewards':[]}}
+        if name in RECRUIT_TICKETS:info[name]['activityItem']['rdDropListDesc']=','.join(liveops.desc([r])+'_W'+str(r['weight']) for r in liveops.score_pool(store,name))
         p.setdefault('rankScores',{})[name+'_score']=value
     p['rankScores']['sp_wish_times']=weekly['spTimes']
     dream=weekly['dream'];p['activity']['dream']={**dream,'activityItem':{'start_time':ws,'end_time':we,'fillReward':'93x100','rewardMap':{str(i):'event'if i in EVENT_TILES else ['101x5000','20001x5','93x10','23001x5'][(i-1)%4]for i in range(1,59)}}}
@@ -252,9 +259,14 @@ def handle(store,account,route,args):
             if indices is not None:indices.extend(selected)
             temp['idxs']=selected;temp['idx']=selected[0]
         elif action in ('scorePoint','receiveScorePointBoxReward'):
-            name=name_arg(args,{'scorePoint1','scorePointStarSign'});info=p['activity']['scorePointInfoMap'][name]
+            name=name_arg(args,set(RECRUIT_TICKETS)|{'scorePointStarSign'});info=p['activity']['scorePointInfoMap'][name]
             if action=='scorePoint':
-                times=times_arg(args);consume(p,info['activityItem']['costMoneyId'],times);awards,_=draw_prizes(p,times,entries=liveops.prizes(store));weekly['score'][name]=weekly['score'].get(name,0)+times
+                times=times_arg(args);consume(p,info['activityItem']['costMoneyId'],times)
+                if name in RECRUIT_TICKETS:
+                    from .gameplay import choose
+                    pool=liveops.score_pool(store,name);awards=[{k:v for k,v in choose(pool).items() if k!='weight'} for _ in range(times)]
+                else:awards,_=draw_prizes(p,times,entries=liveops.prizes(store))
+                weekly['score'][name]=weekly['score'].get(name,0)+times*(10 if name in RECRUIT_TICKETS else 1)
             else:
                 score=integer(args.get('score'),'Mốc điểm',1)
                 if score not in json.loads(info['activityItem']['needScoresDesc']) or info['score']<score:raise ValueError('Chưa đủ điểm nhận rương')

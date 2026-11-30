@@ -64,11 +64,11 @@ class ActivityTests(unittest.TestCase):
   local_boosts.handle(self.store,1,'logic.playerHandler.viewAd',{'type':3});self.call('rollDial',{'type':'luck','times':1,'isAd':True})
   with self.assertRaises(ValueError):self.call('rollDial',{'type':'luck','times':1,'isAd':True})
  def test_score_boxes_rank_and_persistence(self):
-  for name,kind in (('scorePoint1',113),('scorePointStarSign',61002)):
+  for name,kind in (('scorePoint1',90),('scorePointStarSign',61002)):
    self.stock(kind,100);r=self.call('scorePoint',{'activityName':name,'times':100});self.assertEqual(len(r['_temp']['dropList']),100)
    self.call('receiveScorePointBoxReward',{'activityName':name,'score':10})
    with self.assertRaises(ValueError):self.call('receiveScorePointBoxReward',{'activityName':name,'score':10})
-   self.assertEqual(rank.handle(self.store,1,'logic.rankHandler.top50',{'type':name+'_score'})['_temp']['myValue'],100)
+   self.assertEqual(rank.handle(self.store,1,'logic.rankHandler.top50',{'type':name+'_score'})['_temp']['myValue'],1000 if name=='scorePoint1' else 100)
   other=Store(Path(self.tmp.name)/'db');self.assertTrue(other.player(1)['activity']['scorePointInfoMap']['scorePoint1']['receivedScoreMap']['10']);other.db.close()
  def test_sp_guarantee_duplicate_role_conversion_and_gem_cap(self):
   self.stock(11,20)

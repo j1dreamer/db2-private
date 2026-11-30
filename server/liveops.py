@@ -40,7 +40,9 @@ TEMPLATES={
  'endless_reward':('Quà nhận định kỳ','daily'),
  'dreamRollQuest':('Nhiệm vụ xúc xắc','weekly'),
  'privateSpWish':('Điều ước SP','weekly'),
- 'scorePoint1':('Tích điểm vòng quay','weekly'),
+ 'scorePoint1':('Chiêu mộ Frieza','weekly'),
+ 'scorePoint2':('Chiêu mộ Black Goku','weekly'),
+ 'scorePoint3':('Chiêu mộ Goku Siêu Saiyan','weekly'),
  'scorePointStarSign':('Tích điểm cung mệnh','weekly'),
  'dream':('Bàn cờ mộng ước','weekly'),
  **{'dial:'+x:(label,'weekly')for x,label in [('luck','Vòng quay may mắn'),('vip','Vòng quay VIP'),('svip','Vòng quay SVIP'),('shen','Vòng quay thần'),('pay','Vòng quay đặc biệt')]}}
@@ -113,7 +115,7 @@ def validate_activity(name,body):
  out={'enabled':enabled,'description':str(body.get('description',''))[:1000]}
  if body.get('schedule'):out.update(schedule(body['schedule']))
  if 'rewards'in body:
-  if name not in TEMPLATES or name in ('privateSpWish','privateSelect','dream','scorePoint1','scorePointStarSign')or name.startswith('dial:'):raise ValueError('Loại sự kiện dùng bảng thưởng chuyên biệt')
+  if name not in TEMPLATES or name in ('privateSpWish','privateSelect','dream','scorePoint1','scorePoint2','scorePoint3','scorePointStarSign')or name.startswith('dial:'):raise ValueError('Loại sự kiện dùng bảng thưởng chuyên biệt')
   rows=body['rewards']
   if not isinstance(rows,list)or len(rows)>32:raise ValueError('Bảng thưởng không hợp lệ')
   out['rewards']=[rewards(r)for r in rows]
@@ -134,12 +136,18 @@ def validate_activity(name,body):
    choices=options.get('choices',[])
    if not isinstance(choices,list)or len(choices)!=3:raise ValueError('Cần đúng 3 lựa chọn quà')
    out['options']={'choices':[rewards(r)for r in choices]}
-  elif name in ('scorePoint1','scorePointStarSign'):
+  elif name in ('scorePoint1','scorePoint2','scorePoint3','scorePointStarSign'):
    scores=options.get('scores',[10,30,50,100,200]);boxes=options.get('boxes',[[{'entityId':120,'count':1}]]*5)
    if not isinstance(scores,list)or len(scores)!=5 or sorted(set(scores))!=scores:raise ValueError('Cần 5 mốc tăng dần, không trùng')
    for s in scores:integer(s,'Mốc điểm',1,10**6)
    if not isinstance(boxes,list)or len(boxes)!=5:raise ValueError('Cần 5 rương thưởng')
    out['options']={'scores':scores,'boxes':[rewards(r)for r in boxes]}
+   if 'pool' in options:
+    entries=options['pool']
+    if not isinstance(entries,list) or not 1<=len(entries)<=30:raise ValueError('Bảng chiêu mộ cần 1–30 phần thưởng')
+    out['options']['pool']=[]
+    for row in entries:
+     reward=rewards([row])[0];reward['weight']=integer(row.get('weight'),'Trọng số',1,10**9);out['options']['pool'].append(reward)
   elif name=='dream':
    tiles=options.get('tiles',[])
    if not isinstance(tiles,list)or len(tiles)!=4:raise ValueError('Cần 4 nhóm thưởng ô bàn cờ')
@@ -164,6 +172,11 @@ def prizes(store,kind=None):
  value=record(store,'wheel-prizes:'+kind)if kind else None
  if not value:value=record(store,'wheel-prizes')
  return [tuple(r)for r in value]if value else PRIZES
+
+def score_pool(store,name):
+ options=configured(store,name).get('options',{})
+ if options.get('pool'):return copy.deepcopy(options['pool'])
+ return [{'entityId':kind,'count':count,'extra':{},'weight':weight} for kind,count,weight in prizes(store)]
 
 def validate_prizes(rows):
  if not isinstance(rows,list)or len(rows)!=8:raise ValueError('Client cần đúng 8 ô vòng quay')

@@ -152,10 +152,14 @@ class Admin:
    if key=='privateSelect':reward_rows=[]
    options=cfg.get('options')
    if key=='privateSpWish'and options is None:options={'costGem':300,'dailyGemLimit':10,'maxLuck':20}
-   if key.startswith('scorePoint')and options is None:options={'scores':SCORES,'boxes':[description(x)for x in BOXES]}
+   if key.startswith('scorePoint'):
+    options=copy.deepcopy(options) if options is not None else {'scores':SCORES,'boxes':[description(x)for x in BOXES]}
+    if key in ('scorePoint1','scorePoint2','scorePoint3'):
+     options['poolCustomized']='pool' in options;options['pool']=liveops.score_pool(self.store,key)
    if key=='privateSelect'and options is None:options={'choices':[description(x)for x in SELECT]}
    if key=='dream'and options is None:options={'tiles':[description(x)for x in('101x5000','20001x5','93x10','23001x5')],'lap':description('93x100')}
    groups=[{'label':f'Mốc {i+1}','items':r['items']}for i,r in enumerate(reward_rows)]
+   if key in ('scorePoint1','scorePoint2','scorePoint3'):groups.extend({'label':f'Chiêu mộ · ô {i+1}','items':[r]}for i,r in enumerate(options.get('pool',[])))
    for field,label in (('boxes','Rương mốc'),('choices','Lựa chọn'),('tiles','Nhóm ô')):
     groups.extend({'label':f'{label} {i+1}','items':items}for i,items in enumerate((options or {}).get(field,[])))
    if (options or {}).get('lap'):groups.append({'label':'Qua một vòng','items':options['lap']})
@@ -222,7 +226,7 @@ class Admin:
    body=await req.json();before=self.snapshots()
    with self.store.transaction():
     self.mutate(body);action=str(body.get('action'));self.store.audit(action if action in('giftcode','grant','set_gm','gacha_reset','gacha_entry','event')else'admin_'+action,body)
-    if action in('event','event_save','event_toggle','event_delete','activity_config','sp_banner_save','sp_schedule_create','sp_credit','economy_save','inventory_recall','inventory_restore','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
+    if action in('event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_credit','economy_save','inventory_recall','inventory_restore','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
    return web.json_response({'ok':True,'version':liveops.revision(self.store)})
   except (ValueError,KeyError,TypeError,sqlite3.IntegrityError)as e:return web.json_response({'error':str(e)if isinstance(e,ValueError)else'Dữ liệu không hợp lệ hoặc mã đã tồn tại'},status=409 if'cửa sổ khác'in str(e)else 400)
  def mutate(self,b):
@@ -270,8 +274,17 @@ class Admin:
    sp_events.state(p,banner)['credit']+=integer(b.get('amount'),'Điểm nạp riêng',1,10**9)
    from .activities import refresh
    refresh(s,p);s.save(p);return
+  if a=='wheel_toggle':
+   from .activities import DIAL_COST
+   kind=b.get('type');enabled=b.get('enabled')
+   if kind not in DIAL_COST or type(enabled)is not bool:raise ValueError('Vòng quay hoặc trạng thái không hợp lệ')
+   cfg=liveops.configured(s,'dial:'+kind);cfg['enabled']=enabled
+   liveops.put(s,'activity:dial:'+kind,cfg,b.get('version'));return
   if a=='activity_config':
    cfg=liveops.validate_activity(b['id'],b)
+   if b['id'] in ('scorePoint1','scorePoint2','scorePoint3') and 'options' in cfg and 'pool' not in cfg['options']:
+    previous=liveops.configured(s,b['id']).get('options',{}).get('pool')
+    if previous:cfg['options']['pool']=previous
    if 'rewards'in cfg:
     template=next(t for t in self.templates()if t['id']==b['id'])
     if len(cfg['rewards'])!=len(template['rewards']):raise ValueError('Cần giữ đúng số mốc thưởng của client')
