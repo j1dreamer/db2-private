@@ -11,7 +11,8 @@ class UpdateVpsTests(unittest.TestCase):
    archive=root/'archive.tar.gz'
    with tarfile.open(archive,'w:gz')as t:t.add(payload,arcname='project')
    fake=root/'bin';fake.mkdir()
-   cmds={'gh':f'if [ "$1" = auth ]; then exit 0; fi\ncat "{archive}"', 'sudo':'exec "$@"', 'systemctl':'exit 0', 'journalctl':'exit 0','sleep':'exit 0','curl':('exit 1' if fail else 'while [ "$1" != "-o" ]; do shift; done; printf \'{"status":"ok","combat":{"available":true}}\' > "$2"'), 'python3':'''if [ "$1" = -m ]; then mkdir -p "$3/bin"; printf '#!/bin/sh\\nexit 0\\n' > "$3/bin/pip"; chmod +x "$3/bin/pip"; fi\nexit 0'''}
+   health='exit 1' if fail else "while [ \"$1\" != \"-o\" ]; do shift; done; printf '%s' '{\"status\":\"ok\",\"combat\":{\"available\":true}}' > \"$2\""
+   cmds={'sudo':'exec "$@"','systemctl':'exit 0','journalctl':'exit 0','sleep':'exit 0','curl':f'case "$*" in *codeload.github.com*) while [ "$1" != "-o" ]; do shift; done; cp "{archive}" "$2";; *) {health};; esac','python3':"""if [ "$1" = -m ]; then mkdir -p "$3/bin"; printf '#!/bin/sh\\nexit 0\\n' > "$3/bin/pip"; chmod +x "$3/bin/pip"; fi\nexit 0"""}
    for name,body in cmds.items():
     f=fake/name;f.write_text('#!/bin/sh\n'+body+'\n');f.chmod(0o755)
    source=Path('deploy/update-vps.sh').read_text().replace('base=/opt/db2',f'base={base}').replace('/var/lib/db2',str(data)).replace('/etc/db2/server.env',str(conf))

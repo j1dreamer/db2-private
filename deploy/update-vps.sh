@@ -3,14 +3,13 @@
 set -Eeuo pipefail
 REF=686e3a8cff13f429363f0eaddfba1fe29db14212
 REPO=j1dreamer/db2-private
-command -v gh >/dev/null || { echo 'Cần cài GitHub CLI (gh) và đăng nhập tài khoản có quyền repo.' >&2; exit 1; }
-gh auth status >/dev/null || { echo 'Chạy gh auth login trước, bằng tài khoản có quyền repo.' >&2; exit 1; }
+command -v curl >/dev/null || { echo 'Thiếu curl.' >&2; exit 1; }
 command -v python3 >/dev/null || { echo 'Thiếu python3.' >&2; exit 1; }
 work=$(mktemp -d /tmp/db2-update.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/source"
 printf 'Đang tải bản %s...\n' "$REF"
-gh api "repos/$REPO/tarball/$REF" > "$work/source.tar.gz"
+curl -fL --retry 3 "https://codeload.github.com/$REPO/tar.gz/$REF" -o "$work/source.tar.gz"
 tar -xzf "$work/source.tar.gz" --strip-components=1 -C "$work/source"
 if (( EUID == 0 )); then ROOT=(bash); else ROOT=(sudo bash); fi
 "${ROOT[@]}" -s -- "$work/source" "$REF" <<'ROOT_SCRIPT'
