@@ -38,16 +38,31 @@ def shop_rows(store,kind):
 
 def shop_stamp(store,kind):return str(version(store,'shop:'+str(kind)))
 
+def dream_window(store):
+ cfg=liveops.configured(store,'dream');active=liveops.is_open(store,'dream')
+ if 'start' in cfg:
+  w=liveops.window(cfg);return {'start':w['start'],'end':w['end'],'active':active and w['active']}
+ from .activities import periods
+ _,_,_,_,start,end=periods()
+ return {'start':start//1000,'end':end//1000,'active':active}
+
 def goods(store=None):
  from .commerce import GOODS
  edits=liveops.record(store,KEY+'goods',{})
- return {k:{**copy.deepcopy(v),**edits.get(str(k),{})}for k,v in GOODS.items()}
+ result={k:{**copy.deepcopy(v),**edits.get(str(k),{})}for k,v in GOODS.items()}
+ if store is not None and liveops.configured(store,'dream').get('options',{}).get('linkDiceShop'):
+  window=dream_window(store)
+  for ident in (5,6):
+   row=result[ident];row.update(start=window['start'],end=window['end'],repeat='none',until=0,enabled=row.get('enabled',True) and window['active'],privateDreamShop=True)
+ return result
 
 def exchanges(store=None):
  from .commerce import EXCHANGES
  edits=liveops.record(store,KEY+'exchanges',{})
  result={k:{**copy.deepcopy(v),**edits.get(k,{})}for k,v in EXCHANGES.items()}
  if store is not None:
+  if liveops.configured(store,'dream').get('options',{}).get('linkRuins'):
+   window=dream_window(store);row=result['privateRuins'];row.update(start=window['start'],end=window['end'],repeat='none',until=0,enabled=row.get('enabled',True) and window['active'],limitPeriod='event',privateDreamLinked=True)
   from . import sp_events
   banner=sp_events.current(store)
   if banner and 'exchange' in banner:

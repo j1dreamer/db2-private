@@ -144,6 +144,10 @@ def validate_activity(name,body):
    tiles=options.get('tiles',[])
    if not isinstance(tiles,list)or len(tiles)!=4:raise ValueError('Cần 4 nhóm thưởng ô bàn cờ')
    out['options']={'tiles':[rewards(r)for r in tiles],'lap':rewards(options.get('lap',[]))}
+   for flag in ('linkDiceShop','linkRuins'):
+    value=options.get(flag,False)
+    if type(value) is not bool:raise ValueError('Thiết lập liên kết sự kiện không hợp lệ')
+    out['options'][flag]=value
    board=options.get('board',{})
    if not isinstance(board,dict)or len(board)>58:raise ValueError('Bàn cờ cần tối đa 58 ô')
    out['options']['board']={}

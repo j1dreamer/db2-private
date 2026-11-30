@@ -57,12 +57,15 @@ def refresh(p,store=None):
     for field,flag,days,daily in CARDS.values():p.setdefault(field,0)
     p.setdefault('buyGoodsTimesMap',{});p['extra']['goodsList']=catalog(p,store);start,end=stamp_bounds()
     from .economy import exchanges,active
-    for name,config in exchanges(store).items():
+    exchange_configs=exchanges(store);dream_ruins=exchange_configs['privateRuins'];show_dream_ruins=bool(dream_ruins.get('privateDreamLinked') and active(dream_ruins))
+    for name,config in exchange_configs.items():
         value=copy.deepcopy(config);value.update(start_time=start,end_time=end)
         if 'start'in config:
             from .liveops import window
             w=window(config);value.update(start_time=w['start']*1000,end_time=w['end']*1000)
         if not active(config):value.update(start_time=0,end_time=1)
+        if name=='privateRuins' and not active(config):value['isDreamExchange']=False
+        if name=='privateGuild' and show_dream_ruins:value['isDreamExchange']=False
         value.setdefault('name',name);value.setdefault('desc','Vật phẩm đổi trong server riêng');value.setdefault('resId',126);value.setdefault('priority',300)
         for row in value['list']:
             counts,entry=exchange_counts(p,name,config,row['id']);row['buyTimes']=counts.get(entry,0)

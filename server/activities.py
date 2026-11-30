@@ -83,6 +83,19 @@ def refresh(store,p):
     p['rankScores']['sp_wish_times']=weekly['spTimes']
     dream=weekly['dream'];p['activity']['dream']={**dream,'activityItem':{'start_time':ws,'end_time':we,'fillReward':'93x100','rewardMap':{str(i):'event'if i in EVENT_TILES else ['101x5000','20001x5','93x10','23001x5'][(i-1)%4]for i in range(1,59)}}}
     liveops.apply(store,p)
+    if liveops.configured(store,'dream').get('options',{}).get('linkDiceShop') and liveops.is_open(store,'dream'):
+        from .economy import goods,active
+        offers=goods(store);rows=[];reached={};purchases=p.get('privateCommerce',{}).get('counts',{})
+        for ident in (5,6):
+            offer=offers[ident]
+            if not active(offer) or not offer.get('allowGem',True):continue
+            key='buyGoods_'+str(ident);used=purchases.get('goods:'+str(ident),0);reached[key]=used
+            rows.append({'dropListDesc':offer['rewards'],'needMap':{key:used+1},'status':1 if used<offer['limit'] else 3,'desc':'','buyMaxTimes':offer['limit'],'buyTimes':used})
+        if rows:
+            from .economy import dream_window as active_dream_window
+            window=active_dream_window(store);maps['privateDreamDiceShop']=event('privateDreamDiceShop','buyGoods',window['start']*1000,window['end']*1000,reached,rows,isDream=True);maps['privateDreamDiceShop'].update(desc='Shop xúc xắc · Gem',priority=100)
+        else:maps.pop('privateDreamDiceShop',None)
+    else:maps.pop('privateDreamDiceShop',None)
     if dream_window and 'start'not in liveops.configured(store,'dreamRollQuest'):
         quest=maps['dreamRollQuest'];period='dream:'+str(dream_window['start']);quest['privateClaimPeriod']=period
         quest.update(start_time=dream_window['start']*1000,end_time=dream_window['end']*1000)

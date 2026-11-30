@@ -59,6 +59,8 @@ def validate(body):
  rows=body.get('offers',d['offers'])
  if not isinstance(rows,list)or len(rows)>10:raise ValueError('Tối đa 10 gói vé')
  out['offers']=[{'costGem':integer(r.get('costGem'),'Giá Gem',1,10**9),'limit':integer(r.get('limit'),'Giới hạn mỗi ngày',1,999),'rewards':liveops.rewards(r.get('rewards',[]))}for r in rows]
+ out['heroReward']=liveops.rewards(body.get('heroReward',[]),allow_empty=True)
+ if out['heroReward'] and not any(entity(r['entityId'])['type']=='title' for r in out['heroReward']):raise ValueError('Quà danh hiệu cần ít nhất một vật phẩm danh hiệu')
  if body.get('exchange') is not None:
   x=body['exchange']
   if not isinstance(x,dict) or type(x.get('enabled')) is not bool:raise ValueError('Quầy đổi banner không hợp lệ')
@@ -80,6 +82,7 @@ def save(store,body):
  cfg=config(store);b=validate(body);
  if liveops.record(store,'sp-settled:'+b['id']):raise ValueError('Đợt đã kết toán; hãy tạo ID mới')
  old=next((r for r in cfg['banners']if r['id']==b['id']),None)
+ if old and 'heroReward' not in body:b['heroReward']=old.get('heroReward',[])
  if old and old.get('exchange') and 'exchange' not in b:b['exchange']=old['exchange']
  if old and old.get('exchange') and b.get('exchange'):
   previous=old['exchange']['list'];new=b['exchange']['list']
@@ -165,6 +168,9 @@ def refresh(store,p):
   made(key,typ,title,{need:progress},[({need:r['target']},r['base'])for r in rows],priority)
   made(key+'Advanced',typ+'Advanced',title+' · Tinh anh',{need:progress,unlockKey:unlocked},[({need:r['target'],unlockKey:1},r['advanced'])for r in rows],priority+1)
  made('topup','topUpMoney','Phúc lợi nạp · điểm quản trị',{'topUpMoney':s['credit']},[({'topUpMoney':r['target']},r['rewards'])for r in b['topup']],600)
+ if b.get('heroReward'):
+  owns=int(any(role.get('kindId')==b['roleId'] for role in p['team']['roles'].values()))
+  made('heroReward','heroReward','Sở hữu tướng · quà danh hiệu',{'ownsBannerHero':owns},[({'ownsBannerHero':1},b['heroReward'])],550)
  rows=[];reach={}
  for i,r in enumerate(b['offers']):
   key='buyGoods_'+str(base+i);reach[key]=s['offers'].get(day+':'+str(i),0);rows.append(({key:reach[key]+1},r['rewards']))
