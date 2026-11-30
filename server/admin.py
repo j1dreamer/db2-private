@@ -112,7 +112,8 @@ class Admin:
    p=s.player(row[0]);bag=[];team=[]
    for slot,r in p['bag']['items'].items():bag.append({**item_view(entities()[r['kindId']]),'slot':slot,'count':r['count'],'instance':r})
    for slot,r in p['team']['roles'].items():team.append({**item_view(entities()[r['kindId']]),'slot':slot,'count':1,'instance':r})
-   return {'player':self.player_summary(p,self.online_ids()),'bag':bag,'team':team,'profile':p}
+   from .progress_admin import info as progress_info
+   return {'player':self.player_summary(p,self.online_ids()),'bag':bag,'team':team,'profile':p,'progress':progress_info(p)}
   if path=='/admin/event-references':
    from .event_references import catalog
    return catalog()
@@ -229,7 +230,7 @@ class Admin:
    body=await req.json();before=self.snapshots()
    with self.store.transaction():
     self.mutate(body);action=str(body.get('action'));self.store.audit(action if action in('giftcode','grant','set_gm','gacha_reset','gacha_entry','event')else'admin_'+action,body)
-    if action in('event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_credit','economy_save','offer_shop_save','inventory_recall','inventory_restore','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
+    if action in('event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_credit','economy_save','offer_shop_save','inventory_recall','inventory_restore','progress_control','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
    return web.json_response({'ok':True,'version':liveops.revision(self.store)})
   except (ValueError,KeyError,TypeError,sqlite3.IntegrityError)as e:return web.json_response({'error':str(e)if isinstance(e,ValueError)else'Dữ liệu không hợp lệ hoặc mã đã tồn tại'},status=409 if'cửa sổ khác'in str(e)else 400)
  def mutate(self,b):
@@ -259,6 +260,9 @@ class Admin:
   if a=='sp_schedule_create':
    from .sp_events import create_schedule
    create_schedule(s,b);return
+  if a=='progress_control':
+   from .progress_admin import change
+   change(s,b);return
   if a=='inventory_recall':
    from .inventory_admin import recall
    recall(s,b);return
