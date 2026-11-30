@@ -84,8 +84,9 @@ class Admin:
    return {'presets':[{**r,'choices':[{**v,'item':item_view(entities()[v['entityId']])}for v in r['choices']]}for r in presets().values()]}
   if path=='/admin/catalog':
    q=search_key(req.query.get('q','').strip()[:100]);typ=req.query.get('type','');color=req.query.get('color','');page,limit=page_args(req)
-   all_rows=list(entities().values());matches=[r for r in all_rows if(not typ or r['type']==typ)and(not color or str(r.get('color'))==color)and(not q or q in search_key(str(r['kindId'])+' '+r['kindName']+' '+labels().get(str(r['kindId']),{}).get('name','')))];matches.sort(key=lambda r:r['kindId'])
-   return {'items':[item_view(r)for r in matches[(page-1)*limit:page*limit]],'total':len(matches),'page':page,'pages':max(1,math.ceil(len(matches)/limit)),'colors':sorted({r.get('color',0)for r in all_rows}),'types':{t:sum(r['type']==t for r in all_rows)for t in sorted({r['type']for r in all_rows})}}
+   all_rows=list(entities().values());groups={'artifact':('artifact','artifactFragment'),'fruit':('fruit','fruitFragment'),'ship':('ship','shipFragment')};selected=groups.get(typ,(typ,));matches=[r for r in all_rows if(not typ or r['type'] in selected)and(not color or str(r.get('color'))==color)and(not q or q in search_key(str(r['kindId'])+' '+r['kindName']+' '+labels().get(str(r['kindId']),{}).get('name','')))];matches.sort(key=lambda r:r['kindId'])
+   hidden={v for group in groups.values() for v in group[1:]};types={t:sum(r['type'] in groups.get(t,(t,)) for r in all_rows)for t in sorted({r['type']for r in all_rows}-hidden)}
+   return {'items':[item_view(r)for r in matches[(page-1)*limit:page*limit]],'total':len(matches),'page':page,'pages':max(1,math.ceil(len(matches)/limit)),'colors':sorted({r.get('color',0)for r in all_rows}),'types':types}
   if path.startswith('/admin/catalog/'):
    from .inventory import entity
    return item_view(entity(int(req.match_info['id'])),True)
@@ -135,7 +136,8 @@ class Admin:
   w=liveops.window(e);now=time.time();count=self.store.db.execute('SELECT count(*)FROM event_claims WHERE event=?',(e['id'],)).fetchone()[0]+self.store.db.execute('SELECT count(*)FROM event_window_claims WHERE event=?',(e['id'],)).fetchone()[0]
   version=self.store.db.execute('SELECT version FROM ops_records WHERE key=?',('event-revision:'+e['id'],)).fetchone()
   loot=e.get('rewards')or([{'entityId':102,'count':e['gem'],'extra':{}}]if e.get('gem')else[])
-  return {**e,'requirement':liveops.requirement(e.get('requirement')),'objectiveLabel':liveops.objective_label(e),'version':version[0]if version else 0,'window':w,'claims':count,'status':'paused'if not e.get('enabled',True)else'active'if w['active']else'scheduled'if w['start']>now or e.get('repeat','none')!='none'and(not e.get('until')or e['until']>now)else'ended','rewards':loot,'rewardGroups':[{'label':'Mỗi kỳ · nhận một lần','items':loot}]}
+  groups=[{'label':'Mốc 1 · nhận một lần mỗi kỳ','items':loot}]+[{'label':f'Mốc {i+2} · {tier["target"]}','items':tier['rewards']}for i,tier in enumerate(e.get('extraTiers',[]))]
+  return {**e,'requirement':liveops.requirement(e.get('requirement')),'objectiveLabel':liveops.objective_label(e),'version':version[0]if version else 0,'window':w,'claims':count,'status':'paused'if not e.get('enabled',True)else'active'if w['active']else'scheduled'if w['start']>now or e.get('repeat','none')!='none'and(not e.get('until')or e['until']>now)else'ended','rewards':loot,'rewardGroups':groups}
  def templates(self):
   from .profile import new_profile
   from .activities import refresh,SCORES,BOXES,SELECT
@@ -233,8 +235,9 @@ class Admin:
    previous=json.loads(old[0])if old else None
    metric_changed=previous and liveops.requirement(previous.get('requirement'))['metric']!=event['requirement']['metric']
    if previous and(previous.get('repeat','none')!=event['repeat']or metric_changed):
-    claimed=s.db.execute('SELECT count(*)FROM event_claims WHERE event=?',(event['id'],)).fetchone()[0]+s.db.execute('SELECT count(*)FROM event_window_claims WHERE event=?',(event['id'],)).fetchone()[0]
+    claimed=s.db.execute('SELECT count(*)FROM event_claims WHERE event=?',(event['id'],)).fetchone()[0]+s.db.execute('SELECT count(*)FROM event_window_claims WHERE event=?',(event['id'],)).fetchone()[0]+s.db.execute('SELECT count(*) FROM event_tier_claims WHERE event=?',(event['id'],)).fetchone()[0]
     if claimed:raise ValueError('Sự kiện đã có lượt nhận. Tạo ID mới nếu muốn đổi chu kỳ hoặc loại điều kiện.')
+   if previous and len(event['extraTiers'])<len(previous.get('extraTiers',[])) and s.db.execute('SELECT 1 FROM event_tier_claims WHERE event=? AND idx>? LIMIT 1',(event['id'],len(event['extraTiers']))).fetchone():raise ValueError('Không thể xóa mốc đã có người nhận; giữ lại để bảo toàn lịch sử')
    s.db.execute('INSERT INTO events VALUES(?,?) ON CONFLICT(id)DO UPDATE SET data=excluded.data',(event['id'],json.dumps(event,ensure_ascii=False)));liveops.put(s,'event-revision:'+event['id'],{'updated':int(time.time())},b.get('version'));return
   if a in('event_toggle','event_delete'):
    row=s.db.execute('SELECT data FROM events WHERE id=?',(b['id'],)).fetchone()

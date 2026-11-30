@@ -59,12 +59,31 @@ def validate(body):
  rows=body.get('offers',d['offers'])
  if not isinstance(rows,list)or len(rows)>10:raise ValueError('Tối đa 10 gói vé')
  out['offers']=[{'costGem':integer(r.get('costGem'),'Giá Gem',1,10**9),'limit':integer(r.get('limit'),'Giới hạn mỗi ngày',1,999),'rewards':liveops.rewards(r.get('rewards',[]))}for r in rows]
+ if body.get('exchange') is not None:
+  x=body['exchange']
+  if not isinstance(x,dict) or type(x.get('enabled')) is not bool:raise ValueError('Quầy đổi banner không hợp lệ')
+  money=integer(x.get('moneyId'),'Vật phẩm đổi',1);currency=entity(money)
+  if currency['type']=='role':raise ValueError('Không dùng tướng làm tiền đổi')
+  entries=x.get('rows',[])
+  if not isinstance(entries,list) or len(entries)>50 or x['enabled'] and not entries:raise ValueError('Quầy đổi cần 1–50 dòng')
+  rows=[];seen=set()
+  for entry in entries:
+   ident=integer(entry.get('id'),'Mã dòng',1,100000)
+   if ident in seen:raise ValueError('Mã dòng đổi bị trùng')
+   seen.add(ident);loot=liveops.rewards(entry.get('rewards',[]))
+   if len(loot)!=1 or entity(loot[0]['entityId'])['type']=='role':raise ValueError('Mỗi dòng đổi cần một vật phẩm hoặc mảnh')
+   rows.append({'id':ident,'entityId':loot[0]['entityId'],'count':loot[0]['count'],'extra':loot[0]['extra'],'price':integer(entry.get('price'),'Giá',1,10**9),'maxBuyTimes':integer(entry.get('maxBuyTimes'),'Giới hạn',1,10000)})
+  out['exchange']={'enabled':x['enabled'],'moneyId':money,'list':rows}
  return out
 
 def save(store,body):
  cfg=config(store);b=validate(body);
  if liveops.record(store,'sp-settled:'+b['id']):raise ValueError('Đợt đã kết toán; hãy tạo ID mới')
  old=next((r for r in cfg['banners']if r['id']==b['id']),None)
+ if old and old.get('exchange') and 'exchange' not in b:b['exchange']=old['exchange']
+ if old and old.get('exchange') and b.get('exchange'):
+  previous=old['exchange']['list'];new=b['exchange']['list']
+  if [r['id'] for r in new[:len(previous)]]!=[r['id'] for r in previous]:raise ValueError('Giữ mã và thứ tự dòng cũ để bảo toàn lượt đổi')
  if old and len(b['offers'])<len(old['offers']):raise ValueError('Giữ số gói đã tạo để bảo toàn lịch sử mua; tăng giá/giảm giới hạn để đóng gói')
  rows=[r for r in cfg['banners']if r['id']!=b['id']]+[b]
  store_banners(store,rows,body.get('version'))

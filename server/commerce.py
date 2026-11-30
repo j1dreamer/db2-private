@@ -46,7 +46,7 @@ def catalog(p,store=None):
 def exchange_counts(p,name,config,ident):
     if config.get('limitPeriod','daily')=='event':
         from .liveops import window
-        period=name+':'+str(window(config)['start']);return p['privateCommerce'].setdefault('eventCounts',{}).setdefault(period,{}),str(ident)
+        period=name+':'+('banner:'+config['privateBannerId'] if config.get('privateBannerId') else str(window(config)['start']));return p['privateCommerce'].setdefault('eventCounts',{}).setdefault(period,{}),str(ident)
     return p['privateCommerce']['counts'],name+':'+str(ident)
 
 def refresh(p,store=None):

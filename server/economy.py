@@ -46,7 +46,15 @@ def goods(store=None):
 def exchanges(store=None):
  from .commerce import EXCHANGES
  edits=liveops.record(store,KEY+'exchanges',{})
- return {k:{**copy.deepcopy(v),**edits.get(k,{})}for k,v in EXCHANGES.items()}
+ result={k:{**copy.deepcopy(v),**edits.get(k,{})}for k,v in EXCHANGES.items()}
+ if store is not None:
+  from . import sp_events
+  banner=sp_events.current(store)
+  if banner and 'exchange' in banner:
+   result['spWishExchange']={**result['spWishExchange'],**copy.deepcopy(banner['exchange']),'start':banner['start'],'end':banner['end'],'repeat':'none','until':0,'limitPeriod':'event','privateBannerId':banner['id']}
+  elif not banner and any('exchange' in b for b in sp_events.config(store)['banners']):
+   result['spWishExchange']['enabled']=False
+ return result
 
 def active(offer):return liveops.window(offer)['active']
 

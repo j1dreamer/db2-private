@@ -207,6 +207,10 @@ def apply(store,p):
   level=item.get('minLevel',1);goal=requirement(item.get('requirement'));progress=event_progress(store,p,item,now);eligible=p['level']>=level and progress>=goal['target']
   text=item.get('name',key)if goal['metric']=='none'else EVENT_METRICS[goal['metric']]+': '+str(progress)+' / '+str(goal['target'])
   maps[key]={'name':key,'title':item.get('name',key),'type':'login','desc':item.get('description')or item.get('name',key),'resId':126,'priority':item.get('priority',200),'start_time':w['start']*1000 if item.get('enabled',True)else 0,'end_time':w['end']*1000 if item.get('enabled',True)else 1,'reachMap':{'playerLevel':p['level']},'rewards':[{'dropListDesc':desc(loot),'needMap':{'playerLevel':level},'status':3 if claimed else 2 if w['active']and eligible else 1,'desc':text,'desci18n':text}]}
+  claimed_tiers={r[0] for r in store.db.execute('SELECT idx FROM event_tier_claims WHERE event=? AND player=? AND period=?',(key,p['id'],w['period']))}
+  for index,tier in enumerate(item.get('extraTiers',[]),1):
+   target=tier['target'];label=item.get('name',key) if goal['metric']=='none' else EVENT_METRICS[goal['metric']]+': '+str(progress)+' / '+str(target)
+   maps[key]['rewards'].append({'dropListDesc':desc(tier['rewards']),'needMap':{'playerLevel':level},'status':3 if index in claimed_tiers else 2 if w['active'] and p['level']>=level and progress>=target else 1,'desc':label,'desci18n':label})
  p['privateManagedEventIds']=ids
 
 
@@ -222,22 +226,34 @@ def event_save(body,existing=None):
  if 'rewards'in body:out.update(rewards=rewards(body['rewards']),gem=0)
  else:out['gem']=integer(int(body.get('gem',0)),'Gem thưởng',0)
  if not out.get('rewards')and not out['gem']:raise ValueError('Cần ít nhất một phần thưởng')
+ tiers=body.get('extraTiers',(existing or {}).get('extraTiers',[]))
+ if not isinstance(tiers,list) or len(tiers)>29:raise ValueError('Tối đa 30 mốc thưởng')
+ out['extraTiers']=[]
+ for tier in tiers:
+  if not isinstance(tier,dict):raise ValueError('Mốc thưởng không hợp lệ')
+  target=integer(tier.get('target',0),'Mốc nhận quà',0 if out['requirement']['metric']=='none' else 1,10**9)
+  if out['requirement']['metric']=='none' and target!=0:raise ValueError('Quà theo lịch không có điều kiện tiến độ')
+  out['extraTiers'].append({'target':target,'rewards':rewards(tier.get('rewards',[]))})
  if existing and existing.get('deleted'):raise ValueError('ID đã lưu trữ, hãy tạo ID mới để giữ lịch sử nhận thưởng')
  return out
 
 
 def claim_custom(store,p,name,index):
- if index!=0:raise ValueError('Sự kiện chỉ có phần thưởng số 0')
  row=store.db.execute('SELECT data FROM events WHERE id=?',(name,)).fetchone()
  if not row:raise ValueError('Event không tồn tại')
  item=json.loads(row[0]);w=window(item)
  if not w['active']or p['level']<item.get('minLevel',1):raise ValueError('Sự kiện đóng hoặc chưa đủ cấp')
  goal=requirement(item.get('requirement'))
- if event_progress(store,p,item)<goal['target']:raise ValueError('Chưa đạt mốc sự kiện: '+objective_label(item))
- if w['period']=='once':store.db.execute('INSERT INTO event_claims VALUES(?,?)',(name,p['id']))
+ tiers=item.get('extraTiers',[])
+ if index<0 or index>len(tiers):raise ValueError('Mốc thưởng không tồn tại')
+ target=goal['target'] if index==0 else tiers[index-1]['target']
+ if event_progress(store,p,item)<target:raise ValueError('Chưa đạt mốc sự kiện')
+ if index:
+  store.db.execute('INSERT INTO event_tier_claims VALUES(?,?,?,?)',(name,p['id'],w['period'],index))
+ elif w['period']=='once':store.db.execute('INSERT INTO event_claims VALUES(?,?)',(name,p['id']))
  else:store.db.execute('INSERT INTO event_window_claims VALUES(?,?,?)',(name,p['id'],w['period']))
  from .adventure import grant
- loot=item.get('rewards')or([{'entityId':102,'count':item['gem'],'extra':{}}]if item.get('gem')else[])
+ loot=tiers[index-1]['rewards'] if index else item.get('rewards')or([{'entityId':102,'count':item['gem'],'extra':{}}]if item.get('gem')else[])
  return grant(p,loot)
 
 
