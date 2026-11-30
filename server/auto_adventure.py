@@ -60,7 +60,7 @@ class AutoAdventure:
     p=self.store.player(account);floor=endless.top(p,401)+1
     smap=next((v for v in endless.maps().values() if v['bmapId']==401 and v['no']==floor),None)
     if not smap:data.update(status='complete',reason='Đã hết tầng');break
-    args={'bmapId':401,'smapId':smap['kindId'],'teamIndexs':data['team'],'shipIdxs':data['ships']}
+    args={'bmapId':401,'smapId':smap['kindId'],'teamIndexs':data['team'],'shipIdxs':data['ships'],'endlessDataRevision':2}
     result=endless.begin(self.store,account,args);seed=result['_temp']['seed']
     row=self.store.db.execute("SELECT data FROM pvp_runs WHERE player=? AND mode='endless'",(p['id'],)).fetchone()
     if not row:raise ValueError('Không tạo được trận Xà Đạo')
