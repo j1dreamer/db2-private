@@ -30,6 +30,7 @@ def objective_label(item):
 def progress_events(store,p):
  return {e['id']:p['activity']['map'][e['id']]for e in custom_events(store)if not e.get('deleted')and requirement(e.get('requirement'))['metric']!='none'and e['id']in p['activity']['map']}
 TEMPLATES={
+ 'signIn':('Điểm danh hằng ngày · lịch gốc','daily'),
  'saveGemUpgradeLevel':('Gửi gem · thưởng lên cấp','lifetime'),
  'saveGemUpgradeLevelFree':('Quà gửi gem hằng ngày','daily'),
  'task_active':('Nhiệm vụ năng động','daily'),
@@ -49,6 +50,8 @@ TEMPLATES={
 
 # These activity panels use dynamic reward lists and the normal indexed claim path.
 TIER_BASE={'saveGemUpgradeLevel':2,'saveGemUpgradeLevelFree':1,'upgradeVip':16,'dreamRollQuest':3}
+EDITABLE_THRESHOLDS={'saveGemUpgradeLevel':{'saveGemUpgradeLevelSaveGem','playerLevel'},'saveGemUpgradeLevelFree':{'saveGemUpgradeLevelCount'},'upgradeVip':{'vipLevel'},'dreamRollQuest':{'dreamRollTimes'},'task_active':{'taskActivePoint'},'privateLogin':{'loginDays2'}}
+EDITABLE_COUNTS={**TIER_BASE,'task_active':5,'privateLogin':14}
 
 def record(store,key,default=None):
  if store is None:return copy.deepcopy(default if default is not None else {})
@@ -119,6 +122,15 @@ def validate_activity(name,body):
   rows=body['rewards']
   if not isinstance(rows,list)or len(rows)>32:raise ValueError('Bảng thưởng không hợp lệ')
   out['rewards']=[rewards(r)for r in rows]
+ if 'tierNeeds' in body:
+  if name not in EDITABLE_THRESHOLDS:raise ValueError('Sự kiện này chưa hỗ trợ chỉnh ngưỡng gốc')
+  needs=body['tierNeeds'];keys=EDITABLE_THRESHOLDS[name]
+  if not isinstance(needs,list) or len(needs)!=EDITABLE_COUNTS[name]:raise ValueError('Cần giữ đúng số mốc gốc')
+  out['tierNeeds']=[]
+  for index,row in enumerate(needs):
+   expected=keys|({'buyGoods_1'} if name=='privateLogin' and index>=7 else set())
+   if not isinstance(row,dict) or set(row)!=expected:raise ValueError('Điều kiện mốc không hợp lệ')
+   out['tierNeeds'].append({k:integer(v,'Ngưỡng mốc',0,10**9)for k,v in row.items()})
  if 'extraTiers' in body:
   if name not in TIER_BASE:raise ValueError('Sự kiện này không hỗ trợ thêm mốc')
   tiers=body['extraTiers']
@@ -204,6 +216,10 @@ def apply(store,p):
   overrides=cfg.get('rewards',[])
   for i,items in enumerate(overrides):
    if i<len(target.get('rewards',[])):target['rewards'][i]['dropListDesc']=desc(items)
+  if name in EDITABLE_THRESHOLDS and cfg.get('tierNeeds'):
+   for i,need in enumerate(cfg['tierNeeds']):
+    current=target['rewards'][i];current['needMap']=need
+    if current['status']!=3:current['status']=2 if all(target.get('reachMap',{}).get(k,0)>=v for k,v in need.items()) else 1
   if name in TIER_BASE:
    from .activities import reward
    claimed=p['privateActivities'].get('claims',{}).get(name,{}).get(target.get('privateClaimPeriod'),[])

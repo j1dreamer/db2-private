@@ -212,6 +212,7 @@ def handle(store,account,route,args):
         p=store.player(account);before=snapshot(p);state=p['privateActivities'];daily=state['daily'];weekly=state['weekly'];awards=[];temp={}
         from . import liveops
         target={'activitySaveGem':'saveGemUpgradeLevel','activitySelectDropList':'privateSelect','fillTaskActive':'task_active','fillLoginTopUp':'privateLogin','dreamRoll':'dream','spWish':'privateSpWish'}.get(action)
+        if action=='fillTaskActive' and str(args.get('activityName','')).startswith('spEvent_'):target='privateSpWish'
         if action=='rollDial':target='dial:'+str(args.get('type',''))
         if action in ('scorePoint','receiveScorePointBoxReward','updateFreeActivity'):target=str(args.get('activityName',''))
         if target:liveops.require_open(store,target)

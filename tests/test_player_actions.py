@@ -28,6 +28,11 @@ class PlayerActionTests(unittest.TestCase):
   self.assertEqual(self.store.player(1)['gem'],50)
   with self.assertRaises(ValueError):self.call('buyActionPoint',{'isAd':False})
   self.assertEqual(self.store.player(1)['gem'],50)
+ def test_disabled_sign_in_cannot_claim(self):
+  from server import liveops
+  liveops.put(self.store,'activity:signIn',{'enabled':False})
+  with self.assertRaises(ValueError):self.call('signIn',{'isAd':False})
+  self.assertEqual(self.store.player(1)['signInDays'],0)
  def test_sign_in_grants_shipped_reward_once(self):
   r=self.call('signIn',{'isAd':False})
   self.assertEqual(r['signInDays'],1);self.assertEqual(r['_temp']['entityCountMap'],{'49904':30})

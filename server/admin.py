@@ -169,7 +169,7 @@ class Admin:
     if items!='event':groups.append({'label':'Ô '+pos,'items':items})
    if key.startswith('dial:'):
     groups=[{'label':f'Ô quay {i+1}','items':[{'entityId':kind,'count':count,'extra':{}}]}for i,(kind,count,weight)in enumerate(liveops.prizes(self.store,key.split(':',1)[1]))]
-   result.append({'id':key,'title':title,'period':period,'enabled':cfg.get('enabled',True),'open':liveops.is_open(self.store,key),'description':cfg.get('description',''),'schedule':{k:cfg[k]for k in('start','end','repeat','until')}if'start'in cfg else None,'version':row[0]if row else 0,'rewards':reward_rows,'extraTiers':cfg.get('extraTiers',[]),'canAddTiers':key in liveops.TIER_BASE,'rewardGroups':groups,'options':options,'clientVisibility':'Nút vòng quay có thể còn hiện trên client cũ; server chặn lượt quay khi đóng'if key.startswith('dial:')else'Theo thời gian và dữ liệu activity của game'})
+   result.append({'id':key,'title':title,'period':period,'enabled':cfg.get('enabled',True),'open':liveops.is_open(self.store,key),'description':cfg.get('description',''),'schedule':{k:cfg[k]for k in('start','end','repeat','until')}if'start'in cfg else None,'version':row[0]if row else 0,'rewards':reward_rows,'extraTiers':cfg.get('extraTiers',[]),'canAddTiers':key in liveops.TIER_BASE,'canEditThresholds':key in liveops.EDITABLE_THRESHOLDS,'rewardGroups':groups,'options':options,'clientVisibility':'Nút điểm danh có thể vẫn hiện; server chặn nhận khi tắt. Quà điểm danh gốc chưa chỉnh được tại đây' if key=='signIn' else 'Nút vòng quay có thể còn hiện trên client cũ; server chặn lượt quay khi đóng'if key.startswith('dial:')else'Theo thời gian và dữ liệu activity của game'})
   return result
  def sp_data(self):
   from . import sp_events

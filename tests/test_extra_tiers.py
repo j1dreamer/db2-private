@@ -20,6 +20,23 @@ class ExtraTiersTests(unittest.TestCase):
   body.update(version=1,extraTiers=tiers[:1]);self.admin.mutate(body)
   body.update(version=2,extraTiers=[])
   with self.assertRaisesRegex(ValueError,'đã có người nhận'):self.admin.mutate(body)
+ def test_edit_builtin_threshold_and_preserve_claim(self):
+  name='saveGemUpgradeLevel';t=next(x for x in self.admin.templates() if x['id']==name)
+  needs=[dict(r['needMap']) for r in t['rewards']];needs[0]['playerLevel']=120
+  body={'action':'activity_config','id':name,'version':0,'enabled':True,'rewards':[r['items'] for r in t['rewards']],'tierNeeds':needs}
+  self.admin.mutate(body);p=self.store.player(1)
+  self.assertEqual(p['activity']['map'][name]['rewards'][0]['status'],1)
+  with self.assertRaises(ValueError):activities.claim_batch(self.store,1,[name],[0])
+  p['level']=120;self.store.save(p);activities.claim_batch(self.store,1,[name],[0])
+  needs[0]['playerLevel']=1;body['version']=1;self.admin.mutate(body)
+  self.assertEqual(self.store.player(1)['activity']['map'][name]['rewards'][0]['status'],3)
+  with self.assertRaises(ValueError):activities.claim_batch(self.store,1,[name],[0])
+ def test_login_tier_edit_preserves_advanced_marker_and_gate(self):
+  name='privateLogin';t=next(x for x in self.admin.templates() if x['id']==name)
+  needs=[dict(r['needMap']) for r in t['rewards']];needs[0]['loginDays2']=2
+  body={'action':'activity_config','id':name,'version':0,'enabled':True,'rewards':[r['items'] for r in t['rewards']],'tierNeeds':needs}
+  self.admin.mutate(body);rows=self.store.player(1)['activity']['map'][name]['rewards']
+  self.assertEqual(rows[0]['status'],1);self.assertTrue(rows[7]['isAdvanced']);self.assertEqual(rows[7]['needMap']['buyGoods_1'],1)
  def test_voucher_only_enforced(self):
   economy.save(self.store,{'section':'goods','id':1,'version':0,'name':'Ticket','cost':300,'point':3,'limit':2,'enabled':True,'allowGem':False,'rewards':[{'entityId':119,'count':1}]})
   p=self.store.player(1);self.assertEqual(commerce.catalog(p,self.store)['1']['privateCostGem'],0)
