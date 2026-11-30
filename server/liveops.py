@@ -2,17 +2,23 @@
 import copy,datetime,json,re,time
 from .state import integer
 ZONE=datetime.timezone(datetime.timedelta(hours=7))
-EVENT_METRICS={'none':'Quà theo lịch','gem_spent':'Tiêu Gem','adventure_wins':'Vượt màn thắng (gồm quét màn)','summon_draws':'Quay thường / cao cấp'}
+EVENT_METRICS={'none':'Quà theo lịch','gem_spent':'Tiêu Gem','adventure_wins':'Vượt màn thắng (gồm quét màn)','summon_draws':'Quay thường / cao cấp','endless_floor':'Tầng Xà Đạo cao nhất đã vượt','combat_power':'Tổng lực chiến hiện tại','player_level':'Cấp nhân vật hiện tại','vip_level':'Cấp VIP hiện tại','expedition_floor':'Cửa Viễn Chinh cao nhất từng nhận','six_expedition_floor':'Cửa Viễn Chinh Lục Đạo cao nhất từng nhận'}
+SNAPSHOT_METRICS={'endless_floor':('endless','topPassId'),'combat_power':('power',),'player_level':('level',),'vip_level':('vip','level'),'expedition_floor':('expedition','prePassId'),'six_expedition_floor':('expedition','preSixPassId')}
+MAX_EVENT_TARGET=10**12
 
 def requirement(value):
  if value is None:return {'metric':'none','target':0}
  if not isinstance(value,dict)or value.get('metric')not in EVENT_METRICS:raise ValueError('Điều kiện sự kiện không hợp lệ')
  metric=value['metric']
- return {'metric':metric,'target':integer(value.get('target'),'Mốc nhận quà',1,10**9)if metric!='none'else 0}
+ return {'metric':metric,'target':integer(value.get('target'),'Mốc nhận quà',1,MAX_EVENT_TARGET)if metric!='none'else 0}
 
 def event_progress(store,p,item,now=None):
  goal=requirement(item.get('requirement'))
  if goal['metric']=='none':return 0
+ if goal['metric'] in SNAPSHOT_METRICS:
+  value=p
+  for key in SNAPSHOT_METRICS[goal['metric']]:value=value.get(key,0) if isinstance(value,dict) else 0
+  return max(0,value) if type(value) is int else 0
  now=time.time()if now is None else now;w=window(item,now)
  if store is None:return 0
  return store.db.execute('SELECT coalesce(sum(amount),0)FROM event_metrics WHERE player=?AND metric=?AND created>=?AND created<?AND created<=?',(p['id'],goal['metric'],w['start'],w['end'],now)).fetchone()[0]
@@ -231,7 +237,7 @@ def event_save(body,existing=None):
  out['extraTiers']=[]
  for tier in tiers:
   if not isinstance(tier,dict):raise ValueError('Mốc thưởng không hợp lệ')
-  target=integer(tier.get('target',0),'Mốc nhận quà',0 if out['requirement']['metric']=='none' else 1,10**9)
+  target=integer(tier.get('target',0),'Mốc nhận quà',0 if out['requirement']['metric']=='none' else 1,MAX_EVENT_TARGET)
   if out['requirement']['metric']=='none' and target!=0:raise ValueError('Quà theo lịch không có điều kiện tiến độ')
   out['extraTiers'].append({'target':target,'rewards':rewards(tier.get('rewards',[]))})
  if existing and existing.get('deleted'):raise ValueError('ID đã lưu trữ, hãy tạo ID mới để giữ lịch sử nhận thưởng')
