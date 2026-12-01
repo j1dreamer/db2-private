@@ -218,13 +218,14 @@ class Admin:
    result.append({'type':kind or'','name':liveops.TEMPLATES['dial:'+kind][0]if kind else'Bảng chung / quay điểm','version':row[0]if row else 0,'currency':item_view(entities()[DIAL_COST[kind]])if kind else None,'custom':row is not None,'entries':[{'entityId':k,'count':n,'weight':w,'item':item_view(entities()[k])}for k,n,w in liveops.prizes(self.store,kind)]})
   return result
  def gacha(self):
-  from .gameplay import rows
+  from .gameplay import rows,pool_role_ids
   result=[]
   for pool,name in((102,'Thường'),(202,'Cao cấp I'),(203,'Cao cấp II'),(204,'Cao cấp III')):
    custom=[json.loads(r[0])for r in self.store.db.execute('SELECT data FROM pool_entries WHERE pool=?',(pool,))];total=sum(r['weight']for r in custom)
    view=[{**r,'item':item_view(entities()[r['entityId']]),'probability':r['weight']/total}for r in custom]
    source=[r for r in rows('drop')if r['classId']==pool]
-   result.append({'id':pool,'name':name,'custom':bool(custom),'entries':view,'sourceRows':source,'totalWeight':total})
+   heroes=[item_view(entities()[id]) for id in pool_role_ids(pool,custom) if id in entities()]
+   result.append({'id':pool,'name':name,'custom':bool(custom),'entries':view,'sourceRows':source,'totalWeight':total,'heroes':heroes})
   return {'gachaSource':{'source':'longzhidao-client','gameId':17327,'matchesEngDropTable':True,'onlineRatesVerified':False},'pools':result,'wheelPrizes':[{'entityId':k,'count':n,'weight':w,'item':item_view(entities()[k])}for k,n,w in liveops.prizes(self.store)],'wheels':self.wheels()}
  async def post(self,req):
   self.auth(req)

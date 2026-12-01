@@ -74,6 +74,22 @@ def add_reward(player,reward):
 
 def point_default():return {'normalTimes':0,'advancedTimes':0,'dailyNormalUseGemTimes':0,'selectAdvancedIdx':0,'advancedLuck':0,'advancedLuckClassId':1,'advancedSpecialInfo':None}
 
+def pool_role_ids(pool,overrides):
+    """List heroes reachable through the active pool; do not infer odds."""
+    role_ids={r['kindId'] for r in rows('role')}
+    if overrides:return sorted({r['entityId'] for r in overrides if r['weight']>0 and r['entityId'] in role_ids})
+    found=set();visited=set()
+    def visit(class_id):
+        if class_id in visited:return
+        visited.add(class_id)
+        for row in rows('drop'):
+            if row['classId']!=class_id or row['weight']<=0:continue
+            if row['refClassId']:visit(row['refClassId'])
+            elif row['entityId'] in role_ids:found.add(row['entityId'])
+    visit(pool)
+    visit(101 if pool==102 else 201)
+    return sorted(found)
+
 def draw(store,account,mode,count):
     if mode not in ('normal','advanced') or count not in (1,10,100):raise ValueError('Invalid draw')
     with store.transaction():

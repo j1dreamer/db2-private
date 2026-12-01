@@ -152,9 +152,9 @@ def validate_activity(name,body):
    out['options']={'choices':[rewards(r)for r in choices]}
   elif name in ('scorePoint1','scorePoint2','scorePoint3','scorePointStarSign'):
    scores=options.get('scores',[10,30,50,100,200]);boxes=options.get('boxes',[[{'entityId':120,'count':1}]]*5)
-   if not isinstance(scores,list)or len(scores)!=5 or sorted(set(scores))!=scores:raise ValueError('Cần 5 mốc tăng dần, không trùng')
+   if not isinstance(scores,list)or not 1<=len(scores)<=10 or sorted(set(scores))!=scores:raise ValueError('Cần 1–10 mốc tăng dần, không trùng')
    for s in scores:integer(s,'Mốc điểm',1,10**6)
-   if not isinstance(boxes,list)or len(boxes)!=5:raise ValueError('Cần 5 rương thưởng')
+   if not isinstance(boxes,list)or len(boxes)!=len(scores):raise ValueError('Mỗi mốc cần một rương thưởng')
    out['options']={'scores':scores,'boxes':[rewards(r)for r in boxes]}
    if 'pool' in options:
     entries=options['pool']
