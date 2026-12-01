@@ -263,7 +263,7 @@ def apply(store,p):
 def event_save(body,existing=None):
  name=str(body.get('id','')).strip()
  reserved={'__proto__','constructor','prototype','firstTopUp','againTopUp','againTopUp2','buyCard7day','login8day','triggerTopUp','online_reward','signIn','exchange','dial','payRank','payRankAllServer','costGemRankAllServer','powerRank','pointRankAllServer','dialSvipRankAllServer','task_active2','task_active_advanced','task_active_advanced2','returnGift2','loginReward','login_2','acePack1','acePack2','daily_ticket'}
- if not re.fullmatch(r'[\w -]{1,64}',name)or name in TEMPLATES or name in reserved:raise ValueError('ID sự kiện cần 1–64 chữ/số/gạch, không trùng event hệ thống')
+ if not re.fullmatch(r'[\w -]{1,64}',name)or name in TEMPLATES or name in reserved or name=='dreamActivityPrivateGuard':raise ValueError('ID sự kiện cần 1–64 chữ/số/gạch, không trùng event hệ thống')
  title=str(body.get('name','')).strip()
  if not title or len(title)>100:raise ValueError('Tên sự kiện cần 1–100 ký tự')
  show_icon=body.get('showIcon',(existing or {}).get('showIcon',True))

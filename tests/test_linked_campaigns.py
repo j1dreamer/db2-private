@@ -38,6 +38,20 @@ class LinkedCampaignTests(unittest.TestCase):
   self.assertNotIn('dreamRollQuest',self.s.player(1)['activity']['map'])
   self.admin.mutate({'action':'activity_config','id':'dreamRollQuest','enabled':True,'version':1})
   self.assertIn('dreamRollQuest',self.s.player(1)['activity']['map'])
+ def test_home_generator_with_empty_dreamland_and_no_dice(self):
+  self.admin.mutate({'action':'activity_config','id':'dreamRollQuest','enabled':False,'version':0})
+  p=self.s.player(1)
+  p['bag']['items']={key:item for key,item in p['bag']['items'].items() if item['kindId'] not in (94,95)}
+  self.s.save(p)
+  fixture=Path(__file__).parent/'fixtures/client_profile.cjs'
+  for enabled in (True,False):
+   if not enabled:self.admin.mutate({'action':'activity_config','id':'dream','enabled':False,'version':0})
+   p=self.s.player(1)
+   result=subprocess.run(['node',str(fixture)],input=json.dumps({'profile':p,'checkEvents':True,'checkHome':True}),text=True,capture_output=True)
+   self.assertEqual(result.returncode,0,result.stderr)
+   view=json.loads(result.stdout)
+   self.assertFalse(view['home']['isMarkDreamActivity'])
+   self.assertEqual(view['eventViews']['dream']['activitys'],[])
  def test_title_reward_requires_exact_banner_hero_and_claims_once(self):
   role=105504;b={**sp_events.defaults(role),'id':'test_banner','name':'SP','start':self.now-10,'end':self.now+600,'enabled':True,'version':0,'heroReward':[{'entityId':401,'count':1}]};sp_events.save(self.s,b);name='spEvent_test_banner_heroReward';p=self.s.player(1);self.assertEqual(p['activity']['map'][name]['rewards'][0]['status'],1)
   fixture=Path(__file__).parent/'fixtures/client_profile.cjs';result=subprocess.run(['node',str(fixture)],input=json.dumps({'profile':p,'checkEvents':True,'checkTeam':True}),text=True,capture_output=True);self.assertEqual(result.returncode,0,result.stderr);self.assertIn(name,[x['name'] for x in json.loads(result.stdout)['eventViews']['sp']['activitys']])

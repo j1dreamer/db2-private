@@ -122,6 +122,12 @@ def refresh(store,p):
     sp_events.refresh(store,p)
     from . import offer_shops
     offer_shops.refresh(store,p)
+    # The unmodified lobby calls dreamExtActivityPanel.genData().isNeedMark
+    # whenever dream data exists. That generator returns null for an empty
+    # Dreamland; its native isActiveBox filter hides this inert placeholder.
+    maps.pop('dreamActivityPrivateGuard',None)
+    if not any(item and item.get('isDream') for item in maps.values()):
+        maps['dreamActivityPrivateGuard']={'name':'dreamActivityPrivateGuard','isDream':True,'isActiveBox':True,'priority':9999,'rewards':[]}
     icon_cfg={name:liveops.configured(store,name) for name in liveops.TEMPLATES}
     p['activity']['privateIcon']={name:(1 if liveops.is_open(store,name) and cfg.get('showIcon',True) else 2) for name,cfg in icon_cfg.items()}
     p['activity']['privateIconOrder']={name:cfg.get('iconOrder',100)+1 for name,cfg in icon_cfg.items()}
