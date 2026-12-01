@@ -89,6 +89,10 @@ def change(store,body):
   name=body.get('eventId')
   if name not in (*RECRUIT_TICKETS,'scorePointStarSign'):raise ValueError('Không tìm thấy loại chiêu mộ')
   p['privateActivities']['weekly']['score'].pop(name,None);p['privateActivities']['weekly']['boxes'].pop(name,None)
+  entry=p['privateActivities'].get('recruitProgress',{}).get(name)
+  if entry:
+   entry.update(score=0,boxes={})
+   store.db.execute('DELETE FROM recruit_scores WHERE name=? AND period=? AND player=?',(name,entry['period'],p['id']))
  elif op=='sign_in_progress':
   p['signInDays']=0;p['signInTime']=0;p.pop('privateSignInDay',None)
  elif op=='recruit_boxes':
@@ -96,6 +100,8 @@ def change(store,body):
   name=body.get('eventId')
   if name not in (*RECRUIT_TICKETS,'scorePointStarSign'):raise ValueError('Không tìm thấy loại chiêu mộ')
   p['privateActivities']['weekly']['boxes'].pop(name,None)
+  entry=p['privateActivities'].get('recruitProgress',{}).get(name)
+  if entry:entry['boxes']={}
  elif op=='wheel_daily':
   name=body.get('eventId')
   if name!='pay':raise ValueError('Chỉ vòng đặc biệt có ô giới hạn cần mở lại')

@@ -156,6 +156,10 @@ def validate_activity(name,body):
    for s in scores:integer(s,'Mốc điểm',1,10**6)
    if not isinstance(boxes,list)or len(boxes)!=len(scores):raise ValueError('Mỗi mốc cần một rương thưởng')
    out['options']={'scores':scores,'boxes':[rewards(r)for r in boxes]}
+   if 'ranking' in options:
+    if name=='scorePointStarSign':raise ValueError('BXH này không hỗ trợ thưởng chiêu mộ')
+    from .recruit_ranking import validate as validate_ranking
+    out['options']['ranking']=validate_ranking(options['ranking'])
    if 'pool' in options:
     entries=options['pool']
     if not isinstance(entries,list) or not 1<=len(entries)<=30:raise ValueError('Bảng chiêu mộ cần 1–30 phần thưởng')
@@ -231,6 +235,7 @@ def apply(store,p):
   if name=='privateSpWish':target.update(costGem=options.get('costGem',300),costGemMaxTiems=options.get('dailyGemLimit',10),maxLuck=options.get('maxLuck',20))
   if name.startswith('scorePoint')and options:
    target.update(needScoresDesc=json.dumps(options['scores']),boxDropListDescs=[desc(r)for r in options['boxes']])
+   if 'ranking' in options:target['rewards']=[{'rankBegin':r['rankBegin'],'rankEnd':r['rankEnd'],'limit':r['limit'],'dropListDesc':desc(r['rewards'])} for r in options['ranking']]
   if name=='privateSelect'and options:
    target['selectDropListDescs']=[desc(r)for r in options['choices']];selected=p['privateActivities'].get('selected',0)
    target['rewards'][0]['dropListDesc']=target['selectDropListDescs'][selected]

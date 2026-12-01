@@ -23,6 +23,8 @@ class Store:
         CREATE TABLE IF NOT EXISTS event_claims(event TEXT REFERENCES events(id),player INTEGER REFERENCES players(id),PRIMARY KEY(event,player));
         CREATE TABLE IF NOT EXISTS event_tier_claims(event TEXT REFERENCES events(id),player INTEGER REFERENCES players(id),period TEXT NOT NULL,idx INTEGER NOT NULL,PRIMARY KEY(event,player,period,idx));
         CREATE TABLE IF NOT EXISTS pool_entries(pool INTEGER NOT NULL,entity INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(pool,entity));
+        CREATE TABLE IF NOT EXISTS recruit_periods(name TEXT NOT NULL,period TEXT NOT NULL,end INTEGER NOT NULL,ranking TEXT NOT NULL,settled INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(name,period));
+        CREATE TABLE IF NOT EXISTS recruit_scores(name TEXT NOT NULL,period TEXT NOT NULL,player INTEGER NOT NULL REFERENCES players(id),score INTEGER NOT NULL,PRIMARY KEY(name,period,player));
         CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER REFERENCES accounts(id),event TEXT NOT NULL,data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS chat_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,player INTEGER REFERENCES players(id),kind INTEGER NOT NULL,scope INTEGER NOT NULL,created INTEGER NOT NULL,data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS task_counters(player INTEGER REFERENCES players(id),name TEXT NOT NULL,period TEXT NOT NULL,value INTEGER NOT NULL,PRIMARY KEY(player,name,period));
@@ -148,6 +150,8 @@ class Store:
         changed=refresh_expedition(data)or changed
         from .commerce import refresh as refresh_commerce
         changed=refresh_commerce(data,self)or changed
+        from .summon_wish import refresh as refresh_summon_wish
+        changed=refresh_summon_wish(self,data)or changed
         from .activities import refresh as refresh_activities
         changed=refresh_activities(self,data)or changed
         from .tournaments import refresh as refresh_tournaments

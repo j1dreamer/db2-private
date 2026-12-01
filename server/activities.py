@@ -84,6 +84,9 @@ def refresh(store,p):
     p['activity']['dial']={**{typ+'Desc':','.join(f'{kind}x{n}_W{w}'for kind,n,w in liveops.prizes(store,typ)) if liveops.is_open(store,'dial:'+typ) and liveops.configured(store,'dial:'+typ).get('showIcon',True) else '' for typ in DIAL_COST},'shenEndTime':we,'payGetTicketNeedMoney':1,'payFirstRunNeedGoodsId':4,'payRunNeedGoodsId':4,'payData':{'receiveIdxs':daily['dial'].get('pay',[]),'todayTopUpMoney':0,'todayGetFull':len(daily['dial'].get('pay',[]))==8}}
     info=p['activity']['scorePointInfoMap']
     for name,cost in (*RECRUIT_TICKETS.items(),('scorePointStarSign',61002)):
+        if name in RECRUIT_TICKETS:
+            from . import recruit_ranking
+            recruit_ranking.prepare(store,p,name,weekly,ws,we)
         value=weekly['score'].get(name,0);info[name]={'activityName':name,'score':value,'receivedScoreMap':weekly['boxes'].get(name,{}),'isReset':False,'activityItem':{'name':name,'desc':'Private score draw','costMoneyId':cost,'rdDropListDesc':pool_desc,'needScoresDesc':json.dumps(SCORES),'boxDropListDescs':BOXES,'start_time':ws,'end_time':we,'rewards':[]}}
         if name in RECRUIT_TICKETS:info[name]['activityItem']['rdDropListDesc']=','.join(liveops.desc([r])+'_W'+str(r['weight']) for r in liveops.score_pool(store,name))
         p.setdefault('rankScores',{})[name+'_score']=value
@@ -308,6 +311,9 @@ def handle(store,account,route,args):
                 row=copy.deepcopy(pool[0])if guaranteed else copy.deepcopy(choose(pool));row.pop('weight',None);awards.append(row)
                 counter[luck_key]=0 if row['entityId']==pool[0]['entityId']else counter[luck_key]+1
                 counter[times_key]+=1
+        if action in ('scorePoint','receiveScorePointBoxReward') and name in RECRUIT_TICKETS:
+            from . import recruit_ranking
+            _,_,_,_,ws,we=periods();recruit_ranking.record(store,p,name,weekly,ws,we)
         if action in ('dreamRoll','rollDial','scorePoint','spWish'):temp['dropList']=awards
         if awards:temp['entityCountMap']=grant(p,awards)
         refresh(store,p);store.save(p);store.audit('private_activity',{'player':p['id'],'route':route,'args':args,'rewards':awards})

@@ -55,6 +55,12 @@ def exchange_counts(p,name,config,ident):
 def refresh(p,store=None):
     import json
     before=json.dumps(p,sort_keys=True);private=p.setdefault('privateCommerce',{})
+    from .gameplay import pool_role_ids
+    pools={}
+    for pool in (102,202,203,204):
+        custom=[json.loads(r[0]) for r in store.db.execute('SELECT data FROM pool_entries WHERE pool=?',(pool,))] if store is not None else []
+        pools[str(pool)]=pool_role_ids(pool,custom)
+    p['extra']['privateGachaPools']=pools
     today=p.get('privateDay')or datetime.datetime.fromtimestamp(time.time(),datetime.timezone(datetime.timedelta(hours=7))).date().isoformat()
     if private.get('day')!=today:private.update(day=today,counts={})
     for field,flag,days,daily in CARDS.values():p.setdefault(field,0)

@@ -210,6 +210,11 @@ def patch_sp_hundred(text):
     if new not in text:
         if text.count(old)!=1:raise ValueError('Unexpected SP hundred action')
         text=text.replace(old,new,1)
+    old='this.selectPointInfo.receivedScoreMap[L[4]]'
+    new='this.selectPointInfo.receivedScoreMap[L[L.length - 1]]'
+    if new not in text:
+        if text.count(old)!=1:raise ValueError('Unexpected recruitment reset condition')
+        text=text.replace(old,new,1)
     return text
 
 def patch_private_vouchers(text):

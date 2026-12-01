@@ -67,6 +67,9 @@ class Admin:
  def tick(self):
   from .sp_events import settle
   settle(self.store)
+  from .recruit_ranking import backfill,settle as settle_recruit
+  backfill(self.store)
+  settle_recruit(self.store)
   mark=stamp(self.store);before={pid:p for pid,p in self.snapshots().items()if p.get('privateOpsStamp')!=mark}
   if before:
    with self.store.transaction():self.sync(before)
@@ -151,6 +154,7 @@ class Admin:
    if key in p['activity']['scorePointInfoMap']:dto=p['activity']['scorePointInfoMap'][key]['activityItem']
    if key=='dream':dto=p['activity']['dream']['activityItem']
    reward_rows=[{'items':description(r['dropListDesc']),'needMap':r.get('needMap',{})}for r in dto.get('rewards',[])if r.get('dropListDesc')]
+   if key.startswith('scorePoint'):reward_rows=[]
    if key in liveops.TIER_BASE:reward_rows=reward_rows[:liveops.TIER_BASE[key]]
    if key=='privateSelect':reward_rows=[]
    options=cfg.get('options')
@@ -158,7 +162,7 @@ class Admin:
    if key.startswith('scorePoint'):
     options=copy.deepcopy(options) if options is not None else {'scores':SCORES,'boxes':[description(x)for x in BOXES]}
     if key in ('scorePoint1','scorePoint2','scorePoint3'):
-     options['poolCustomized']='pool' in options;options['pool']=liveops.score_pool(self.store,key)
+     options['poolCustomized']='pool' in options;options['pool']=liveops.score_pool(self.store,key);options.setdefault('ranking',[])
    if key=='privateSelect'and options is None:options={'choices':[description(x)for x in SELECT]}
    if key=='dream'and options is None:options={'tiles':[description(x)for x in('101x5000','20001x5','93x10','23001x5')],'lap':description('93x100')}
    groups=[{'label':f'Mốc {i+1}','items':r['items']}for i,r in enumerate(reward_rows)]
@@ -226,18 +230,28 @@ class Admin:
    source=[r for r in rows('drop')if r['classId']==pool]
    heroes=[item_view(entities()[id]) for id in pool_role_ids(pool,custom) if id in entities()]
    result.append({'id':pool,'name':name,'custom':bool(custom),'entries':view,'sourceRows':source,'totalWeight':total,'heroes':heroes})
-  return {'gachaSource':{'source':'longzhidao-client','gameId':17327,'matchesEngDropTable':True,'onlineRatesVerified':False},'pools':result,'wheelPrizes':[{'entityId':k,'count':n,'weight':w,'item':item_view(entities()[k])}for k,n,w in liveops.prizes(self.store)],'wheels':self.wheels()}
+  from . import summon_wish
+  wish=summon_wish.config(self.store);rolemap=summon_wish.role_map();row=self.store.db.execute('SELECT version FROM ops_records WHERE key=?',(summon_wish.KEY,)).fetchone();wish['version']=row[0] if row else 0
+  return {'gachaSource':{'source':'longzhidao-client','gameId':17327,'matchesEngDropTable':True,'onlineRatesVerified':False},'pools':result,'summonWish':{**wish,'heroes':[{'entityId':rolemap[x],'count':1,'extra':{'star':3},'item':item_view(entities()[rolemap[x]])} for x in wish['classes']]},'wheelPrizes':[{'entityId':k,'count':n,'weight':w,'item':item_view(entities()[k])}for k,n,w in liveops.prizes(self.store)],'wheels':self.wheels()}
  async def post(self,req):
   self.auth(req)
   try:
    body=await req.json();before=self.snapshots()
    with self.store.transaction():
     self.mutate(body);action=str(body.get('action'));self.store.audit(action if action in('giftcode','grant','set_gm','gacha_reset','gacha_entry','event')else'admin_'+action,body)
-    if action in('event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_credit','economy_save','offer_shop_save','pack_icon_config','inventory_recall','inventory_restore','progress_control','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
+    if action in('gacha_entry','gacha_remove','gacha_reset','summon_wish_save','event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_credit','economy_save','offer_shop_save','pack_icon_config','inventory_recall','inventory_restore','progress_control','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
    return web.json_response({'ok':True,'version':liveops.revision(self.store)})
   except (ValueError,KeyError,TypeError,sqlite3.IntegrityError)as e:return web.json_response({'error':str(e)if isinstance(e,ValueError)else'Dữ liệu không hợp lệ hoặc mã đã tồn tại'},status=409 if'cửa sổ khác'in str(e)else 400)
  def mutate(self,b):
   s=self.store;a=b.get('action')
+  if a=='summon_wish_save':
+   from . import summon_wish
+   from .gameplay import rows
+   by_kind={r['kindId']:r['classId'] for r in rows('role')}
+   ids=b.get('heroes',[])
+   if not isinstance(ids,list) or any(type(i)is not int or i not in by_kind for i in ids):raise ValueError('Cần chọn tướng hợp lệ')
+   data={**b,'classes':[by_kind[i] for i in ids]}
+   liveops.put(s,summon_wish.KEY,summon_wish.validate(data),b.get('version'));return
   if a in('event','event_save'):
    data=dict(b)
    if 'iconImage' in data:
@@ -310,6 +324,9 @@ class Admin:
    if b['id'] in ('scorePoint1','scorePoint2','scorePoint3') and 'options' in cfg and 'pool' not in cfg['options']:
     previous=liveops.configured(s,b['id']).get('options',{}).get('pool')
     if previous:cfg['options']['pool']=previous
+   if b['id'] in ('scorePoint1','scorePoint2','scorePoint3') and 'options' in cfg and 'ranking' not in cfg['options']:
+    previous=liveops.configured(s,b['id']).get('options',{}).get('ranking',[])
+    cfg['options']['ranking']=previous
    if 'rewards'in cfg:
     template=next(t for t in self.templates()if t['id']==b['id'])
     if len(cfg['rewards'])!=len(template['rewards']):raise ValueError('Cần giữ đúng số mốc thưởng của client')
@@ -319,7 +336,13 @@ class Admin:
     keys=set(template['rewards'][0]['needMap'])
     if any(set(t['needMap'])!=keys for t in cfg['extraTiers']):raise ValueError('Điều kiện mốc phải đúng các chỉ số của sự kiện')
     if len(cfg['extraTiers'])<len(current) and s.db.execute('SELECT 1 FROM activity_claims WHERE name=? AND idx>=? LIMIT 1',(b['id'],base+len(cfg['extraTiers']))).fetchone():raise ValueError('Không thể xóa mốc đã có người nhận; giữ lại để bảo toàn lịch sử')
-   liveops.put(s,'activity:'+b['id'],cfg,b.get('version'));return
+   liveops.put(s,'activity:'+b['id'],cfg,b.get('version'))
+   if b['id'] in ('scorePoint1','scorePoint2','scorePoint3') and 'options' in cfg:
+    from .activities import periods
+    from .recruit_ranking import interval
+    _,_,_,_,ws,we=periods();period,end,_=interval(s,b['id'],ws,we)
+    s.db.execute('UPDATE recruit_periods SET ranking=?,end=? WHERE name=? AND period=? AND settled=0 AND end>?',(json.dumps(cfg['options'].get('ranking',[]),ensure_ascii=False),end,b['id'],period,int(time.time())))
+   return
   if a=='wheel_prizes':
    from .activities import DIAL_COST
    kind=b.get('type')or None
