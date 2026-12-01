@@ -44,7 +44,9 @@ def stamp(store):
   if 'start'in cfg:rows.append((key,liveops.window(cfg,now)))
  day=datetime.datetime.fromtimestamp(now,liveops.ZONE).date().isoformat()
  from .lobby import stamp as lobby_stamp
- return hashlib.sha256(json.dumps([lobby_stamp(store),store.db.execute("SELECT coalesce(sum(version),0)FROM ops_records WHERE key LIKE 'activity:%'OR key LIKE 'event-revision:%'OR key LIKE 'wheel-prizes%'OR key='sp-banners'OR key LIKE 'economy:%'").fetchone()[0],day,rows],sort_keys=True).encode()).hexdigest()
+ from .gacha_rotation import POOLS,state as rotation_state
+ rotations=[(pool,rotation_state(store,pool,now)['index']) for pool in POOLS]
+ return hashlib.sha256(json.dumps([lobby_stamp(store),store.db.execute("SELECT coalesce(sum(version),0)FROM ops_records WHERE key LIKE 'activity:%'OR key LIKE 'event-revision:%'OR key LIKE 'wheel-prizes%'OR key='sp-banners'OR key LIKE 'economy:%'OR key LIKE 'gacha-rotation:%'").fetchone()[0],day,rows,rotations],sort_keys=True).encode()).hexdigest()
 
 class Admin:
  def __init__(self,store,token,online_ids,flush):self.store=store;self.token=token;self.online_ids=online_ids;self.flush=flush;self.started=time.time()
@@ -65,12 +67,13 @@ class Admin:
    if len(payload)>2:self.store.notify(p['userId'],'onSync',payload)
   self.flush()
  def tick(self):
+  snapshots=self.snapshots()
   from .sp_events import settle
   settle(self.store)
   from .recruit_ranking import backfill,settle as settle_recruit
   backfill(self.store)
   settle_recruit(self.store)
-  mark=stamp(self.store);before={pid:p for pid,p in self.snapshots().items()if p.get('privateOpsStamp')!=mark}
+  mark=stamp(self.store);before={pid:p for pid,p in snapshots.items()if p.get('privateOpsStamp')!=mark}
   if before:
    with self.store.transaction():self.sync(before)
  async def get(self,req):
@@ -223,13 +226,15 @@ class Admin:
   return result
  def gacha(self):
   from .gameplay import rows,pool_role_ids
+  from . import gacha_rotation
   result=[]
   for pool,name in((102,'Thường'),(202,'Cao cấp I'),(203,'Cao cấp II'),(204,'Cao cấp III')):
    custom=[json.loads(r[0])for r in self.store.db.execute('SELECT data FROM pool_entries WHERE pool=?',(pool,))];total=sum(r['weight']for r in custom)
    view=[{**r,'item':item_view(entities()[r['entityId']]),'probability':r['weight']/total}for r in custom]
    source=[r for r in rows('drop')if r['classId']==pool]
-   heroes=[item_view(entities()[id]) for id in pool_role_ids(pool,custom) if id in entities()]
-   result.append({'id':pool,'name':name,'custom':bool(custom),'entries':view,'sourceRows':source,'totalWeight':total,'heroes':heroes})
+   effective=gacha_rotation.entries(self.store,pool);heroes=[item_view(entities()[id]) for id in pool_role_ids(pool,effective) if id in entities()]
+   cfg=gacha_rotation.config(self.store,pool);rotation=gacha_rotation.state(self.store,pool);version=self.store.db.execute('SELECT version FROM ops_records WHERE key=?',('gacha-rotation:'+str(pool),)).fetchone()
+   result.append({'id':pool,'name':name,'custom':bool(custom),'entries':view,'sourceRows':source,'totalWeight':total,'heroes':heroes,'rotation':{**cfg,**rotation,'version':version[0] if version else 0}})
   from . import summon_wish
   wish=summon_wish.config(self.store);rolemap=summon_wish.role_map();row=self.store.db.execute('SELECT version FROM ops_records WHERE key=?',(summon_wish.KEY,)).fetchone();wish['version']=row[0] if row else 0
   return {'gachaSource':{'source':'longzhidao-client','gameId':17327,'matchesEngDropTable':True,'onlineRatesVerified':False},'pools':result,'summonWish':{**wish,'heroes':[{'entityId':rolemap[x],'count':1,'extra':{'star':3},'item':item_view(entities()[rolemap[x]])} for x in wish['classes']]},'wheelPrizes':[{'entityId':k,'count':n,'weight':w,'item':item_view(entities()[k])}for k,n,w in liveops.prizes(self.store)],'wheels':self.wheels()}
@@ -239,11 +244,14 @@ class Admin:
    body=await req.json();before=self.snapshots()
    with self.store.transaction():
     self.mutate(body);action=str(body.get('action'));self.store.audit(action if action in('giftcode','grant','set_gm','gacha_reset','gacha_entry','event')else'admin_'+action,body)
-    if action in('gacha_entry','gacha_remove','gacha_reset','summon_wish_save','event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_credit','economy_save','offer_shop_save','pack_icon_config','inventory_recall','inventory_restore','progress_control','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
+    if action in('gacha_rotation_save','gacha_entry','gacha_remove','gacha_reset','summon_wish_save','event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_credit','economy_save','offer_shop_save','pack_icon_config','inventory_recall','inventory_restore','progress_control','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
    return web.json_response({'ok':True,'version':liveops.revision(self.store)})
   except (ValueError,KeyError,TypeError,sqlite3.IntegrityError)as e:return web.json_response({'error':str(e)if isinstance(e,ValueError)else'Dữ liệu không hợp lệ hoặc mã đã tồn tại'},status=409 if'cửa sổ khác'in str(e)else 400)
  def mutate(self,b):
   s=self.store;a=b.get('action')
+  if a=='gacha_rotation_save':
+   from . import gacha_rotation
+   pool,cfg=gacha_rotation.validate(s,b);liveops.put(s,'gacha-rotation:'+str(pool),cfg,b.get('version'));return
   if a=='summon_wish_save':
    from . import summon_wish
    from .gameplay import rows
@@ -365,8 +373,12 @@ class Admin:
    liveops.put(s,'giftcode:'+b['code'],cfg);return
   if a in('gacha_entry','gacha_reset','gacha_remove'):
    from .gameplay import validate_pool_entry
+   from . import gacha_rotation
    pool=int(b['pool'])
    if pool not in(102,202,203,204):raise ValueError('Pool không hợp lệ')
+   rotation=gacha_rotation.config(s,pool)
+   if rotation['enabled'] and (a=='gacha_reset' or a=='gacha_remove' and int(b['entity'])==rotation['slot']):raise ValueError('Hãy tắt lịch xoay trước khi xóa ô xoay hoặc đặt lại pool')
+   if rotation['enabled'] and a=='gacha_entry' and int(b['entity'])!=rotation['slot'] and int(b['entity']) in [r['entityId'] for r in rotation['candidates']]:raise ValueError('Tướng này đã nằm trong danh sách ô xoay')
    if a=='gacha_reset':s.db.execute('DELETE FROM pool_entries WHERE pool=?',(pool,))
    elif a=='gacha_remove':s.db.execute('DELETE FROM pool_entries WHERE pool=?AND entity=?',(pool,int(b['entity'])))
    else:

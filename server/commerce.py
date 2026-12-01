@@ -56,11 +56,15 @@ def refresh(p,store=None):
     import json
     before=json.dumps(p,sort_keys=True);private=p.setdefault('privateCommerce',{})
     from .gameplay import pool_role_ids
-    pools={}
+    from .gacha_rotation import entries as current_pool_entries,config as rotation_config,state as rotation_state
+    pools={};rotations={}
     for pool in (102,202,203,204):
-        custom=[json.loads(r[0]) for r in store.db.execute('SELECT data FROM pool_entries WHERE pool=?',(pool,))] if store is not None else []
+        custom=current_pool_entries(store,pool)
         pools[str(pool)]=pool_role_ids(pool,custom)
+        cfg=rotation_config(store,pool);status=rotation_state(store,pool)
+        rotations[str(pool)]={'enabled':cfg['enabled'],'active':status['active'],'nextAt':status['nextAt'],'end':cfg['end']}
     p['extra']['privateGachaPools']=pools
+    p['extra']['privateGachaRotation']=rotations
     today=p.get('privateDay')or datetime.datetime.fromtimestamp(time.time(),datetime.timezone(datetime.timedelta(hours=7))).date().isoformat()
     if private.get('day')!=today:private.update(day=today,counts={})
     for field,flag,days,daily in CARDS.values():p.setdefault(field,0)

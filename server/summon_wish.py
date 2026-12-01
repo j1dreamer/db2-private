@@ -69,7 +69,8 @@ def native_probability(store,player,class_id):
  from .rules import constants
  index=player['point']['selectAdvancedIdx'];pool=(202,203,204)[index]
  classes={r['kindId']:r['classId'] for r in rows('role')}
- overrides=[json.loads(r[0]) for r in store.db.execute('SELECT data FROM pool_entries WHERE pool=?',(pool,))]
+ from .gacha_rotation import entries as current_pool_entries
+ overrides=current_pool_entries(store,pool)
  if overrides:
   total=sum(r['weight'] for r in overrides)
   return Fraction(sum(r['weight'] for r in overrides if classes.get(r['entityId'])==class_id),total)

@@ -41,6 +41,14 @@
     var normalView=point.prototype.onNormalView_,advancedView=point.prototype.onAdvancedView_;
     point.prototype.onNormalView_=function(){return showPool(this,102,normalView,arguments);};
     point.prototype.onAdvancedView_=function(){return showPool(this,[202,203,204][this.data._point.selectAdvancedIdx],advancedView,arguments);};
+    var oldTick=point.prototype.tick_;
+    point.prototype.tick_=function(){
+     var result=oldTick.apply(this,arguments),player=R('serverMain').player,configs=player&&player.extra&&player.extra.privateGachaRotation;
+     if(configs){var helper=R('helper'),moment=R('moment'),now=Date._now?Date._now():Date.now();
+      function apply(label,id){var cfg=configs[String(id)];if(!label||!cfg||!cfg.enabled)return;if(!cfg.nextAt){label.string='Đã kết thúc';return;}var duration=moment.duration(Math.max(0,cfg.nextAt*1000-now));label.string=helper.formatDuration(duration.asHours(),duration.minutes(),duration.seconds());}
+      apply(this.switchTimeLabel,102);apply(this.switchAdvancedTimeLabel,[202,203,204][player.point.selectAdvancedIdx]);
+     }return result;
+    };
     point.__db2PoolPreview=true;
    }
   }catch(err){console.error('DB2 shop controls:',err);}

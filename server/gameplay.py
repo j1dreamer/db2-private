@@ -107,7 +107,8 @@ def draw(store,account,mode,count):
             player['gem']-=cost;player['costGem']+=cost;point['dailyNormalUseGemTimes']+=count
         else:raise ValueError('Không đủ vé cao cấp')
         previous=point[mode+'Times'];pool=102 if mode=='normal' else [202,203,204][point['selectAdvancedIdx']]
-        overrides=[json.loads(r[0]) for r in store.db.execute('SELECT data FROM pool_entries WHERE pool=?',(pool,))]
+        from .gacha_rotation import entries as current_pool_entries
+        overrides=current_pool_entries(store,pool)
         from . import summon_wish
         wish=summon_wish.config(store) if mode=='advanced' else None
         wish=wish if wish and wish['enabled'] and wish['classes'] else None
