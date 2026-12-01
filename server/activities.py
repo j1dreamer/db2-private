@@ -126,10 +126,16 @@ def refresh(store,p):
     p['activity']['privateIcon']['packActivity']=1 if pack.get('showIcon',True) else 2
     p['activity']['privateIconOrder']['packActivity']=pack.get('iconOrder',100)+1
     p['activity']['privateIconImage']['packActivity']=pack.get('iconImage') or 'none'
+    p['activity']['privateLobbyEvents']={}
     for entry in liveops.custom_events(store):
         name=entry['id'];p['activity']['privateIcon'][name]=1 if liveops.window(entry)['active'] and entry.get('showIcon',True) else 2
         p['activity']['privateIconOrder'][name]=entry.get('iconOrder',100)+1
         p['activity']['privateIconImage'][name]=entry.get('iconImage') or 'none'
+        if entry.get('showLobby',False) and entry.get('showIcon',True) and liveops.window(entry)['active'] and p['level']>=entry.get('minLevel',1):
+            p['activity']['privateLobbyEvents'][name]={'name':entry.get('name',name),'image':entry.get('iconImage') or '126','order':entry.get('iconOrder',100)+1}
+    # The generic activity panel reads the raw activity map without checking
+    # dates. Removing this disabled entry also hides it on older clients.
+    if not liveops.is_open(store,'privateLogin'):maps.pop('privateLogin',None)
     return before!=json.dumps(p,sort_keys=True)
 
 def name_arg(args,allowed):

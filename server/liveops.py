@@ -268,7 +268,10 @@ def event_save(body,existing=None):
  if not title or len(title)>100:raise ValueError('Tên sự kiện cần 1–100 ký tự')
  show_icon=body.get('showIcon',(existing or {}).get('showIcon',True))
  if type(show_icon)is not bool:raise ValueError('Trạng thái icon không hợp lệ')
+ show_lobby=body.get('showLobby',(existing or {}).get('showLobby',False))
+ if type(show_lobby)is not bool:raise ValueError('Trạng thái nút sảnh không hợp lệ')
  out={'id':name,'name':title,**schedule(body),'enabled':body.get('enabled',True),'showIcon':show_icon,'iconOrder':integer(body.get('iconOrder',(existing or {}).get('iconOrder',100)),'Thứ tự icon',0,9999),'iconImage':body.get('iconImage',(existing or {}).get('iconImage','')),'description':str(body.get('description',''))[:1000],'minLevel':integer(body.get('minLevel',1),'Cấp tối thiểu',1,200),'priority':integer(body.get('priority',200),'Thứ tự',1,10000)}
+ out['showLobby']=show_lobby
  out['requirement']=requirement(body.get('requirement',(existing or {}).get('requirement')))
  if type(out['enabled'])is not bool:raise ValueError('Trạng thái không hợp lệ')
  if 'rewards'in body:out.update(rewards=rewards(body['rewards']),gem=0)

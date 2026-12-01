@@ -56,11 +56,23 @@
      var specs=[{node:this.packActivityBt,ids:['packActivity']},{node:this.dreamBt,ids:['dream']},{node:this.spActivityBt,ids:['privateSpWish']},{node:this.taskActiveBt,ids:['task_active']},{node:this.scorePointBt,ids:['scorePoint1','scorePoint2','scorePoint3']},{node:this.dialBt,ids:['dial:luck','dial:vip','dial:svip','dial:shen'].concat(R('buildExt').isPayDialNew?[]:['dial:pay'])},{node:this.dial2Bt,ids:['dial:pay']}];
      specs.forEach(function(spec){var node=spec.node;if(!node)return;var active=spec.ids.filter(function(name){return visible(s,name);});if(spec.node===this.dialBt)active=active.filter(function(name){return !!dial[name.slice(5)+'Desc'];});if(spec.node===this.dial2Bt&&!dial.payDesc)active=[];if(!active.length)node.active=false;active.sort(function(a,b){return order(s,a)-order(s,b);});spec.chosen=active[0];spec.rank=order(s,spec.chosen);var imageNode=node.getChildByName&&(node.getChildByName('icon_sp')||(spec.node===this.spActivityBt&&node.getChildByName('role_sp')));if(!imageNode&&node.getComponent&&node.getComponent(cc.Sprite))imageNode=node;applyImage(imageNode,s.image[spec.chosen]);},this);
      if(this.packActivityBt&&this.packActivityBt.active){var now=Date.now(),map=activity.map||{};var hasVisibleShop=Object.keys(map).some(function(key){var item=map[key],start=item&&item.start_time,end=item&&item.end_time;return item&&Number(item.resId)===135&&visible(s,item.name||key)&&(start==null||start<0||start<=now)&&(end==null||end<0||end>now);});if(!hasVisibleShop)this.packActivityBt.active=false;}
+     var lobby=activity.privateLobbyEvents||{},home=this,template=this.spActivityBt;
+     this.__db2Lobby=this.__db2Lobby||{};
+     Object.keys(this.__db2Lobby).forEach(function(id){if(!lobby[id]||!visible(s,id)){var old=home.__db2Lobby[id];if(old&&old.destroy)old.destroy();delete home.__db2Lobby[id];}});
+     if(template&&template.parent&&cc.instantiate&&cc.Button)Object.keys(lobby).forEach(function(id){
+      if(!visible(s,id))return;var data=lobby[id],node=home.__db2Lobby[id];
+      if(!node){node=cc.instantiate(template);node.name='db2_custom_'+id;node.parent=template.parent;var button=node.getComponent(cc.Button);if(button)button.clickEvents=[];if(node.on)node.on('click',function(){if(visible(state(),id)&&home.onActivity_)home.onActivity_(id);});home.__db2Lobby[id]=node;}
+      node.active=true;var label=node.getComponentInChildren&&node.getComponentInChildren(cc.Label);if(label)label.string=data.name||id;
+      var img=node.getChildByName&&(node.getChildByName('icon_sp')||node.getChildByName('role_sp'));applyImage(img,data.image||'126');
+      specs.push({node:node,rank:Number(data.order)||101});
+     });
      var groups=[];specs.forEach(function(spec){if(!spec.node||!spec.node.parent||!spec.node.getSiblingIndex||!spec.node.setSiblingIndex)return;var g=groups.find(function(x){return x.parent===spec.node.parent;});if(!g){g={parent:spec.node.parent,items:[]};groups.push(g);}g.items.push(spec);});
      groups.forEach(function(g){var slots=g.items.map(function(x){return x.node.getSiblingIndex();}).sort(function(a,b){return a-b;});g.items.sort(function(a,b){return a.rank-b.rank||a.node.getSiblingIndex()-b.node.getSiblingIndex();});g.items.forEach(function(x,i){x.node.setSiblingIndex(slots[i]);});});
      return result;
     };Home.__db2Icons=true;
    }
+   var TopUp=R('topUpPanel');
+   if(TopUp&&TopUp.genVipItemData&&!TopUp.__db2Icons){var vipGen=TopUp.genVipItemData;TopUp.genVipItemData=function(){var data=vipGen.apply(this,arguments);if(data&&!visible(state(),'upgradeVip')){data.giftRoleDrop=null;data.giftRoleItem=null;data.giftItemItems=[];data.giftStatus=null;}return data;};TopUp.__db2Icons=true;}
   }catch(err){console.error('DB2 event icons:',err);}
  }
  window.DB2PrivateEventIcons={install:install};
