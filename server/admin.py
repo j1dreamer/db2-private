@@ -45,8 +45,9 @@ def stamp(store):
  day=datetime.datetime.fromtimestamp(now,liveops.ZONE).date().isoformat()
  from .lobby import stamp as lobby_stamp
  from .gacha_rotation import POOLS,state as rotation_state
+ from .wish_rotation import state as wish_rotation_state
  rotations=[(pool,rotation_state(store,pool,now)['index']) for pool in POOLS]
- return hashlib.sha256(json.dumps([lobby_stamp(store),store.db.execute("SELECT coalesce(sum(version),0)FROM ops_records WHERE key LIKE 'activity:%'OR key LIKE 'event-revision:%'OR key LIKE 'wheel-prizes%'OR key='sp-banners'OR key LIKE 'economy:%'OR key LIKE 'gacha-rotation:%'").fetchone()[0],day,rows,rotations],sort_keys=True).encode()).hexdigest()
+ return hashlib.sha256(json.dumps([lobby_stamp(store),store.db.execute("SELECT coalesce(sum(version),0)FROM ops_records WHERE key LIKE 'activity:%'OR key LIKE 'event-revision:%'OR key LIKE 'wheel-prizes%'OR key='sp-banners'OR key LIKE 'economy:%'OR key LIKE 'gacha-rotation:%'OR key='summon-wish-rotation'").fetchone()[0],day,rows,rotations,wish_rotation_state(store,now)['index']],sort_keys=True).encode()).hexdigest()
 
 class Admin:
  def __init__(self,store,token,online_ids,flush):self.store=store;self.token=token;self.online_ids=online_ids;self.flush=flush;self.started=time.time()
@@ -100,6 +101,9 @@ class Admin:
    return item_view(entity(int(req.match_info['id'])),True)
   if path=='/admin/overview':
    players=self.raw_players();online=self.online_ids();events=liveops.custom_events(s);recent=self.audit('',8);draws=0
+   from . import sp_events
+   active_sp=sp_events.current(s,now);sp_open=liveops.is_open(s,'privateSpWish',now);sp_icon=liveops.configured(s,'privateSpWish').get('showIcon',True)
+   banner={'id':active_sp['id'],'name':active_sp['name'],'end':active_sp['end'],'iconVisible':sp_icon} if active_sp else {'id':None,'name':'SP mặc định · Broly','end':None,'iconVisible':sp_icon} if sp_open and not sp_events.config(s)['banners'] else None
    for r in s.db.execute("SELECT detail FROM audit WHERE action IN('draw','gacha') AND created>?",(now-86400,)):
     try:draws+=json.loads(r[0]).get('count',1)
     except (ValueError,TypeError):pass
@@ -107,7 +111,7 @@ class Admin:
    series=[]
    for i in range(6,-1,-1):
     day=(datetime.datetime.fromtimestamp(now,liveops.ZONE)-datetime.timedelta(days=i)).replace(hour=0,minute=0,second=0,microsecond=0);a=int(day.timestamp());count=s.db.execute('SELECT count(*)FROM audit WHERE created>=?AND created<?',(a,a+86400)).fetchone()[0];series.append({'date':day.date().isoformat(),'count':count})
-   return {'stats':{'players':len(players),'online':len(online),'activeEvents':sum(liveops.window(e)['active']for e in events),'builtinOpen':sum(liveops.is_open(s,k)for k in liveops.TEMPLATES),'draws24h':draws,'errors24h':errors,'items':len(entities())},'recentPlayers':[self.player_summary(p,online)for p in players[:5]],'recentAudit':recent['items'],'series':series,'upcomingEvents':[self.event_view(e)for e in sorted(events,key=lambda e:liveops.window(e)['start'])if not e.get('deleted')and liveops.window(e)['end']>now][:5],'version':liveops.revision(s),'serverTime':now,'uptime':int(time.time()-self.started),'timezone':'Asia/Ho_Chi_Minh'}
+   return {'activeSpBanner':banner,'stats':{'players':len(players),'online':len(online),'activeEvents':sum(liveops.window(e)['active']for e in events),'builtinOpen':sum(liveops.is_open(s,k)for k in liveops.TEMPLATES),'draws24h':draws,'errors24h':errors,'items':len(entities())},'recentPlayers':[self.player_summary(p,online)for p in players[:5]],'recentAudit':recent['items'],'series':series,'upcomingEvents':[self.event_view(e)for e in sorted(events,key=lambda e:liveops.window(e)['start'])if not e.get('deleted')and liveops.window(e)['end']>now][:5],'version':liveops.revision(s),'serverTime':now,'uptime':int(time.time()-self.started),'timezone':'Asia/Ho_Chi_Minh'}
   if path=='/admin/players':
    q=search_key(req.query.get('q','')[:100]);page,limit=page_args(req);online=self.online_ids();rows=[p for p in self.raw_players()if q in search_key(str(p['id'])+' '+p['name']+' '+p['userName'])];mode=req.query.get('status','')
    if mode=='online':rows=[p for p in rows if p['id']in online]
@@ -228,23 +232,25 @@ class Admin:
   from .gameplay import rows,pool_role_ids
   from . import gacha_rotation
   result=[]
-  for pool,name in((102,'Thường'),(202,'Cao cấp I'),(203,'Cao cấp II'),(204,'Cao cấp III')):
+  for pool,name in((102,'Rồng Thần · vé thường'),(202,'Rồng Thần · cao cấp I'),(203,'Rồng Thần · cao cấp II'),(204,'Rồng Thần · cao cấp III')):
    custom=[json.loads(r[0])for r in self.store.db.execute('SELECT data FROM pool_entries WHERE pool=?',(pool,))];total=sum(r['weight']for r in custom)
    view=[{**r,'item':item_view(entities()[r['entityId']]),'probability':r['weight']/total}for r in custom]
    source=[r for r in rows('drop')if r['classId']==pool]
    effective=gacha_rotation.entries(self.store,pool);heroes=[item_view(entities()[id]) for id in pool_role_ids(pool,effective) if id in entities()]
    cfg=gacha_rotation.config(self.store,pool);rotation=gacha_rotation.state(self.store,pool);version=self.store.db.execute('SELECT version FROM ops_records WHERE key=?',('gacha-rotation:'+str(pool),)).fetchone()
    result.append({'id':pool,'name':name,'custom':bool(custom),'entries':view,'sourceRows':source,'totalWeight':total,'heroes':heroes,'rotation':{**cfg,**rotation,'version':version[0] if version else 0}})
-  from . import summon_wish
+  from . import summon_wish,wish_rotation
   wish=summon_wish.config(self.store);rolemap=summon_wish.role_map();row=self.store.db.execute('SELECT version FROM ops_records WHERE key=?',(summon_wish.KEY,)).fetchone();wish['version']=row[0] if row else 0
-  return {'gachaSource':{'source':'longzhidao-client','gameId':17327,'matchesEngDropTable':True,'onlineRatesVerified':False},'pools':result,'summonWish':{**wish,'heroes':[{'entityId':rolemap[x],'count':1,'extra':{'star':3},'item':item_view(entities()[rolemap[x]])} for x in wish['classes']]},'wheelPrizes':[{'entityId':k,'count':n,'weight':w,'item':item_view(entities()[k])}for k,n,w in liveops.prizes(self.store)],'wheels':self.wheels()}
+  rotate=wish_rotation.config(self.store);status=wish_rotation.state(self.store);row=self.store.db.execute('SELECT version FROM ops_records WHERE key=?',(wish_rotation.KEY,)).fetchone();rotate['version']=row[0] if row else 0
+  rotate['heroes']=[{'entityId':rolemap[x],'count':1,'extra':{'star':3},'item':item_view(entities()[rolemap[x]])}for x in rotate['classes']]
+  return {'gachaSource':{'source':'longzhidao-client','gameId':17327,'matchesEngDropTable':True,'onlineRatesVerified':False},'pools':result,'summonWish':{**wish,'heroes':[{'entityId':rolemap[x],'count':1,'extra':{'star':3},'item':item_view(entities()[rolemap[x]])} for x in wish['classes']]},'wishRotation':{**rotate,**status},'wheelPrizes':[{'entityId':k,'count':n,'weight':w,'item':item_view(entities()[k])}for k,n,w in liveops.prizes(self.store)],'wheels':self.wheels()}
  async def post(self,req):
   self.auth(req)
   try:
    body=await req.json();before=self.snapshots()
    with self.store.transaction():
     self.mutate(body);action=str(body.get('action'));self.store.audit(action if action in('giftcode','grant','set_gm','gacha_reset','gacha_entry','event')else'admin_'+action,body)
-    if action in('gacha_rotation_save','gacha_entry','gacha_remove','gacha_reset','summon_wish_save','event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_credit','economy_save','offer_shop_save','pack_icon_config','inventory_recall','inventory_restore','progress_control','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
+    if action in('wish_rotation_save','gacha_rotation_save','gacha_entry','gacha_remove','gacha_reset','summon_wish_save','event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_credit','economy_save','offer_shop_save','pack_icon_config','inventory_recall','inventory_restore','progress_control','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
    return web.json_response({'ok':True,'version':liveops.revision(self.store)})
   except (ValueError,KeyError,TypeError,sqlite3.IntegrityError)as e:return web.json_response({'error':str(e)if isinstance(e,ValueError)else'Dữ liệu không hợp lệ hoặc mã đã tồn tại'},status=409 if'cửa sổ khác'in str(e)else 400)
  def mutate(self,b):
@@ -253,13 +259,20 @@ class Admin:
    from . import gacha_rotation
    pool,cfg=gacha_rotation.validate(s,b);liveops.put(s,'gacha-rotation:'+str(pool),cfg,b.get('version'));return
   if a=='summon_wish_save':
-   from . import summon_wish
+   from . import summon_wish,wish_rotation
    from .gameplay import rows
    by_kind={r['kindId']:r['classId'] for r in rows('role')}
    ids=b.get('heroes',[])
    if not isinstance(ids,list) or any(type(i)is not int or i not in by_kind for i in ids):raise ValueError('Cần chọn tướng hợp lệ')
-   data={**b,'classes':[by_kind[i] for i in ids]}
-   liveops.put(s,summon_wish.KEY,summon_wish.validate(data),b.get('version'));return
+   data=summon_wish.validate({**b,'classes':[by_kind[i] for i in ids]});rotation=wish_rotation.config(s)
+   if rotation['enabled'] and (not data['classes'] or set(rotation['classes'])&set(data['classes'][1:])):raise ValueError('Danh sách Cầu Nguyện xung đột lịch xoay; tắt hoặc sửa lịch trước')
+   liveops.put(s,summon_wish.KEY,data,b.get('version'));return
+  if a=='wish_rotation_save':
+   from . import summon_wish,wish_rotation
+   from .gameplay import rows
+   by_kind={r['kindId']:r['classId'] for r in rows('role')};ids=b.get('heroes',[])
+   if not isinstance(ids,list) or any(type(i)is not int or i not in by_kind for i in ids):raise ValueError('Cần chọn tướng hợp lệ')
+   data={**b,'classes':[by_kind[i] for i in ids]};liveops.put(s,wish_rotation.KEY,wish_rotation.validate(s,data),b.get('version'));return
   if a in('event','event_save'):
    data=dict(b)
    if 'iconImage' in data:

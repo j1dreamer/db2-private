@@ -24,17 +24,22 @@ def validate(data):
  return {'enabled':data['enabled'],'maxLuck':integer(data.get('maxLuck'),'Mốc bảo hiểm',1,1000),'baseBps':base,'maxBps':maximum,'classes':classes}
 
 def refresh(store,player):
- point=player['point'];before=copy.deepcopy(point);cfg=config(store);classes=cfg['classes']
+ from . import wish_rotation
+ point=player['point'];before=copy.deepcopy(point);base=config(store);cfg=wish_rotation.effective(store);classes=cfg['classes']
  if not cfg['enabled'] or not classes:point['advancedSpecialInfo']=None
  else:
-  if point.get('advancedLuckClassId') not in classes:point['advancedLuckClassId']=classes[0];point['advancedLuck']=0
+  if point.get('advancedLuckClassId') not in classes:
+   rotating=set(wish_rotation.config(store)['classes'])|set(base['classes'][:1]);previous=point.get('advancedLuckClassId')
+   point['advancedLuckClassId']=classes[0]
+   if previous not in rotating:point['advancedLuck']=0
   point['advancedLuck']=max(0,min(int(point.get('advancedLuck',0)),cfg['maxLuck']-1))
   bonus=chance_bps(cfg,point['advancedLuck'])/10000
   rates={}
   for i in classes:
    ordinary=float(native_probability(store,player,i));total=1.0 if point['advancedLuck']+1>=cfg['maxLuck'] else bonus+(1-bonus)*ordinary
    rates[str(i)]=total/2
-  point['advancedSpecialInfo']={'classIds':classes,'maxLuckMap':{str(i):cfg['maxLuck'] for i in classes},'baseRateMap':rates,'maxRateIncRatio':0,'endTime':4102444800000}
+  rotate=wish_rotation.state(store)
+  point['advancedSpecialInfo']={'classIds':classes,'maxLuckMap':{str(i):cfg['maxLuck'] for i in classes},'baseRateMap':rates,'maxRateIncRatio':0,'endTime':rotate['nextAt']*1000 if rotate['nextAt'] else 4102444800000}
  return before!=point
 
 def chance_bps(cfg,luck):

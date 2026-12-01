@@ -19,7 +19,12 @@
    if(Activity&&!Activity.__db2Icons){
     var gen=Activity.genData;Activity.genData=function(){
      var value=gen.apply(this,arguments),s=state();if(!value||!value.activitys)return value;
-     value.activitys=value.activitys.filter(function(item){return visible(s,item.name);});
+     value.activitys=value.activitys.filter(function(item){return visible(s,item.name);}).map(function(item){
+      if(!Array.isArray(item.activityItems))return item;
+      item.activityItems=item.activityItems.filter(function(child){return visible(s,child.name);});
+      if(item.activityItems.length&&!item.activityItems.some(function(child){return child.name===item.selectActivityName;}))item.selectActivityName=item.activityItems[0].name;
+      return item;
+     }).filter(function(item){return !Array.isArray(item.activityItems)||item.activityItems.length>0;});
      value.activitys=value.activitys.map(function(item,i){return {item:item,i:i};}).sort(function(a,b){return order(s,a.item.name)-order(s,b.item.name)||a.i-b.i;}).map(function(v){return v.item;});
      return value;
     };
@@ -50,6 +55,7 @@
      var result=original.apply(this,arguments),s=state(),activity=R('serverMain').player.activity||{},dial=activity.dial||{};
      var specs=[{node:this.packActivityBt,ids:['packActivity']},{node:this.dreamBt,ids:['dream']},{node:this.spActivityBt,ids:['privateSpWish']},{node:this.taskActiveBt,ids:['task_active']},{node:this.scorePointBt,ids:['scorePoint1','scorePoint2','scorePoint3']},{node:this.dialBt,ids:['dial:luck','dial:vip','dial:svip','dial:shen'].concat(R('buildExt').isPayDialNew?[]:['dial:pay'])},{node:this.dial2Bt,ids:['dial:pay']}];
      specs.forEach(function(spec){var node=spec.node;if(!node)return;var active=spec.ids.filter(function(name){return visible(s,name);});if(spec.node===this.dialBt)active=active.filter(function(name){return !!dial[name.slice(5)+'Desc'];});if(spec.node===this.dial2Bt&&!dial.payDesc)active=[];if(!active.length)node.active=false;active.sort(function(a,b){return order(s,a)-order(s,b);});spec.chosen=active[0];spec.rank=order(s,spec.chosen);var imageNode=node.getChildByName&&(node.getChildByName('icon_sp')||(spec.node===this.spActivityBt&&node.getChildByName('role_sp')));if(!imageNode&&node.getComponent&&node.getComponent(cc.Sprite))imageNode=node;applyImage(imageNode,s.image[spec.chosen]);},this);
+     if(this.packActivityBt&&this.packActivityBt.active){var now=Date.now(),map=activity.map||{};var hasVisibleShop=Object.keys(map).some(function(key){var item=map[key],start=item&&item.start_time,end=item&&item.end_time;return item&&Number(item.resId)===135&&visible(s,item.name||key)&&(start==null||start<0||start<=now)&&(end==null||end<0||end>now);});if(!hasVisibleShop)this.packActivityBt.active=false;}
      var groups=[];specs.forEach(function(spec){if(!spec.node||!spec.node.parent||!spec.node.getSiblingIndex||!spec.node.setSiblingIndex)return;var g=groups.find(function(x){return x.parent===spec.node.parent;});if(!g){g={parent:spec.node.parent,items:[]};groups.push(g);}g.items.push(spec);});
      groups.forEach(function(g){var slots=g.items.map(function(x){return x.node.getSiblingIndex();}).sort(function(a,b){return a-b;});g.items.sort(function(a,b){return a.rank-b.rank||a.node.getSiblingIndex()-b.node.getSiblingIndex();});g.items.forEach(function(x,i){x.node.setSiblingIndex(slots[i]);});});
      return result;

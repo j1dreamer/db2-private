@@ -67,6 +67,10 @@ class AdminOpsTests(unittest.IsolatedAsyncioTestCase):
   await self.post(self.event(minLevel=100));before=self.store.player(1)
   with self.assertRaises(ValueError):claim_events(self.store,1,['SUMMER'],[0])
   self.assertEqual(self.store.player(1)['bag'],before['bag'])
+ async def test_overview_reports_default_sp_banner_and_icon_visibility(self):
+  data=await self.get('/admin/overview');self.assertEqual(data['activeSpBanner']['name'],'SP mặc định · Broly');self.assertTrue(data['activeSpBanner']['iconVisible'])
+  await self.post({'action':'activity_config','id':'privateSpWish','version':0,'enabled':True,'showIcon':False})
+  data=await self.get('/admin/overview');self.assertFalse(data['activeSpBanner']['iconVisible'])
  async def test_builtin_pause_price_pity_and_optimistic_conflict(self):
   body={'action':'activity_config','id':'privateSpWish','enabled':True,'version':0,'options':{'costGem':1,'dailyGemLimit':10,'maxLuck':2}}
   await self.post(body);await self.post(body,409)

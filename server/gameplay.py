@@ -110,7 +110,8 @@ def draw(store,account,mode,count):
         from .gacha_rotation import entries as current_pool_entries
         overrides=current_pool_entries(store,pool)
         from . import summon_wish
-        wish=summon_wish.config(store) if mode=='advanced' else None
+        from . import wish_rotation
+        wish=wish_rotation.effective(store) if mode=='advanced' else None
         wish=wish if wish and wish['enabled'] and wish['classes'] else None
         target=summon_wish.role_map().get(point.get('advancedLuckClassId')) if wish else None
         if wish and not target:raise ValueError('Tướng Cầu Nguyện không hợp lệ')
@@ -173,7 +174,8 @@ def select_pool(store,account,action,args):
         elif action=='selectWishClassId':
             value=args.get('classId')
             from . import summon_wish
-            wish=summon_wish.config(store)
+            from . import wish_rotation
+            wish=wish_rotation.effective(store)
             if not wish['enabled'] or type(value) is not int or value not in wish['classes']:raise ValueError('Tướng Cầu Nguyện không hợp lệ')
             point['advancedLuckClassId']=value
         else:raise ValueError('Thao tác không hợp lệ')

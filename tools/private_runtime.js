@@ -3,7 +3,7 @@
     var key = 'db2.private.gameSpeed';
     function valid(value) {
         value = Number(value);
-        return isFinite(value) && Math.floor(value) === value && value >= 1 && value <= 10;
+        return isFinite(value) && Math.floor(value) === value && value >= 1 && value <= 20;
     }
     var saved = Number(cc.sys.localStorage.getItem(key));
     var rate = valid(saved) ? saved : 1;
@@ -48,12 +48,12 @@
         return true;
     }
     function apply() {
-        if (bindScheduler()) setEngineScale.call(scheduler, Math.min(base * rate, 10));
+        if (bindScheduler()) setEngineScale.call(scheduler, Math.min(base * rate, 20));
     }
     var api = window.DB2PrivateRuntime = {
         getSpeed: function () { return rate; },
         setSpeed: function (value) {
-            if (!valid(value)) throw new Error('Speed must be an integer from 1 to 10');
+            if (!valid(value)) throw new Error('Speed must be an integer from 1 to 20');
             rate = Number(value);cc.sys.localStorage.setItem(key, String(rate));
             apply();
             try {
@@ -114,13 +114,13 @@
             var track=new cc.Node();track.parent=b;track.setPosition(0,-15);track.setContentSize(width,46);
             var g=track.addComponent(cc.Graphics);g.fillColor=cc.color(70,87,110);g.roundRect(-width/2,-4,width,8,4);g.fill();
             var handle=new cc.Node();handle.parent=track;var hg=handle.addComponent(cc.Graphics);hg.fillColor=cc.color(245,174,68);hg.circle(0,0,12);hg.fill();
-            function refresh(){read.string=rate+'×';handle.setPosition(-width/2+(rate-1)/9*width,0);}
-            function slide(e){stop(e);var p=track.convertToNodeSpaceAR(e.getLocation());api.setSpeed(Math.max(1,Math.min(10,1+Math.round((p.x+width/2)/width*9))));refresh();}
+            function refresh(){read.string=rate+'×';handle.setPosition(-width/2+(rate-1)/19*width,0);}
+            function slide(e){stop(e);var p=track.convertToNodeSpaceAR(e.getLocation());api.setSpeed(Math.max(1,Math.min(20,1+Math.round((p.x+width/2)/width*19))));refresh();}
             track.on(cc.Node.EventType.TOUCH_START,slide);track.on(cc.Node.EventType.TOUCH_MOVE,slide);track.on(cc.Node.EventType.TOUCH_END,stop);
 
             U.button(b,'−',44,-108,-69,function(){api.setSpeed(Math.max(1,rate-1));refresh();},true);
             U.button(b,window.DB2PrivateI18n.t('farm.open'),148,0,-69,function(){if(window.DB2PrivateFarm)window.DB2PrivateFarm.open();});
-            U.button(b,'+',44,108,-69,function(){api.setSpeed(Math.min(10,rate+1));refresh();},true);refresh();
+            U.button(b,'+',44,108,-69,function(){api.setSpeed(Math.min(20,rate+1));refresh();},true);refresh();
         },
         getPosition: function () { return savedPosition ? {x:savedPosition.x,y:savedPosition.y} : null; },
         reportResponseError: function (route, error) {
