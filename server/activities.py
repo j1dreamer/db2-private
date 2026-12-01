@@ -111,6 +111,10 @@ def refresh(store,p):
         quest.update(start_time=dream_window['start']*1000,end_time=dream_window['end']*1000)
         received=claims.get('dreamRollQuest',{}).get(period,[])
         for i,row in enumerate(quest['rewards']):row['status']=3 if i in received else 2 if dream_window['active']and weekly['dreamTimes']>=row['needMap']['dreamRollTimes']else 1
+    # The original Dreamland panel lists every isDream activity without
+    # checking its dates; omit a closed mission instead of showing it ended.
+    if not liveops.is_open(store,'dream') or not liveops.is_open(store,'dreamRollQuest'):
+        maps.pop('dreamRollQuest',None)
     for index,ident in enumerate((902,903,904,901)):
         goods=p['extra']['goodsList'].get(str(ident))
         if goods:goods['dailyGem']=sum(r['count']for r in description(maps['buyCard7day']['rewards'][index]['dropListDesc'])if r['entityId']==102)

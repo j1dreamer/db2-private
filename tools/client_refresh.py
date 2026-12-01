@@ -4,6 +4,15 @@ from pathlib import Path
 from .client_patches import patch_private_startup,patch_private_recovery,patch_sp_hundred
 ROOT=Path(__file__).resolve().parents[1]
 def refresh(old):
+ # Some shipped scenes omit the first-top-up button entirely. Preserve the
+ # remaining home updates when the response refreshes such a scene.
+ for source,replacement in [
+  ('this.firstTopUpBt.active = t.isShowFirstTopUp && !k.isHideFirstTopUpBt;', 'this.firstTopUpBt && (this.firstTopUpBt.active = t.isShowFirstTopUp && !k.isHideFirstTopUpBt);'),
+  ('this.topUpBt.active = !this.firstTopUpBt.active && !1;', 'this.topUpBt && (this.topUpBt.active = !1);'),
+  ('s.setMark(this.firstTopUpBt, t.isMarkFirstTopUp);', 'this.firstTopUpBt && s.setMark(this.firstTopUpBt, t.isMarkFirstTopUp);')]:
+  if replacement not in old:
+   if old.count(source)!=1:raise ValueError('Unexpected home first-top-up implementation')
+   old=old.replace(source,replacement,1)
  missing_button='this.triggerTopUpBt.active = !!t.triggerTopUpPanel && !t.triggerTopUpPanel.isExpire && !k.isHideActivityBt;'
  guarded_button='this.triggerTopUpBt && ('+missing_button[:-1]+');'
  if guarded_button not in old:

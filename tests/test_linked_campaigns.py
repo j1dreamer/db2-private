@@ -29,6 +29,15 @@ class LinkedCampaignTests(unittest.TestCase):
    p=self.s.player(1);self.assertNotIn('privateDreamDiceShop',p['activity']['map']);self.assertFalse(economy.active(economy.goods(self.s)[5]));self.assertFalse(economy.active(economy.exchanges(self.s)['privateRuins']))
    with self.assertRaises(ValueError):commerce.handle(self.s,1,'logic.playerHandler.buyGemGoods',{'id':5,'costGem':50})
    with self.assertRaises(ValueError):commerce.handle(self.s,1,'logic.playerHandler.exchange',{'exchangeId':2,'id':2})
+ def test_guild_exchange_never_appears_as_dream_exchange(self):
+  p=self.s.player(1)
+  self.assertFalse(p['activity']['exchangeMap']['1']['isDreamExchange'])
+  self.assertFalse(p['activity']['exchangeMap']['2']['isDreamExchange'])
+ def test_closed_dream_mission_is_not_shown(self):
+  self.admin.mutate({'action':'activity_config','id':'dreamRollQuest','enabled':False,'version':0})
+  self.assertNotIn('dreamRollQuest',self.s.player(1)['activity']['map'])
+  self.admin.mutate({'action':'activity_config','id':'dreamRollQuest','enabled':True,'version':1})
+  self.assertIn('dreamRollQuest',self.s.player(1)['activity']['map'])
  def test_title_reward_requires_exact_banner_hero_and_claims_once(self):
   role=105504;b={**sp_events.defaults(role),'id':'test_banner','name':'SP','start':self.now-10,'end':self.now+600,'enabled':True,'version':0,'heroReward':[{'entityId':401,'count':1}]};sp_events.save(self.s,b);name='spEvent_test_banner_heroReward';p=self.s.player(1);self.assertEqual(p['activity']['map'][name]['rewards'][0]['status'],1)
   fixture=Path(__file__).parent/'fixtures/client_profile.cjs';result=subprocess.run(['node',str(fixture)],input=json.dumps({'profile':p,'checkEvents':True,'checkTeam':True}),text=True,capture_output=True);self.assertEqual(result.returncode,0,result.stderr);self.assertIn(name,[x['name'] for x in json.loads(result.stdout)['eventViews']['sp']['activitys']])
