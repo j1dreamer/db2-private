@@ -22,6 +22,9 @@ def save(store,body):
  if not name or len(name)>100:raise ValueError('Tên shop cần từ 1 đến 100 ký tự')
  enabled=body.get('enabled',True)
  if type(enabled)is not bool:raise ValueError('Trạng thái shop không hợp lệ')
+ limit_period=body.get('limitPeriod',old.get('limitPeriod','event') if old else 'event')
+ if limit_period not in ('daily','event'):raise ValueError('Chu kỳ giới hạn không hợp lệ')
+ if old and limit_period!=old.get('limitPeriod','event'):raise ValueError('Không đổi chu kỳ của shop đã lưu; tạo shop mới để giữ lịch sử mua')
  schedule=liveops.schedule(body.get('schedule'))
  if schedule['repeat']!='none':raise ValueError('Shop này dùng lịch không lặp; tạo shop mới cho kỳ mới')
  rows=body.get('rows')
@@ -41,15 +44,18 @@ def save(store,body):
   active=row.get('enabled',True)
   if type(active)is not bool:raise ValueError('Trạng thái mốc không hợp lệ')
   normalized.append({'id':rid,'enabled':active,'currency':mode,'price':integer(row.get('price'),'Giá',1,10**9),'limit':integer(row.get('limit'),'Giới hạn mua',1,10**6),'rewards':liveops.rewards(row.get('rewards'))})
- item={'id':ident,'name':name,'enabled':enabled,**schedule,'rows':normalized}
+ item={'id':ident,'name':name,'enabled':enabled,'limitPeriod':limit_period,**schedule,'rows':normalized}
  if old:cfg['shops'][cfg['shops'].index(old)]=item
  else:
   if len(cfg['shops'])>=100:raise ValueError('Tối đa 100 shop')
   cfg['shops'].append(item)
  liveops.put(store,KEY,cfg,body.get('version'))
 
+def count_key(p,shop,row):
+ return (str(p.get('privateDay',''))+':' if shop.get('limitPeriod','event')=='daily' else '')+str(row['id'])
+
 def used(p,shop,row):
- return p.get('privateCommerce',{}).get('offerCounts',{}).get(shop['id'],{}).get(str(row['id']),0)
+ return p.get('privateCommerce',{}).get('offerCounts',{}).get(shop['id'],{}).get(count_key(p,shop,row),0)
 
 def catalog(store,p):
  out={}
@@ -58,7 +64,7 @@ def catalog(store,p):
   for row in shop['rows']:
    if not row['enabled']:continue
    ident=row['id'];price=row['price'];gem=row['currency']=='gem'
-   out[str(ident)]={'id':ident,'name':shop['name'],'price':price,'privateCostGem':price if gem else 0,'needPoint':price if not gem else 0,'show':str(price)+(' Gem' if gem else ' vé'),'gem':0,'gift':0,'priceRate':1,'isNoUsePoint':gem,'privateOfferShopId':shop['id'],'privateOfferVoucherOnly':not gem,'desc':'Giới hạn '+str(row['limit'])+' lượt trong kỳ'}
+   out[str(ident)]={'id':ident,'name':shop['name'],'price':price,'privateCostGem':price if gem else 0,'needPoint':price if not gem else 0,'show':str(price)+(' Gem' if gem else ' vé'),'gem':0,'gift':0,'priceRate':1,'isNoUsePoint':gem,'privateOfferShopId':shop['id'],'privateOfferVoucherOnly':not gem,'desc':'Giới hạn '+str(row['limit'])+(' lượt/ngày' if shop.get('limitPeriod')=='daily' else ' lượt trong kỳ')}
  return out
 
 def refresh(store,p):
@@ -73,7 +79,7 @@ def refresh(store,p):
   for row in shop['rows']:
    if not row['enabled']:continue
    count=used(p,shop,row);key='buyGoods_'+str(row['id']);reach[key]=count
-   rows.append({'dropListDesc':liveops.desc(row['rewards']),'needMap':{key:count+1},'status':1 if count<row['limit'] else 3,'desc':'Giới hạn mua '+str(row['limit'])+' lần','buyMaxTimes':row['limit'],'buyTimes':count})
+   rows.append({'dropListDesc':liveops.desc(row['rewards']),'needMap':{key:count+1},'status':1 if count<row['limit'] else 3,'desc':'Đã mua '+str(count)+'/'+str(row['limit'])+' · Còn '+str(max(0,row['limit']-count))+(' hôm nay' if shop.get('limitPeriod')=='daily' else ' trong kỳ'),'buyMaxTimes':row['limit'],'buyTimes':count})
   if rows:
    name=PREFIX+shop['id'];maps[name]=event(name,'buyGoods',w['start']*1000,w['end']*1000,reach,rows,resId=135,desc=shop['name'])
 
@@ -95,7 +101,7 @@ def purchase(store,p,action,args):
    for kind in kinds:
     take=min(remaining,stack_count(p,kind))
     if take:consume(p,kind,take);remaining-=take
-  result=grant(p,row['rewards']);p.setdefault('privateCommerce',{}).setdefault('offerCounts',{}).setdefault(shop['id'],{})[str(ident)]=count+1
+  result=grant(p,row['rewards']);p.setdefault('privateCommerce',{}).setdefault('offerCounts',{}).setdefault(shop['id'],{})[count_key(p,shop,row)]=count+1
   p.setdefault('buyGoodsTimesMap',{})[str(ident)]=p.get('buyGoodsTimesMap',{}).get(str(ident),0)+1
   return result
  raise ValueError('Gói không tồn tại')

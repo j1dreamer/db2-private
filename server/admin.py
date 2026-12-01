@@ -170,7 +170,7 @@ class Admin:
     if items!='event':groups.append({'label':'Ô '+pos,'items':items})
    if key.startswith('dial:'):
     groups=[{'label':f'Ô quay {i+1}','items':[{'entityId':kind,'count':count,'extra':{}}]}for i,(kind,count,weight)in enumerate(liveops.prizes(self.store,key.split(':',1)[1]))]
-   result.append({'id':key,'title':title,'period':period,'enabled':cfg.get('enabled',True),'open':liveops.is_open(self.store,key),'description':cfg.get('description',''),'schedule':{k:cfg[k]for k in('start','end','repeat','until')}if'start'in cfg else None,'version':row[0]if row else 0,'rewards':reward_rows,'extraTiers':cfg.get('extraTiers',[]),'canAddTiers':key in liveops.TIER_BASE,'canEditThresholds':key in liveops.EDITABLE_THRESHOLDS,'rewardGroups':groups,'options':options,'clientVisibility':'Nút điểm danh có thể vẫn hiện; server chặn nhận khi tắt. Quà điểm danh gốc chưa chỉnh được tại đây' if key=='signIn' else 'Nút vòng quay có thể còn hiện trên client cũ; server chặn lượt quay khi đóng'if key.startswith('dial:')else'Theo thời gian và dữ liệu activity của game'})
+   result.append({'id':key,'title':title,'period':period,'enabled':cfg.get('enabled',True),'open':liveops.is_open(self.store,key),'description':cfg.get('description',''),'schedule':{k:cfg[k]for k in('start','end','repeat','until')}if'start'in cfg else None,'version':row[0]if row else 0,'rewards':reward_rows,'extraTiers':cfg.get('extraTiers',[]),'canAddTiers':key in liveops.TIER_BASE,'canEditThresholds':key in liveops.EDITABLE_THRESHOLDS,'showIcon':cfg.get('showIcon',True),'iconOrder':cfg.get('iconOrder',100),'iconImage':cfg.get('iconImage',''),'rewardGroups':groups,'options':options,'clientVisibility':'Nút điểm danh có thể vẫn hiện; server chặn nhận khi tắt. Quà điểm danh gốc chưa chỉnh được tại đây' if key=='signIn' else 'Nút vòng quay có thể còn hiện trên client cũ; server chặn lượt quay khi đóng'if key.startswith('dial:')else'Theo thời gian và dữ liệu activity của game'})
   return result
  def sp_data(self):
   from . import sp_events
@@ -196,7 +196,9 @@ class Admin:
    for row in cfgx['list']:rows.append({**row,'rewards':description(row['getDesc'])if name=='exchange2'else[{'entityId':row['entityId'],'count':row['count'],'extra':row['extra']}],'costs':description(row['needDesc'])if name=='exchange2'else[]})
    swaps.append({**cfgx,'id':name,'rows':rows,'open':economy.active(cfgx)})
   from . import offer_shops
-  return {'offerShops':offer_shops.config(s)['shops'],'offerShopsVersion':offer_shops.version(s),'shops':[{'id':i+1,'name':name}for i,name in enumerate(names)],'shopType':kind,'shopRows':stock,'shopHours':cfg['hours'],'shopVersion':economy.version(s,'shop:'+str(kind)),'shopRefreshCosts':constants('server.SHOP.CONSTS.REFRESH_COST_MONEY_MAP').get(str(kind),[0,50,100,100,200]),'shopSource':'eng-client','offers':offers,'goodsVersion':economy.version(s,'goods'),'exchanges':swaps,'exchangeVersion':economy.version(s,'exchanges'),'rewardSettings':economy.reward_settings(s),'rewardVersion':economy.version(s,'rewards'),'rewardSource':'private-server-rule','offerSource':'private-server-rule','expeditionFinals':{'normal':13,'six':12}}
+  pack_row=s.db.execute('SELECT version FROM ops_records WHERE key=?',('activity:privatePackIcon',)).fetchone()
+  pack_icon={**liveops.record(s,'activity:privatePackIcon'),'version':pack_row[0] if pack_row else 0}
+  return {'packIcon':pack_icon,'offerShops':offer_shops.config(s)['shops'],'offerShopsVersion':offer_shops.version(s),'shops':[{'id':i+1,'name':name}for i,name in enumerate(names)],'shopType':kind,'shopRows':stock,'shopHours':cfg['hours'],'shopVersion':economy.version(s,'shop:'+str(kind)),'shopRefreshCosts':constants('server.SHOP.CONSTS.REFRESH_COST_MONEY_MAP').get(str(kind),[0,50,100,100,200]),'shopSource':'eng-client','offers':offers,'goodsVersion':economy.version(s,'goods'),'exchanges':swaps,'exchangeVersion':economy.version(s,'exchanges'),'rewardSettings':economy.reward_settings(s),'rewardVersion':economy.version(s,'rewards'),'rewardSource':'private-server-rule','offerSource':'private-server-rule','expeditionFinals':{'normal':13,'six':12}}
  def codes(self):
   rows=[]
   for r in self.store.db.execute('SELECT *FROM giftcodes ORDER BY rowid DESC'):
@@ -230,13 +232,16 @@ class Admin:
    body=await req.json();before=self.snapshots()
    with self.store.transaction():
     self.mutate(body);action=str(body.get('action'));self.store.audit(action if action in('giftcode','grant','set_gm','gacha_reset','gacha_entry','event')else'admin_'+action,body)
-    if action in('event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_credit','economy_save','offer_shop_save','inventory_recall','inventory_restore','progress_control','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
+    if action in('event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_credit','economy_save','offer_shop_save','pack_icon_config','inventory_recall','inventory_restore','progress_control','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
    return web.json_response({'ok':True,'version':liveops.revision(self.store)})
   except (ValueError,KeyError,TypeError,sqlite3.IntegrityError)as e:return web.json_response({'error':str(e)if isinstance(e,ValueError)else'Dữ liệu không hợp lệ hoặc mã đã tồn tại'},status=409 if'cửa sổ khác'in str(e)else 400)
  def mutate(self,b):
   s=self.store;a=b.get('action')
   if a in('event','event_save'):
    data=dict(b)
+   if 'iconImage' in data:
+    from .event_icons import validate
+    data['iconImage']=validate(s,data['iconImage'])
    for k in('start','end','gem'):
     if k in data:data[k]=int(data[k])
    old=s.db.execute('SELECT data FROM events WHERE id=?',(str(b.get('id','')),)).fetchone();event=liveops.event_save(data,json.loads(old[0])if old else None)
@@ -269,6 +274,11 @@ class Admin:
   if a=='inventory_restore':
    from .inventory_admin import restore
    restore(s,b);return
+  if a=='pack_icon_config':
+   from .event_icons import validate
+   show=b.get('showIcon',True)
+   if type(show)is not bool:raise ValueError('Trạng thái icon không hợp lệ')
+   liveops.put(s,'activity:privatePackIcon',{'showIcon':show,'iconOrder':integer(b.get('iconOrder',100),'Thứ tự icon',0,9999),'iconImage':validate(s,b.get('iconImage',''))},b.get('version'));return
   if a=='offer_shop_save':
    from .offer_shops import save
    save(s,b);return
@@ -292,6 +302,10 @@ class Admin:
    liveops.put(s,'activity:dial:'+kind,cfg,b.get('version'));return
   if a=='activity_config':
    cfg=liveops.validate_activity(b['id'],b)
+   from .event_icons import validate
+   cfg['iconImage']=validate(s,b.get('iconImage',liveops.configured(s,b['id']).get('iconImage','')))
+   if 'showIcon' not in b:cfg['showIcon']=liveops.configured(s,b['id']).get('showIcon',True)
+   if 'iconOrder' not in b:cfg['iconOrder']=liveops.configured(s,b['id']).get('iconOrder',100)
    if b['id'] in ('scorePoint1','scorePoint2','scorePoint3') and 'options' in cfg and 'pool' not in cfg['options']:
     previous=liveops.configured(s,b['id']).get('options',{}).get('pool')
     if previous:cfg['options']['pool']=previous

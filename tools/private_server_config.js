@@ -11,6 +11,7 @@
                 C.EQUIPMENTS.CONSTS.CAPSULE_ITEM_TYPES=[1,2,3,4,5].map(function(i){return 'capsuleItem_'+i;});
             }
             E.isSimpleAwake=false;
+            E.scorePointShowHundredBt=true;
             if(window.DB2PrivateExpeditionBonus)window.DB2PrivateExpeditionBonus.apply(v.expeditionBonuses);
             var boxes=v.chapterBoxes||{};
             Object.keys(boxes).forEach(function(id){
@@ -54,6 +55,8 @@
             };
             socket.__db2BoxContentGuard=true;
         }
+        if(window.DB2PrivateEventIcons)window.DB2PrivateEventIcons.install();
+        if(window.DB2PrivateShopControls)window.DB2PrivateShopControls.install();
         C.PLAYER.FUNS.isRobot=function(id){return Number(id)<=0;};
         if(window.DB2NativeCompat)window.DB2NativeCompat();
         if(!hooked){var old=E.hackDataApi;E.hackDataApi=function(){var out=old?old.apply(this,arguments):undefined;apply();return out;};hooked=true;}

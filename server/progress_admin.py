@@ -49,7 +49,10 @@ def change(store,body):
   from .offer_shops import config
   name=body.get('eventId');shop=next((x for x in config(store)['shops'] if x['id']==name),None)
   if not shop:raise ValueError('Không tìm thấy shop ưu đãi')
-  p['privateCommerce'].setdefault('offerCounts',{}).pop(name,None)
+  counts=p['privateCommerce'].setdefault('offerCounts',{})
+  if shop.get('limitPeriod','event')=='daily':
+   day=p['privateDay']+':';counts[name]={k:v for k,v in counts.get(name,{}).items() if not k.startswith(day)}
+  else:counts.pop(name,None)
  elif op=='goods_purchases':
   from .economy import goods
   ident=integer(body.get('value'),'Mã gói',1)

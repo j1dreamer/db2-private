@@ -1,7 +1,7 @@
 """Refresh authored controls in the pinned BoxInfo clients; preserve gameplay/data."""
 import json
 from pathlib import Path
-from .client_patches import patch_private_startup,patch_private_recovery
+from .client_patches import patch_private_startup,patch_private_recovery,patch_sp_hundred
 ROOT=Path(__file__).resolve().parents[1]
 def refresh(old):
  missing_button='this.triggerTopUpBt.active = !!t.triggerTopUpPanel && !t.triggerTopUpPanel.isExpire && !k.isHideActivityBt;'
@@ -27,12 +27,13 @@ def refresh(old):
  a=old.index(begin);end=old.index('// Private client: persistent engine speed;',a)
  settings='\n'.join((ROOT/'tools'/f'{n}.js').read_text()for n in ['private_i18n','private_ui','private_connection','private_font','private_settings'])+'\n'
  text=old[:a]+settings+old[end:]
- text=patch_private_recovery(patch_private_startup(text))
+ text=patch_sp_hundred(patch_private_recovery(patch_private_startup(text)))
  a=text.index('// Private client: persistent engine speed;');b=text.index('// Authored private-server GM UI.',a)
  text=text[:a]+(ROOT/'tools/private_runtime.js').read_text()+'\n'+(ROOT/'tools/private_farm.js').read_text()+'\n'+text[b:]
  a=text.index('// Authored quantity/close controls around the original ENG reward panel and RPCs.');b=text.index('// Private control panel: the shipped archive has no Time Peak scene module.',a)
  text=text[:a]+(ROOT/'tools/private_box.js').read_text()+'\n'+text[b:]
  a=text.index('// Private control panel: the shipped archive has no Time Peak scene module.');b=text.index('window.DB2_PRIVATE_VI=',a)
  extras=(ROOT/'tools/private_time_peak.js').read_text()+'\n'+(ROOT/'tools/private_expedition.js').read_text()+'\n'
+ extras+=(ROOT/'tools/private_event_icons.js').read_text()+'\n'+(ROOT/'tools/private_shop_controls.js').read_text()+'\n'
  extras+='window.DB2NativeCompat=function(){'+(ROOT/'server/native_compat.js').read_text()+'};\n'+(ROOT/'tools/private_server_config.js').read_text()+'\n'
  return text[:a]+extras+text[b:]

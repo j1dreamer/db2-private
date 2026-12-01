@@ -81,7 +81,7 @@ def refresh(store,p):
     maps['privateSpWish']=event('privateSpWish','spWish',ws,we,spReach,[],spClassId=55,maxLuck=20,costGem=300,costGemMaxTiems=10,rdDropListDesc=SP_POOL)
     from . import liveops
     pool_desc=','.join(f'{kind}x{n}_W{w}'for kind,n,w in liveops.prizes(store))
-    p['activity']['dial']={**{typ+'Desc':','.join(f'{kind}x{n}_W{w}'for kind,n,w in liveops.prizes(store,typ))for typ in DIAL_COST},'shenEndTime':we,'payGetTicketNeedMoney':1,'payFirstRunNeedGoodsId':4,'payRunNeedGoodsId':4,'payData':{'receiveIdxs':daily['dial'].get('pay',[]),'todayTopUpMoney':0,'todayGetFull':len(daily['dial'].get('pay',[]))==8}}
+    p['activity']['dial']={**{typ+'Desc':','.join(f'{kind}x{n}_W{w}'for kind,n,w in liveops.prizes(store,typ)) if liveops.is_open(store,'dial:'+typ) and liveops.configured(store,'dial:'+typ).get('showIcon',True) else '' for typ in DIAL_COST},'shenEndTime':we,'payGetTicketNeedMoney':1,'payFirstRunNeedGoodsId':4,'payRunNeedGoodsId':4,'payData':{'receiveIdxs':daily['dial'].get('pay',[]),'todayTopUpMoney':0,'todayGetFull':len(daily['dial'].get('pay',[]))==8}}
     info=p['activity']['scorePointInfoMap']
     for name,cost in (*RECRUIT_TICKETS.items(),('scorePointStarSign',61002)):
         value=weekly['score'].get(name,0);info[name]={'activityName':name,'score':value,'receivedScoreMap':weekly['boxes'].get(name,{}),'isReset':False,'activityItem':{'name':name,'desc':'Private score draw','costMoneyId':cost,'rdDropListDesc':pool_desc,'needScoresDesc':json.dumps(SCORES),'boxDropListDescs':BOXES,'start_time':ws,'end_time':we,'rewards':[]}}
@@ -97,7 +97,7 @@ def refresh(store,p):
             offer=offers[ident]
             if not active(offer) or not offer.get('allowGem',True):continue
             key='buyGoods_'+str(ident);used=purchases.get('goods:'+str(ident),0);reached[key]=used
-            rows.append({'dropListDesc':offer['rewards'],'needMap':{key:used+1},'status':1 if used<offer['limit'] else 3,'desc':'','buyMaxTimes':offer['limit'],'buyTimes':used})
+            rows.append({'dropListDesc':offer['rewards'],'needMap':{key:used+1},'status':1 if used<offer['limit'] else 3,'desc':'Đã mua '+str(used)+'/'+str(offer['limit'])+' · Còn '+str(max(0,offer['limit']-used)),'buyMaxTimes':offer['limit'],'buyTimes':used})
         if rows:
             from .economy import dream_window as active_dream_window
             window=active_dream_window(store);maps['privateDreamDiceShop']=event('privateDreamDiceShop','buyGoods',window['start']*1000,window['end']*1000,reached,rows,isDream=True);maps['privateDreamDiceShop'].update(desc='Shop xúc xắc · Gem',priority=100)
@@ -115,6 +115,18 @@ def refresh(store,p):
     sp_events.refresh(store,p)
     from . import offer_shops
     offer_shops.refresh(store,p)
+    icon_cfg={name:liveops.configured(store,name) for name in liveops.TEMPLATES}
+    p['activity']['privateIcon']={name:(1 if liveops.is_open(store,name) and cfg.get('showIcon',True) else 2) for name,cfg in icon_cfg.items()}
+    p['activity']['privateIconOrder']={name:cfg.get('iconOrder',100)+1 for name,cfg in icon_cfg.items()}
+    p['activity']['privateIconImage']={name:cfg.get('iconImage') or 'none' for name,cfg in icon_cfg.items()}
+    pack=liveops.record(store,'activity:privatePackIcon')
+    p['activity']['privateIcon']['packActivity']=1 if pack.get('showIcon',True) else 2
+    p['activity']['privateIconOrder']['packActivity']=pack.get('iconOrder',100)+1
+    p['activity']['privateIconImage']['packActivity']=pack.get('iconImage') or 'none'
+    for entry in liveops.custom_events(store):
+        name=entry['id'];p['activity']['privateIcon'][name]=1 if liveops.window(entry)['active'] and entry.get('showIcon',True) else 2
+        p['activity']['privateIconOrder'][name]=entry.get('iconOrder',100)+1
+        p['activity']['privateIconImage'][name]=entry.get('iconImage') or 'none'
     return before!=json.dumps(p,sort_keys=True)
 
 def name_arg(args,allowed):

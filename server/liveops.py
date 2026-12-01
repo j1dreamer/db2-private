@@ -115,7 +115,9 @@ def validate_activity(name,body):
  if name not in TEMPLATES:raise ValueError('Loại sự kiện chưa được hỗ trợ')
  enabled=body.get('enabled',True)
  if type(enabled)is not bool:raise ValueError('Trạng thái không hợp lệ')
- out={'enabled':enabled,'description':str(body.get('description',''))[:1000]}
+ show_icon=body.get('showIcon',True)
+ if type(show_icon)is not bool:raise ValueError('Trạng thái icon không hợp lệ')
+ out={'enabled':enabled,'showIcon':show_icon,'iconOrder':integer(body.get('iconOrder',100),'Thứ tự icon',0,9999),'description':str(body.get('description',''))[:1000]}
  if body.get('schedule'):out.update(schedule(body['schedule']))
  if 'rewards'in body:
   if name not in TEMPLATES or name in ('privateSpWish','privateSelect','dream','scorePoint1','scorePoint2','scorePoint3','scorePointStarSign')or name.startswith('dial:'):raise ValueError('Loại sự kiện dùng bảng thưởng chuyên biệt')
@@ -259,7 +261,9 @@ def event_save(body,existing=None):
  if not re.fullmatch(r'[\w -]{1,64}',name)or name in TEMPLATES or name in reserved:raise ValueError('ID sự kiện cần 1–64 chữ/số/gạch, không trùng event hệ thống')
  title=str(body.get('name','')).strip()
  if not title or len(title)>100:raise ValueError('Tên sự kiện cần 1–100 ký tự')
- out={'id':name,'name':title,**schedule(body),'enabled':body.get('enabled',True),'description':str(body.get('description',''))[:1000],'minLevel':integer(body.get('minLevel',1),'Cấp tối thiểu',1,200),'priority':integer(body.get('priority',200),'Thứ tự',1,10000)}
+ show_icon=body.get('showIcon',(existing or {}).get('showIcon',True))
+ if type(show_icon)is not bool:raise ValueError('Trạng thái icon không hợp lệ')
+ out={'id':name,'name':title,**schedule(body),'enabled':body.get('enabled',True),'showIcon':show_icon,'iconOrder':integer(body.get('iconOrder',(existing or {}).get('iconOrder',100)),'Thứ tự icon',0,9999),'iconImage':body.get('iconImage',(existing or {}).get('iconImage','')),'description':str(body.get('description',''))[:1000],'minLevel':integer(body.get('minLevel',1),'Cấp tối thiểu',1,200),'priority':integer(body.get('priority',200),'Thứ tự',1,10000)}
  out['requirement']=requirement(body.get('requirement',(existing or {}).get('requirement')))
  if type(out['enabled'])is not bool:raise ValueError('Trạng thái không hợp lệ')
  if 'rewards'in body:out.update(rewards=rewards(body['rewards']),gem=0)

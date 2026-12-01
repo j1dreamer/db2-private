@@ -176,7 +176,9 @@ def refresh(store,p):
   key='buyGoods_'+str(base+i);reach[key]=s['offers'].get(day+':'+str(i),0);rows.append(({key:reach[key]+1},r['rewards']))
  if rows:
   dto=made('offers','buyGoods','Quà giá trị · Gem',reach,rows,300)
-  for i,r in enumerate(dto['rewards']):r.update(buyMaxTimes=b['offers'][i]['limit'],buyTimes=reach['buyGoods_'+str(base+i)],status=1 if reach['buyGoods_'+str(base+i)]<b['offers'][i]['limit']else 3)
+  for i,r in enumerate(dto['rewards']):
+   bought=reach['buyGoods_'+str(base+i)];limit=b['offers'][i]['limit']
+   r.update(desc='Đã mua '+str(bought)+'/'+str(limit)+' · Còn '+str(max(0,limit-bought)),buyMaxTimes=limit,buyTimes=bought,status=1 if bought<limit else 3)
 
 
 def purchase(store,p,action,args):

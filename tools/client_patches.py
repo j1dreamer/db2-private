@@ -198,6 +198,20 @@ s.preload(x, function() { K.pushScene(K.NAME.BATTLE_SCENE, V); });
     if text.count(old)!=2:raise ValueError('Unexpected expedition manual history boundaries')
     return text.replace(old,new)
 
+def patch_sp_hundred(text):
+    """Show the existing 100-ticket SP wish action whenever tickets suffice."""
+    old='$e.active = i.reachMap.spWishGemTimes >= i.costGemMaxTiems && be >= 100 && S.scorePointShowHundredBt;'
+    new='$e.active = be >= 100 && S.scorePointShowHundredBt;'
+    if new not in text:
+        if text.count(old)!=1:raise ValueError('Unexpected SP hundred button')
+        text=text.replace(old,new,1)
+    old='case C.HUNDRED:\nt = T.spWishHundred;\ns = this.advancedSpine;'
+    new='case C.HUNDRED:\nt = T.spWishHundred;\nn = 100;\ni = 100;\ns = this.advancedSpine;'
+    if new not in text:
+        if text.count(old)!=1:raise ValueError('Unexpected SP hundred action')
+        text=text.replace(old,new,1)
+    return text
+
 def patch_private_vouchers(text):
     old='c.moneyTicketId = 2;'
     if text.count(old)!=1:raise ValueError('Unexpected voucher configuration')
