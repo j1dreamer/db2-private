@@ -95,6 +95,18 @@ class Admin:
    q=search_key(req.query.get('q','').strip()[:100]);typ=req.query.get('type','');color=req.query.get('color','');page,limit=page_args(req)
    all_rows=list(entities().values());groups={'artifact':('artifact','artifactFragment'),'fruit':('fruit','fruitFragment'),'ship':('ship','shipFragment')};selected=groups.get(typ,(typ,));matches=[r for r in all_rows if(not typ or r['type'] in selected)and(not color or str(r.get('color'))==color)and(not q or q in search_key(str(r['kindId'])+' '+r['kindName']+' '+labels().get(str(r['kindId']),{}).get('name','')))];matches.sort(key=lambda r:r['kindId'])
    hidden={v for group in groups.values() for v in group[1:]};types={t:sum(r['type'] in groups.get(t,(t,)) for r in all_rows)for t in sorted({r['type']for r in all_rows}-hidden)}
+   if req.query.get('group')=='1':
+    grouped={}
+    fragment_owner={r['fragmentId']:r['kindId'] for r in all_rows if r['type'] in ('artifact','fruit','ship') and r.get('fragmentId') in entities()}
+    for r in matches:
+     key=('role',r['classId']) if r['type']=='role' and r.get('classId') is not None else ('item',fragment_owner.get(r['kindId'],r['kindId']))
+     grouped.setdefault(key,[]).append(r)
+    rows=list(grouped.values());items=[]
+    for variants in rows[(page-1)*limit:page*limit]:
+     view=item_view(variants[0])
+     if len(variants)>1:view['variants']=[item_view(r)for r in variants]
+     items.append(view)
+    return {'items':items,'total':len(rows),'itemTotal':len(matches),'page':page,'pages':max(1,math.ceil(len(rows)/limit)),'colors':sorted({r.get('color',0)for r in all_rows}),'types':types}
    return {'items':[item_view(r)for r in matches[(page-1)*limit:page*limit]],'total':len(matches),'page':page,'pages':max(1,math.ceil(len(matches)/limit)),'colors':sorted({r.get('color',0)for r in all_rows}),'types':types}
   if path.startswith('/admin/catalog/'):
    from .inventory import entity

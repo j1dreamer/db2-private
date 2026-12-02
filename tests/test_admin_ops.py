@@ -39,6 +39,17 @@ class AdminOpsTests(unittest.IsolatedAsyncioTestCase):
    self.assertEqual((await self.client.get('/admin/'+path)).status,401,path)
   d=await self.get('/admin/catalog?type=role&limit=3');self.assertEqual(len(d['items']),3);self.assertTrue(all(r['type']=='role'for r in d['items']));self.assertGreater(d['total'],100)
   it=await self.get('/admin/catalog/119');self.assertEqual(it['imgId'],119);self.assertTrue(it['image'].startswith('/assets/items/'));png=await self.client.get(it['image']);self.assertTrue((await png.read()).startswith(b'\x89PNG'))
+ async def test_catalog_groups_role_variants_without_changing_id_lookup(self):
+  d=await self.get('/admin/catalog?group=1&type=role&q=1025&limit=100')
+  variants=next(row['variants'] for row in d['items'] if any(v['id']==102501 for v in row.get('variants',[])))
+  self.assertEqual({v['id'] for v in variants},set(range(102501,102521)))
+  exact=await self.get('/admin/catalog?group=1&q=102517')
+  self.assertEqual(exact['items'][0]['id'],102517)
+  raw=await self.get('/admin/catalog?type=role&q=1025&limit=100')
+  self.assertEqual(len([r for r in raw['items'] if 102501<=r['id']<=102517]),17)
+  artifact=await self.get('/admin/catalog?group=1&type=artifact&limit=100')
+  pair=next(row['variants'] for row in artifact['items'] if any(v['id']==70101 for v in row.get('variants',[])))
+  self.assertEqual({v['id'] for v in pair},{70101,80101})
  async def test_event_save_reaches_game_and_claims_once_atomic(self):
   await self.post(self.event());p=self.store.player(1);self.assertEqual(p['activity']['map']['SUMMER']['rewards'][0]['status'],2)
   before=stack_count(p,119);claim_events(self.store,1,['SUMMER'],[0]);self.assertEqual(stack_count(self.store.player(1),119),before+3)
