@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Update an existing DB2 managed VPS without replacing its configuration.
 set -Eeuo pipefail
-REF=aeabfef813622b9b58c2fca2101bc6a60f252680
+REF=26fdc377290f01602f3ed6f5b84da5a8eea987c0
 REPO=j1dreamer/db2-private
 command -v curl >/dev/null || { echo 'Thiếu curl.' >&2; exit 1; }
 command -v python3 >/dev/null || { echo 'Thiếu python3.' >&2; exit 1; }
@@ -24,6 +24,18 @@ previous=$(readlink -f "$base/app")
 for path in server web tables client draft-studio deploy requirements.txt analysis/route-coverage.json tools/public_proxy.py; do
  [[ -e "$source_dir/$path" ]] || { echo "Thiếu file: $path" >&2; exit 1; }
 done
+# Validate the data catalog before stopping the running service.
+python3 - "$source_dir" <<'PY_CHECK'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+for name in ('tables/adminLabels.json', 'tables/localization/vi.merged.json', 'tables/localization/vi.provenance.json'):
+    path = root / name
+    try:
+        with path.open(encoding='utf-8') as source:
+            json.load(source)
+    except (OSError, ValueError) as error:
+        raise SystemExit(f'Dữ liệu {name} bị lỗi; dừng trước khi đổi phiên bản: {error}')
+PY_CHECK
 mkdir -p "$base/releases" "$base/backups"
 new=$(mktemp -d "$base/releases/${ref:0:8}-XXXXXXXX")
 for path in server web tables client draft-studio deploy; do cp -a "$source_dir/$path" "$new/"; done
