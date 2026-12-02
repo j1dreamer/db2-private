@@ -1,5 +1,5 @@
 """Configurable event offer shops using the original packActivity panel."""
-import re
+import datetime,re,time
 from . import liveops
 from .state import integer, consume, stack_count
 from .adventure import grant
@@ -24,7 +24,8 @@ def save(store,body):
  if type(enabled)is not bool:raise ValueError('Trạng thái shop không hợp lệ')
  limit_period=body.get('limitPeriod',old.get('limitPeriod','event') if old else 'event')
  if limit_period not in ('daily','event'):raise ValueError('Chu kỳ giới hạn không hợp lệ')
- if old and limit_period!=old.get('limitPeriod','event'):raise ValueError('Không đổi chu kỳ của shop đã lưu; tạo shop mới để giữ lịch sử mua')
+ previous=old.get('limitPeriod','event') if old else None
+ if previous=='daily' and limit_period=='event':raise ValueError('Không thể đổi shop hằng ngày thành cả kỳ vì dữ liệu cũ không đủ để khôi phục tổng lượt mua')
  schedule=liveops.schedule(body.get('schedule'))
  if schedule['repeat']!='none':raise ValueError('Shop này dùng lịch không lặp; tạo shop mới cho kỳ mới')
  rows=body.get('rows')
@@ -45,6 +46,10 @@ def save(store,body):
   if type(active)is not bool:raise ValueError('Trạng thái mốc không hợp lệ')
   normalized.append({'id':rid,'enabled':active,'currency':mode,'price':integer(row.get('price'),'Giá',1,10**9),'limit':integer(row.get('limit'),'Giới hạn mua',1,10**6),'rewards':liveops.rewards(row.get('rewards'))})
  item={'id':ident,'name':name,'enabled':enabled,'limitPeriod':limit_period,**schedule,'rows':normalized}
+ if old and previous=='event' and limit_period=='daily':
+  item['dailyCarryDate']=datetime.datetime.fromtimestamp(time.time(),liveops.ZONE).date().isoformat()
+ elif old and old.get('dailyCarryDate'):
+  item['dailyCarryDate']=old['dailyCarryDate']
  if old:cfg['shops'][cfg['shops'].index(old)]=item
  else:
   if len(cfg['shops'])>=100:raise ValueError('Tối đa 100 shop')
@@ -55,7 +60,12 @@ def count_key(p,shop,row):
  return (str(p.get('privateDay',''))+':' if shop.get('limitPeriod','event')=='daily' else '')+str(row['id'])
 
 def used(p,shop,row):
- return p.get('privateCommerce',{}).get('offerCounts',{}).get(shop['id'],{}).get(count_key(p,shop,row),0)
+ counts=p.get('privateCommerce',{}).get('offerCounts',{}).get(shop['id'],{})
+ key=count_key(p,shop,row)
+ if key in counts:return counts[key]
+ if shop.get('limitPeriod')=='daily' and p.get('privateDay')==shop.get('dailyCarryDate'):
+  return counts.get(str(row['id']),0)
+ return 0
 
 def catalog(store,p):
  out={}
