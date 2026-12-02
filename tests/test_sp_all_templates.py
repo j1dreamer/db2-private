@@ -41,3 +41,10 @@ class SPX7ReferenceTests(unittest.TestCase):
    sp_events.apply_reference_to_saved(store,{'version':2})
    config=sp_events.config(store)['banners'];self.assertEqual([len(b['pool']) for b in config],[27,27]);self.assertEqual(config[0]['heroReward'][0]['entityId'],612)
    state=store.player(1)['privateActivities']['spCampaigns']['sp0'];self.assertEqual((state['luck'],state['times']),(33,45));store.db.close()
+
+class SPRepeatTierTests(unittest.TestCase):
+ def test_pass_allows_several_columns_at_same_level(self):
+  options=sp_events.defaults(107804)
+  options['pass']=[{'target':x,'base':[{'entityId':20,'count':1}],'advanced':[{'entityId':102,'count':100}]} for x in [0,100,100,200,200,300]]
+  b=sp_events.validate({**options,'id':'samelevel','start':1,'end':9999})
+  self.assertEqual([x['target'] for x in b['pass']],[0,100,100,200,200,300])

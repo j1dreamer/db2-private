@@ -10,8 +10,15 @@ def guard_home_repeat_callback(source):
  if source.count(original)!=1:raise ValueError('Unexpected home repeat-reward callback')
  return source.replace(original,guarded,1)
 
+def fix_sp_zero_level(source):
+ original='X.string = Math.floor((z.taskActivePoint || z.taskActivePoint2) / 100);'
+ fixed='X.string = Math.floor((z.taskActivePoint == null ? z.taskActivePoint2 : z.taskActivePoint) / 100);'
+ if fixed in source:return source
+ if source.count(original)!=1:raise ValueError('Unexpected SP pass level implementation')
+ return source.replace(original,fixed,1)
+
 def refresh(old):
- old=guard_home_repeat_callback(old)
+ old=fix_sp_zero_level(guard_home_repeat_callback(old))
  # Some shipped scenes omit the first-top-up button entirely. Preserve the
  # remaining home updates when the response refreshes such a scene.
  for source,replacement in [

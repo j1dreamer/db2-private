@@ -51,7 +51,7 @@ def validate(body):
   out[key]=[];last=-1
   for row in rows:
    target=integer(row.get('target'),'Mốc',0 if key=='pass' else 1,10**9)
-   if target<=last:raise ValueError('Mốc phải tăng dần và không trùng')
+   if target<last or (target==last and key!='pass'):raise ValueError('Mốc phải tăng dần; chỉ chiến lệnh được có nhiều ô cùng cấp')
    last=target;v={'target':target}
    for field in (('rewards',)if key=='topup'else('base','advanced')):
     v[field]=liveops.rewards(row.get(field,[]))
