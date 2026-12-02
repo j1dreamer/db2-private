@@ -64,7 +64,7 @@ class ActivityTests(unittest.TestCase):
   local_boosts.handle(self.store,1,'logic.playerHandler.viewAd',{'type':3});self.call('rollDial',{'type':'luck','times':1,'isAd':True})
   with self.assertRaises(ValueError):self.call('rollDial',{'type':'luck','times':1,'isAd':True})
  def test_score_boxes_rank_and_persistence(self):
-  for name,kind in (('scorePoint1',90),('scorePointStarSign',61002)):
+  for name,kind in (('scorePoint1',90),('scorePointStarSign',61003)):
    self.stock(kind,100);r=self.call('scorePoint',{'activityName':name,'times':100});self.assertEqual(len(r['_temp']['dropList']),100)
    self.call('receiveScorePointBoxReward',{'activityName':name,'score':10})
    with self.assertRaises(ValueError):self.call('receiveScorePointBoxReward',{'activityName':name,'score':10})

@@ -53,4 +53,8 @@ def refresh(old):
  extras=(ROOT/'tools/private_time_peak.js').read_text()+'\n'+(ROOT/'tools/private_expedition.js').read_text()+'\n'
  extras+=(ROOT/'tools/private_event_icons.js').read_text()+'\n'+(ROOT/'tools/private_shop_controls.js').read_text()+'\n'
  extras+='window.DB2NativeCompat=function(){'+(ROOT/'server/native_compat.js').read_text()+'};\n'+(ROOT/'tools/private_server_config.js').read_text()+'\n'
- return text[:a]+extras+text[b:]
+ text=text[:a]+extras+text[b:]
+ marker='window.DB2_PRIVATE_VI=';a=text.index(marker)+len(marker)
+ _,end=json.JSONDecoder().raw_decode(text[a:])
+ catalog=json.dumps(json.loads((ROOT/'tables/localization/vi.merged.json').read_text()),ensure_ascii=False,separators=(',',':'))
+ return text[:a]+catalog+text[a+end:]

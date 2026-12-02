@@ -183,12 +183,12 @@ class Admin:
    if key=='privateSpWish'and options is None:options={'costGem':300,'dailyGemLimit':10,'maxLuck':20}
    if key.startswith('scorePoint'):
     options=copy.deepcopy(options) if options is not None else {'scores':SCORES,'boxes':[description(x)for x in BOXES]}
-    if key in ('scorePoint1','scorePoint2','scorePoint3'):
+    if key in ('scorePoint1','scorePoint2','scorePoint3','scorePointStarSign'):
      options['poolCustomized']='pool' in options;options['pool']=liveops.score_pool(self.store,key);options.setdefault('ranking',[])
    if key=='privateSelect'and options is None:options={'choices':[description(x)for x in SELECT]}
    if key=='dream'and options is None:options={'tiles':[description(x)for x in('101x5000','20001x5','93x10','23001x5')],'lap':description('93x100')}
    groups=[{'label':f'Mốc {i+1}','items':r['items']}for i,r in enumerate(reward_rows)]
-   if key in ('scorePoint1','scorePoint2','scorePoint3'):groups.extend({'label':f'Chiêu mộ · ô {i+1}','items':[r]}for i,r in enumerate(options.get('pool',[])))
+   if key in ('scorePoint1','scorePoint2','scorePoint3','scorePointStarSign'):groups.extend({'label':f'Chiêu mộ · ô {i+1}','items':[r]}for i,r in enumerate(options.get('pool',[])))
    for field,label in (('boxes','Rương mốc'),('choices','Lựa chọn'),('tiles','Nhóm ô')):
     groups.extend({'label':f'{label} {i+1}','items':items}for i,items in enumerate((options or {}).get(field,[])))
    if (options or {}).get('lap'):groups.append({'label':'Qua một vòng','items':options['lap']})
