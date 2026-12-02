@@ -50,6 +50,11 @@ class AdminOpsTests(unittest.IsolatedAsyncioTestCase):
   artifact=await self.get('/admin/catalog?group=1&type=artifact&limit=100')
   pair=next(row['variants'] for row in artifact['items'] if any(v['id']==70101 for v in row.get('variants',[])))
   self.assertEqual({v['id'] for v in pair},{70101,80101})
+  for kind,expected in [('fragment',40502),('evolutionItem',30101),('soul',50010)]:
+   grouped=await self.get('/admin/catalog?group=1&type='+kind+'&limit=100')
+   self.assertEqual(grouped['total'],1)
+   self.assertIn(expected,{v['id'] for v in grouped['items'][0]['variants']})
+   self.assertEqual(grouped['itemTotal'],len(grouped['items'][0]['variants']))
  async def test_event_save_reaches_game_and_claims_once_atomic(self):
   await self.post(self.event());p=self.store.player(1);self.assertEqual(p['activity']['map']['SUMMER']['rewards'][0]['status'],2)
   before=stack_count(p,119);claim_events(self.store,1,['SUMMER'],[0]);self.assertEqual(stack_count(self.store.player(1),119),before+3)

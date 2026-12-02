@@ -98,13 +98,16 @@ class Admin:
    if req.query.get('group')=='1':
     grouped={}
     fragment_owner={r['fragmentId']:r['kindId'] for r in all_rows if r['type'] in ('artifact','fruit','ship') and r.get('fragmentId') in entities()}
+    compact_types={'fragment':'Mảnh kỹ năng & vật liệu','evolutionItem':'Vật liệu tiến hoá','soul':'Mảnh tướng'}
     for r in matches:
-     key=('role',r['classId']) if r['type']=='role' and r.get('classId') is not None else ('item',fragment_owner.get(r['kindId'],r['kindId']))
+     key=('role',r['classId']) if r['type']=='role' and r.get('classId') is not None else ('category',r['type']) if r['type'] in compact_types else ('item',fragment_owner.get(r['kindId'],r['kindId']))
      grouped.setdefault(key,[]).append(r)
     rows=list(grouped.values());items=[]
     for variants in rows[(page-1)*limit:page*limit]:
      view=item_view(variants[0])
-     if len(variants)>1:view['variants']=[item_view(r)for r in variants]
+     if len(variants)>1:
+      view['variants']=[item_view(r)for r in variants]
+      if variants[0]['type'] in compact_types:view['groupName']=compact_types[variants[0]['type']]
      items.append(view)
     return {'items':items,'total':len(rows),'itemTotal':len(matches),'page':page,'pages':max(1,math.ceil(len(rows)/limit)),'colors':sorted({r.get('color',0)for r in all_rows}),'types':types}
    return {'items':[item_view(r)for r in matches[(page-1)*limit:page*limit]],'total':len(matches),'page':page,'pages':max(1,math.ceil(len(matches)/limit)),'colors':sorted({r.get('color',0)for r in all_rows}),'types':types}
