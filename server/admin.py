@@ -202,7 +202,7 @@ class Admin:
   from . import sp_events
   cfg=sp_events.config(self.store);row=self.store.db.execute('SELECT version FROM ops_records WHERE key=?',(sp_events.KEY,)).fetchone()
   roles=sp_events.role_catalog()
-  for r in roles:r['item']=item_view(entities()[r['roleId']]);r['ticket']=item_view(entities()[r['ticketId']])
+  for r in roles:r['item']=item_view(entities()[r['roleId']]);r['ticket']=item_view(entities()[r['ticketId']]);r['title']=item_view(entities()[r['titleId']]) if r['titleId'] else None;r['soul']=item_view(entities()[r['soulId']]) if r['soulId'] else None
   return {'spBanners':[{**b,'settlement':liveops.record(self.store,'sp-settled:'+b['id'])}for b in cfg['banners']],'spVersion':row[0]if row else 0,'spRoles':roles,'spDefaults':sp_events.defaults(),'spCalendarSource':'private-server-rule','spScheduleSources':{'eng':{'source':'eng-client','count':len(roles),'orderSource':'classId-catalog-order-not-release-order','calendarVerified':False},'x7':{'source':'longzhidao-client','calendarVerified':False,'reference':'https://www.x7sy.com/game/app/17327'}}}
  def economy_data(self,req):
   from . import economy

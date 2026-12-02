@@ -5,19 +5,22 @@ from .inventory import entities,entity
 from . import liveops
 KEY='sp-banners'
 PREFIX='spEvent_'
+# Exclusive title descriptions in the original entity table identify each hero.
+SP_TITLES={55:601,56:602,57:603,58:604,60:605,61:606,62:607,76:608,77:609,78:610,79:611,80:612,81:613,82:615,83:614,84:616,85:617,86:618,87:619,88:620}
 
 def role_catalog():
  es=entities();tickets={r.get('extra',{}).get('wishSpClassId'):r['kindId']for r in es.values()if r.get('extra',{}).get('wishSpClassId')};seen={}
  for r in es.values():
   cid=r.get('classId')
-  if r['type']=='role'and cid in tickets and (cid not in seen or r['kindId']%100==4):seen[cid]={'roleId':r['kindId'],'classId':cid,'ticketId':tickets[cid]}
+  if r['type']=='role'and cid in tickets and (cid not in seen or r['kindId']%100==4):seen[cid]={'roleId':r['kindId'],'classId':cid,'ticketId':tickets[cid],'titleId':SP_TITLES.get(cid),'soulId':next((x['kindId'] for x in es.values() if x['type']=='soul' and x.get('classId')==cid),None)}
  return sorted(seen.values(),key=lambda r:r['classId'])
 
 def defaults(role=105504):
  r=entity(role);ticket=next((x['ticketId']for x in role_catalog()if x['classId']==r.get('classId')),None)
  if ticket is None:raise ValueError('Tướng không có vé/ảnh SP tương thích trong client ENG')
  loot=lambda kind,n:[{'entityId':kind,'count':n,'extra':{}}]
- return {'roleId':role,'ticketId':ticket,'costGem':300,'dailyGemLimit':100,'maxLuck':100,'pool':[{'entityId':role,'count':1,'extra':{'star':3},'weight':5}]+[{'entityId':k,'count':n,'extra':{},'weight':w}for k,n,w in [(20001,20,25),(23001,20,25),(119,1,20),(120,1,10),(21001,5,15)]],'login':[{'target':i,'base':loot(ticket,2),'advanced':loot(119,5)}for i in range(1,6)],'pass':[{'target':i*100,'base':loot(ticket,1),'advanced':loot(120,1)}for i in range(1,6)],'topup':[{'target':i,'rewards':loot(ticket,n)}for i,n in [(20000,10),(50000,20),(100000,30)]],'ranking':[{'rankBegin':1,'rankEnd':1,'rewards':loot(ticket,20)},{'rankBegin':2,'rankEnd':10,'rewards':loot(ticket,5)}],'offers':[{'costGem':300,'limit':1,'rewards':loot(ticket,2)}],'loginUnlockGem':300,'passUnlockGem':600}
+ selected=next(x for x in role_catalog() if x['classId']==r.get('classId'));soul=selected['soulId'];title=selected['titleId']
+ return {'roleId':role,'ticketId':ticket,'costGem':2000,'dailyGemLimit':60,'maxLuck':100,'pool':[{'entityId':role,'count':1,'extra':{'star':3},'weight':5}]+[{'entityId':k,'count':n,'extra':{},'weight':w}for k,n,w in [(20001,20,25),(23001,20,25),(119,1,20),(120,1,10),(21001,5,15)]],'login':[{'target':i,'base':loot(soul,20) if i==4 and soul else loot(ticket,2),'advanced':loot(ticket,5)}for i in range(1,6)],'pass':[{'target':i*100,'base':loot(ticket,1),'advanced':loot(soul,20) if i==2 and soul else loot(120,1)}for i in range(0,6)],'topup':[{'target':i,'rewards':loot(ticket,n)}for i,n in [(300,2),(500,3),(1000,5),(2000,5),(5000,10)]],'ranking':[{'rankBegin':1,'rankEnd':1,'rewards':loot(ticket,20)},{'rankBegin':2,'rankEnd':10,'rewards':loot(ticket,5)}],'offers':[{'costGem':price,'limit':limit,'rewards':loot(ticket,n)}for price,limit,n in [(300,1,2),(600,1,6),(1200,3,12),(2000,6,20),(5000,999,50)]],'heroReward':loot(title,1) if title else [],'loginUnlockGem':300,'passUnlockGem':600}
 
 def config(store):return liveops.record(store,KEY,{'banners':[]})
 
@@ -41,7 +44,7 @@ def validate(body):
   if not isinstance(rows,list)or not 1<=len(rows)<=30:raise ValueError('Cần 1–30 mốc '+key)
   out[key]=[];last=-1
   for row in rows:
-   target=integer(row.get('target'),'Mốc',1,10**9)
+   target=integer(row.get('target'),'Mốc',0 if key=='pass' else 1,10**9)
    if target<=last:raise ValueError('Mốc phải tăng dần và không trùng')
    last=target;v={'target':target}
    for field in (('rewards',)if key=='topup'else('base','advanced')):
@@ -59,7 +62,7 @@ def validate(body):
  rows=body.get('offers',d['offers'])
  if not isinstance(rows,list)or len(rows)>10:raise ValueError('Tối đa 10 gói vé')
  out['offers']=[{'costGem':integer(r.get('costGem'),'Giá Gem',1,10**9),'limit':integer(r.get('limit'),'Giới hạn mỗi ngày',1,999),'rewards':liveops.rewards(r.get('rewards',[]))}for r in rows]
- out['heroReward']=liveops.rewards(body.get('heroReward',[]),allow_empty=True)
+ out['heroReward']=liveops.rewards(body.get('heroReward',d['heroReward']),allow_empty=True)
  if out['heroReward'] and not any(entity(r['entityId'])['type']=='title' for r in out['heroReward']):raise ValueError('Quà danh hiệu cần ít nhất một vật phẩm danh hiệu')
  if body.get('exchange') is not None:
   x=body['exchange']
@@ -169,7 +172,7 @@ def refresh(store,p):
   made(key+'Advanced',typ+'Advanced',title+' · Tinh anh',{need:progress,unlockKey:unlocked},[({need:r['target'],unlockKey:1},r['advanced'])for r in rows],priority+1)
  made('topup','topUpMoney','Phúc lợi nạp · điểm quản trị',{'topUpMoney':s['credit']},[({'topUpMoney':r['target']},r['rewards'])for r in b['topup']],600)
  if b.get('heroReward'):
-  owns=int(any(role.get('kindId')==b['roleId'] for role in p['team']['roles'].values()))
+  owns=int(any(entity(role.get('kindId'))['classId']==cid for role in p['team']['roles'].values()))
   made('heroReward','heroReward','Sở hữu tướng · quà danh hiệu',{'ownsBannerHero':owns},[({'ownsBannerHero':1},b['heroReward'])],550)
  rows=[];reach={}
  for i,r in enumerate(b['offers']):
