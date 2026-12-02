@@ -25,3 +25,19 @@ class SPAllTemplatesTests(unittest.TestCase):
    row=store.player(1)['activity']['map']['spEvent_ss4_heroReward'];self.assertEqual(row['rewards'][0]['status'],2)
    self.assertEqual(sp_events.config(store)['banners'][0]['heroReward'][0]['entityId'],610)
    store.db.close()
+
+class SPX7ReferenceTests(unittest.TestCase):
+ def test_rates_and_associated_hero_items(self):
+  rows=sp_events.reference_pool(108004)
+  self.assertEqual(len(rows),27);self.assertEqual(sum(x['weight'] for x in rows),10000)
+  self.assertEqual([(x['entityId'],x['count'],x['weight']) for x in rows[:7]],[(108004,1,30),(102,100000,10),(730,1,50),(315,1,30),(314,1,60),(612,1,10),(50800,10,200)])
+ def test_apply_to_current_and_future_preserves_state(self):
+  with tempfile.TemporaryDirectory() as d:
+   store=Store(Path(d)/'db');now=int(time.time());store.register('tester','password');p=store.create_player(1,'Tester');store.save(p)
+   for i,start in enumerate((now-60,now+600)):
+    b={**sp_events.defaults(108004),'id':'sp'+str(i),'start':start,'end':start+500,'enabled':True,'version':i}
+    b['pool']=b['pool'][:6];b['heroReward']=[];sp_events.save(store,b)
+   before=store.player(1);campaign=sp_events.state(before,sp_events.config(store)['banners'][0]);campaign.update(luck=33,times=45);store.save(before)
+   sp_events.apply_reference_to_saved(store,{'version':2})
+   config=sp_events.config(store)['banners'];self.assertEqual([len(b['pool']) for b in config],[27,27]);self.assertEqual(config[0]['heroReward'][0]['entityId'],612)
+   state=store.player(1)['privateActivities']['spCampaigns']['sp0'];self.assertEqual((state['luck'],state['times']),(33,45));store.db.close()

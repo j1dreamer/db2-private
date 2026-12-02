@@ -15,12 +15,18 @@ def role_catalog():
   if r['type']=='role'and cid in tickets and (cid not in seen or r['kindId']%100==4):seen[cid]={'roleId':r['kindId'],'classId':cid,'ticketId':tickets[cid],'titleId':SP_TITLES.get(cid),'soulId':next((x['kindId'] for x in es.values() if x['type']=='soul' and x.get('classId')==cid),None)}
  return sorted(seen.values(),key=lambda r:r['classId'])
 
+def reference_pool(role):
+ """27 rewards and rates visible in the X7 Vegito Blue screenshots; weights sum to 10000."""
+ selected=next(x for x in role_catalog() if x['roleId']==role)
+ rows=[(role,1,30),(102,100000,10),(730,1,50),(315,1,30),(314,1,60),(selected['titleId'],1,10),(selected['soulId'],10,200),(341,7,1000),(712,1,100),(707,1,140),(108,200000,800),(729,1,130),(22001,5,900),(21003,3,800),(313,1,140),(312,1,450),(311,1,600),(20004,4,800),(113,2,800),(114,2,370),(117,2,100),(23001,30,1000),(23002,30,630),(322,1,400),(323,1,300),(324,1,100),(325,1,50)]
+ return [{'entityId':kind,'count':count,'extra':{'star':3} if kind==role else {},'weight':weight} for kind,count,weight in rows]
+
 def defaults(role=105504):
  r=entity(role);ticket=next((x['ticketId']for x in role_catalog()if x['classId']==r.get('classId')),None)
  if ticket is None:raise ValueError('Tướng không có vé/ảnh SP tương thích trong client ENG')
  loot=lambda kind,n:[{'entityId':kind,'count':n,'extra':{}}]
  selected=next(x for x in role_catalog() if x['classId']==r.get('classId'));soul=selected['soulId'];title=selected['titleId']
- return {'roleId':role,'ticketId':ticket,'costGem':2000,'dailyGemLimit':60,'maxLuck':100,'pool':[{'entityId':role,'count':1,'extra':{'star':3},'weight':5}]+[{'entityId':k,'count':n,'extra':{},'weight':w}for k,n,w in [(20001,20,25),(23001,20,25),(119,1,20),(120,1,10),(21001,5,15)]],'login':[{'target':i,'base':loot(soul,20) if i==4 and soul else loot(ticket,2),'advanced':loot(ticket,5)}for i in range(1,6)],'pass':[{'target':i*100,'base':loot(ticket,1),'advanced':loot(soul,20) if i==2 and soul else loot(120,1)}for i in range(0,6)],'topup':[{'target':i,'rewards':loot(ticket,n)}for i,n in [(300,2),(500,3),(1000,5),(2000,5),(5000,10)]],'ranking':[{'rankBegin':1,'rankEnd':1,'rewards':loot(ticket,20)},{'rankBegin':2,'rankEnd':10,'rewards':loot(ticket,5)}],'offers':[{'costGem':price,'limit':limit,'rewards':loot(ticket,n)}for price,limit,n in [(300,1,2),(600,1,6),(1200,3,12),(2000,6,20),(5000,999,50)]],'heroReward':loot(title,1) if title else [],'loginUnlockGem':300,'passUnlockGem':600}
+ return {'roleId':role,'ticketId':ticket,'costGem':2000,'dailyGemLimit':60,'maxLuck':100,'pool':reference_pool(role),'login':[{'target':i,'base':loot(soul,20) if i==4 and soul else loot(ticket,2),'advanced':loot(ticket,5)}for i in range(1,6)],'pass':[{'target':i*100,'base':loot(ticket,1),'advanced':loot(soul,20) if i==2 and soul else loot(120,1)}for i in range(0,6)],'topup':[{'target':i,'rewards':loot(ticket,n)}for i,n in [(300,2),(500,3),(1000,5),(2000,5),(5000,10)]],'ranking':[{'rankBegin':1,'rankEnd':1,'rewards':loot(ticket,20)},{'rankBegin':2,'rankEnd':10,'rewards':loot(ticket,5)}],'offers':[{'costGem':price,'limit':limit,'rewards':loot(ticket,n)}for price,limit,n in [(300,1,2),(600,1,6),(1200,3,12),(2000,6,20),(5000,999,50)]],'heroReward':loot(title,1) if title else [],'loginUnlockGem':300,'passUnlockGem':600}
 
 def config(store):return liveops.record(store,KEY,{'banners':[]})
 
@@ -33,11 +39,11 @@ def validate(body):
  for key,lo,hi in [('costGem',1,100000),('dailyGemLimit',1,1000),('maxLuck',2,1000),('loginUnlockGem',0,1000000),('passUnlockGem',0,1000000)]:out[key]=integer(body.get(key,d[key]),key,lo,hi)
  out.update(roleId=d['roleId'],ticketId=d['ticketId'])
  pool=body.get('pool',d['pool'])
- if not isinstance(pool,list)or len(pool)!=6:raise ValueError('Client SP cần đúng 6 ô: 1 tướng và 5 vật phẩm')
+ if not isinstance(pool,list)or not 1<=len(pool)<=30:raise ValueError('Bảng quay cần 1–30 phần thưởng')
  out['pool']=[]
  for i,row in enumerate(pool):
   rr=liveops.rewards([row])[0]
-  if (i==0 and rr['entityId']!=d['roleId'])or(i>0 and entity(rr['entityId'])['type']=='role'):raise ValueError('Ô đầu phải là tướng banner; 5 ô còn lại là vật phẩm')
+  if (i==0 and rr['entityId']!=d['roleId'])or(i>0 and entity(rr['entityId'])['type']=='role'):raise ValueError('Ô đầu phải là tướng banner; các ô còn lại là vật phẩm')
   out['pool'].append({**rr,'weight':integer(row.get('weight'),'Trọng số',1,10**9)})
  for key in ('login','pass','topup'):
   rows=body.get(key,d[key])
@@ -118,6 +124,14 @@ def create_schedule(store,body):
  for i,role in enumerate(roles):
   banner=validate({**defaults(role),'id':'ENG_'+token+'_'+str(i+1),'name':'SP · '+item_view(entity(role))['name'].strip(),'start':start+i*days*86400,'end':start+(i+1)*days*86400,'enabled':True})
   rows.append(banner)
+ store_banners(store,rows,body.get('version'))
+
+def apply_reference_to_saved(store,body):
+ cfg=config(store);rows=copy.deepcopy(cfg['banners']);now=time.time();changed=0
+ for b in rows:
+  if b['end']<=now or liveops.record(store,'sp-settled:'+b['id']):continue
+  d=defaults(b['roleId']);b['pool']=d['pool'];b['heroReward']=d['heroReward'];changed+=1
+ if not changed:raise ValueError('Không có banner hiện tại hoặc sắp chạy để cập nhật')
  store_banners(store,rows,body.get('version'))
 
 def current(store,now=None):
