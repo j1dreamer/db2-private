@@ -36,9 +36,9 @@ def page_args(req):
 def stamp(store):
  from .sp_events import config
  from .economy import goods,exchanges
- from .offer_shops import config as offer_config
+ from .offer_shops import config as offer_config,period_start as offer_period_start
  now=time.time();rows=[(key,liveops.window(value,now))for key,value in [(('goods:'+str(k)),v)for k,v in goods(store).items()]+list(exchanges(store).items())if'start'in value]+[('sp:'+b['id'],liveops.window(b,now))for b in config(store)['banners']]+[(e['id'],liveops.window(e,now))for e in liveops.custom_events(store)]
- rows += [('offer:'+s['id'],liveops.window(s,now)) for s in offer_config(store)['shops']]
+ rows += [('offer:'+s['id'],liveops.window(s,now),offer_period_start(s,now) if s.get('limitPeriod')=='event' and liveops.window(s,now)['active'] else None) for s in offer_config(store)['shops']]
  for key in liveops.TEMPLATES:
   cfg=liveops.configured(store,key)
   if 'start'in cfg:rows.append((key,liveops.window(cfg,now)))

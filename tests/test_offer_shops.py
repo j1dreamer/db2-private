@@ -84,3 +84,47 @@ class OfferShopsTests(unittest.TestCase):
   with patch('time.time',return_value=midnight+1):
    self.assertEqual(self.store.player(1)['activity']['map']['privateOfferShop_test']['rewards'][0]['buyTimes'],0)
    commerce.handle(self.store,1,'logic.playerHandler.buyGemGoods',{'id':ident,'costGem':1})
+ def test_timed_cycle_resets_and_keeps_count_when_switching_modes(self):
+  start=int(time.time())-10;clock=start+5
+  schedule={'start':start,'end':start+10800,'repeat':'none','until':0}
+  shop=offer_shops.config(self.store)['shops'][0];shop['rows'][0].update(price=1,limit=5)
+  with patch('time.time',return_value=clock):
+   with self.store.transaction():offer_shops.save(self.store,{**shop,'version':1,'limitPeriod':'daily','schedule':schedule})
+   ident=shop['rows'][0]['id']
+   for _ in range(2):commerce.handle(self.store,1,'logic.playerHandler.buyGemGoods',{'id':ident,'costGem':1})
+   shop=offer_shops.config(self.store)['shops'][0]
+   with self.store.transaction():offer_shops.save(self.store,{**shop,'version':2,'limitPeriod':'event','cycleHours':1,'schedule':schedule})
+   p=self.store.player(1);row=p['activity']['map']['privateOfferShop_test']['rewards'][0]
+   self.assertEqual(row['buyTimes'],2)
+   self.assertEqual(p['activity']['map']['privateOfferShop_test']['end_time'],(start+3600)*1000)
+   for _ in range(3):commerce.handle(self.store,1,'logic.playerHandler.buyGemGoods',{'id':ident,'costGem':1})
+   with self.assertRaises(ValueError):commerce.handle(self.store,1,'logic.playerHandler.buyGemGoods',{'id':ident,'costGem':1})
+   control=Admin(self.store,'x',lambda:{1},lambda:None);control.tick()
+  with patch('time.time',return_value=start+3601):
+   control.tick();p=self.store.player(1);row=p['activity']['map']['privateOfferShop_test']['rewards'][0]
+   self.assertEqual((row['buyTimes'],row['status']),(0,1))
+   notices=[json.loads(r['data']) for r in self.store.db.execute("SELECT data FROM notifications WHERE event='onSync'")]
+   self.assertTrue(any(n.get('activity',{}).get('map',{}).get('privateOfferShop_test',{}).get('rewards',[{}])[0].get('buyTimes')==0 for n in notices))
+   commerce.handle(self.store,1,'logic.playerHandler.buyGemGoods',{'id':ident,'costGem':1})
+   shop=offer_shops.config(self.store)['shops'][0]
+   with self.store.transaction():offer_shops.save(self.store,{**shop,'version':3,'limitPeriod':'daily','schedule':schedule})
+   self.assertEqual(self.store.player(1)['activity']['map']['privateOfferShop_test']['rewards'][0]['buyTimes'],1)
+ def test_existing_event_counts_survive_upgrade_and_period_reconfiguration(self):
+  shop=offer_shops.config(self.store)['shops'][0];ident=shop['rows'][0]['id'];p=self.store.player(1)
+  p['privateCommerce'].setdefault('offerCounts',{})[shop['id']]={str(ident):2};self.store.save(p)
+  self.assertEqual(self.store.player(1)['activity']['map']['privateOfferShop_test']['rewards'][0]['buyTimes'],2)
+  schedule={k:shop[k] for k in ('start','end','repeat','until')}
+  with self.store.transaction():offer_shops.save(self.store,{**shop,'version':1,'cycleHours':1,'schedule':schedule})
+  self.assertEqual(self.store.player(1)['activity']['map']['privateOfferShop_test']['rewards'][0]['buyTimes'],2)
+  with self.assertRaises(ValueError):
+   with self.store.transaction():offer_shops.save(self.store,{**shop,'version':0,'limitPeriod':'daily','schedule':schedule})
+  self.assertEqual(self.store.player(1)['activity']['map']['privateOfferShop_test']['rewards'][0]['buyTimes'],2)
+ def test_daily_manual_reset_does_not_restore_legacy_count(self):
+  from server.progress_admin import change
+  shop=offer_shops.config(self.store)['shops'][0];ident=shop['rows'][0]['id'];p=self.store.player(1)
+  p['privateCommerce'].setdefault('offerCounts',{})[shop['id']]={str(ident):2};self.store.save(p)
+  schedule={k:shop[k] for k in ('start','end','repeat','until')}
+  with self.store.transaction():offer_shops.save(self.store,{**shop,'version':1,'limitPeriod':'daily','schedule':schedule})
+  self.assertEqual(self.store.player(1)['activity']['map']['privateOfferShop_test']['rewards'][0]['buyTimes'],2)
+  with self.store.transaction():change(self.store,{'player':1,'operation':'offer_shop_purchases','eventId':'test'})
+  self.assertEqual(self.store.player(1)['activity']['map']['privateOfferShop_test']['rewards'][0]['buyTimes'],0)

@@ -51,7 +51,8 @@ def change(store,body):
   if not shop:raise ValueError('Không tìm thấy shop ưu đãi')
   counts=p['privateCommerce'].setdefault('offerCounts',{})
   if shop.get('limitPeriod','event')=='daily':
-   day=p['privateDay']+':';counts[name]={k:v for k,v in counts.get(name,{}).items() if not k.startswith(day)}
+   today=counts.setdefault(name,{})
+   for row in shop['rows']:today[p['privateDay']+':'+str(row['id'])]=0
   else:counts.pop(name,None)
  elif op=='goods_purchases':
   from .economy import goods

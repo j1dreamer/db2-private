@@ -1,5 +1,5 @@
 """Configurable event offer shops using the original packActivity panel."""
-import datetime,re,time
+import datetime,json,re,time
 from . import liveops
 from .state import integer, consume, stack_count
 from .adventure import grant
@@ -14,6 +14,15 @@ def version(store):
  row=store.db.execute('SELECT version FROM ops_records WHERE key=?',(KEY,)).fetchone()
  return row[0] if row else 0
 
+def period_start(shop,now=None):
+ now=time.time() if now is None else now
+ start=shop['start'];seconds=shop.get('cycleHours',0)*3600
+ return start+max(0,int((now-start)//seconds))*seconds if seconds else start
+
+def next_reset(shop,now=None):
+ seconds=shop.get('cycleHours',0)*3600
+ return min(shop['end'],period_start(shop,now)+seconds) if seconds else shop['end']
+
 def save(store,body):
  cfg=config(store); ident=str(body.get('id',''))
  if not re.fullmatch(r'[A-Za-z0-9_-]{1,48}',ident):raise ValueError('Mã shop không hợp lệ')
@@ -25,7 +34,6 @@ def save(store,body):
  limit_period=body.get('limitPeriod',old.get('limitPeriod','event') if old else 'event')
  if limit_period not in ('daily','event'):raise ValueError('Chu kỳ giới hạn không hợp lệ')
  previous=old.get('limitPeriod','event') if old else None
- if previous=='daily' and limit_period=='event':raise ValueError('Không thể đổi shop hằng ngày thành cả kỳ vì dữ liệu cũ không đủ để khôi phục tổng lượt mua')
  schedule=liveops.schedule(body.get('schedule'))
  if schedule['repeat']!='none':raise ValueError('Shop này dùng lịch không lặp; tạo shop mới cho kỳ mới')
  rows=body.get('rows')
@@ -45,11 +53,27 @@ def save(store,body):
   active=row.get('enabled',True)
   if type(active)is not bool:raise ValueError('Trạng thái mốc không hợp lệ')
   normalized.append({'id':rid,'enabled':active,'currency':mode,'price':integer(row.get('price'),'Giá',1,10**9),'limit':integer(row.get('limit'),'Giới hạn mua',1,10**6),'rewards':liveops.rewards(row.get('rewards'))})
- item={'id':ident,'name':name,'enabled':enabled,'limitPeriod':limit_period,**schedule,'rows':normalized}
+ cycle_hours=integer(body.get('cycleHours',old.get('cycleHours',0) if old else 0),'Thời lượng kỳ (giờ)',0,8760) if limit_period=='event' else 0
+ item={'id':ident,'name':name,'enabled':enabled,'limitPeriod':limit_period,'cycleHours':cycle_hours,**schedule,'rows':normalized}
+ item['legacyEventStart']=old.get('legacyEventStart',old['start']) if old else item['start']
  if old and previous=='event' and limit_period=='daily':
   item['dailyCarryDate']=datetime.datetime.fromtimestamp(time.time(),liveops.ZONE).date().isoformat()
  elif old and old.get('dailyCarryDate'):
   item['dailyCarryDate']=old['dailyCarryDate']
+ # Re-key each player's current count atomically when the administrator
+ # changes mode or cycle length. No purchase allowance is granted by editing.
+ if old and (previous!=limit_period or (limit_period=='event' and old.get('cycleHours',0)!=cycle_hours)):
+  expected=body.get('version')
+  if expected is not None and expected!=version(store):raise ValueError('Dữ liệu đã được sửa ở cửa sổ khác. Làm mới rồi thử lại.')
+  today=datetime.datetime.fromtimestamp(time.time(),liveops.ZONE).date().isoformat()
+  for record in store.db.execute('SELECT id,data FROM players').fetchall():
+   p=json.loads(record['data']);counts=p.get('privateCommerce',{}).get('offerCounts',{}).get(ident)
+   if not counts:continue
+   source={**p,'privateDay':today}
+   for row in normalized:
+    count=used(source,old,row)
+    counts[count_key(source,item,row)]=count
+   store.db.execute('UPDATE players SET data=? WHERE id=?',(json.dumps(p,ensure_ascii=False),record['id']))
  if old:cfg['shops'][cfg['shops'].index(old)]=item
  else:
   if len(cfg['shops'])>=100:raise ValueError('Tối đa 100 shop')
@@ -57,13 +81,16 @@ def save(store,body):
  liveops.put(store,KEY,cfg,body.get('version'))
 
 def count_key(p,shop,row):
- return (str(p.get('privateDay',''))+':' if shop.get('limitPeriod','event')=='daily' else '')+str(row['id'])
+ if shop.get('limitPeriod','event')=='daily':return str(p.get('privateDay',''))+':'+str(row['id'])
+ return 'period:'+str(period_start(shop))+':'+str(row['id'])
 
 def used(p,shop,row):
  counts=p.get('privateCommerce',{}).get('offerCounts',{}).get(shop['id'],{})
  key=count_key(p,shop,row)
  if key in counts:return counts[key]
  if shop.get('limitPeriod')=='daily' and p.get('privateDay')==shop.get('dailyCarryDate'):
+  return counts.get('period:'+str(period_start(shop))+':'+str(row['id']),counts.get(str(row['id']),0))
+ if shop.get('limitPeriod','event')=='event' and period_start(shop)==shop.get('legacyEventStart',shop['start']):
   return counts.get(str(row['id']),0)
  return 0
 
@@ -91,7 +118,7 @@ def refresh(store,p):
    count=used(p,shop,row);key='buyGoods_'+str(row['id']);reach[key]=count
    rows.append({'dropListDesc':liveops.desc(row['rewards']),'needMap':{key:count+1},'status':1 if count<row['limit'] else 3,'desc':'Đã mua '+str(count)+'/'+str(row['limit'])+' · Còn '+str(max(0,row['limit']-count))+(' hôm nay' if shop.get('limitPeriod')=='daily' else ' trong kỳ'),'buyMaxTimes':row['limit'],'buyTimes':count})
   if rows:
-   name=PREFIX+shop['id'];maps[name]=event(name,'buyGoods',w['start']*1000,w['end']*1000,reach,rows,resId=135,desc=shop['name'])
+   name=PREFIX+shop['id'];end=next_reset(shop) if shop.get('limitPeriod')=='event' else w['end'];maps[name]=event(name,'buyGoods',w['start']*1000,end*1000,reach,rows,resId=135,desc=shop['name'])
 
 def purchase(store,p,action,args):
  ident=integer(args.get('id') if action=='buyGemGoods' else args.get('goodsId'),'Mã gói',1,2000000000)

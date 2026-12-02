@@ -41,7 +41,7 @@ class EventIconsTests(unittest.IsolatedAsyncioTestCase):
   self.assertNotIn('privateLogin',self.store.player(1)['activity']['map'])
   await self.post({'action':'activity_config','id':'privateLogin','version':1,'enabled':True})
   self.assertIn('privateLogin',self.store.player(1)['activity']['map'])
- async def test_daily_offer_limit_rolls_over_but_cannot_change_cycle(self):
+ async def test_daily_offer_limit_rolls_over_and_can_change_cycle(self):
   now=int(time.time());body={'id':'daily','name':'Daily','enabled':True,'version':0,'limitPeriod':'daily','schedule':{'start':now-60,'end':now+172800,'repeat':'none','until':0},'rows':[{'currency':'gem','price':1,'limit':1,'enabled':True,'rewards':[{'entityId':119,'count':1}]}]}
   with self.store.transaction():offer_shops.save(self.store,body)
   ident=offer_shops.config(self.store)['shops'][0]['rows'][0]['id'];p=self.store.player(1);p['gem']=100;self.store.save(p)
@@ -49,7 +49,8 @@ class EventIconsTests(unittest.IsolatedAsyncioTestCase):
   with self.assertRaises(ValueError):commerce.handle(self.store,1,'logic.playerHandler.buyGemGoods',{'id':ident,'costGem':1})
   with patch('time.time',return_value=now+86400):commerce.handle(self.store,1,'logic.playerHandler.buyGemGoods',{'id':ident,'costGem':1})
   saved=offer_shops.config(self.store)['shops'][0]
-  with self.assertRaises(ValueError):offer_shops.save(self.store,{**saved,'version':1,'limitPeriod':'event','schedule':body['schedule']})
+  with self.store.transaction():offer_shops.save(self.store,{**saved,'version':1,'limitPeriod':'event','schedule':body['schedule']})
+  self.assertEqual(offer_shops.config(self.store)['shops'][0]['limitPeriod'],'event')
 
 class EventIconClientTests(unittest.TestCase):
  def test_hidden_vip_gifts_and_lobby_button_opens_event(self):
