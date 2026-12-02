@@ -48,3 +48,25 @@ class SPRepeatTierTests(unittest.TestCase):
   options['pass']=[{'target':x,'base':[{'entityId':20,'count':1}],'advanced':[{'entityId':102,'count':100}]} for x in [0,100,100,200,200,300]]
   b=sp_events.validate({**options,'id':'samelevel','start':1,'end':9999})
   self.assertEqual([x['target'] for x in b['pass']],[0,100,100,200,200,300])
+
+class SPIconLayerTests(unittest.TestCase):
+ def test_role_and_item_layers_switch(self):
+  import subprocess
+  from tools.client_refresh import fix_sp_wish_icon
+  source=fix_sp_wish_icon((Path(__file__).parent.parent/'client/main.decoded.js').read_text())
+  start=source.index('if (ce) {\nvar spScale =');end=source.index('\nif (le.type == u.CONSTS.ENTITY_TYPE.ROLE) {',start)
+  script='''const vm=require('vm'),assert=require('assert');const code=process.argv[1];for (const type of ['role','item']) {const role={},item={},scale={getChildByName:n=>n==='role_item'?role:item},ce={getChildByName:()=>scale};vm.runInNewContext(code,{ce,le:{type},u:{CONSTS:{ENTITY_TYPE:{ROLE:'role'}}}});assert.equal(role.active,type==='role');assert.equal(item.active,type!=='role')}'''
+  run=subprocess.run(['node','-e',script,source[start:end]],capture_output=True,text=True)
+  self.assertEqual(run.returncode,0,run.stderr);self.assertEqual(fix_sp_wish_icon(source),source)
+
+class SPScreenshotDataTests(unittest.TestCase):
+ def test_visible_levels_topup_and_character_specific_rewards(self):
+  b=sp_events.defaults(108004)
+  self.assertEqual([r['target'] for r in b['pass']],[0,100,100,200,200,300,300,400,400,500])
+  self.assertEqual([r['base'][0]['entityId'] for r in b['pass']],[22,120,342,22,23002,102,22,342,120,23002])
+  self.assertEqual([(r['target'],r['rewards'][0]['count']) for r in b['topup']],[(300,2),(500,3),(1000,5),(2000,5),(5000,7),(10000,10),(20000,15),(50000,20),(100000,30),(150000,40),(200000,50)])
+  self.assertEqual([r['base'][0]['count'] for r in b['login']],[2,2,2,20,40])
+  self.assertEqual([(r['entityId'],r['count']) for r in b['pass'][1]['advanced']],[(313,2),(50800,20)])
+  self.assertEqual([(r['entityId'],r['count']) for r in b['pass'][8]['advanced']],[(702,1),(108,500000)])
+  self.assertEqual([r['rewards'][0]['count'] for r in b['offers']],[2,6,12,20,40])
+  self.assertEqual([r['rewards'][1]['count'] for r in b['offers']],[1280,3280,6480,10000,20000])

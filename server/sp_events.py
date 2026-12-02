@@ -26,7 +26,29 @@ def defaults(role=105504):
  if ticket is None:raise ValueError('Tướng không có vé/ảnh SP tương thích trong client ENG')
  loot=lambda kind,n:[{'entityId':kind,'count':n,'extra':{}}]
  selected=next(x for x in role_catalog() if x['classId']==r.get('classId'));soul=selected['soulId'];title=selected['titleId']
- return {'roleId':role,'ticketId':ticket,'costGem':2000,'dailyGemLimit':60,'maxLuck':100,'pool':reference_pool(role),'login':[{'target':i,'base':loot(soul,20) if i==4 and soul else loot(ticket,2),'advanced':loot(ticket,5)}for i in range(1,6)],'pass':[{'target':i*100,'base':loot(ticket,1),'advanced':loot(soul,20) if i==2 and soul else loot(120,1)}for i in range(0,6)],'topup':[{'target':i,'rewards':loot(ticket,n)}for i,n in [(300,2),(500,3),(1000,5),(2000,5),(5000,10)]],'ranking':[{'rankBegin':1,'rankEnd':1,'rewards':loot(ticket,20)},{'rankBegin':2,'rankEnd':10,'rewards':loot(ticket,5)}],'offers':[{'costGem':price,'currency':'voucher','limit':limit,'rewards':loot(ticket,n)}for price,limit,n in [(300,1,2),(600,1,6),(1200,3,12),(2000,6,20),(5000,999,50)]],'heroReward':loot(title,1) if title else [],'loginUnlockGem':300,'passUnlockGem':600}
+ # Screenshot reference: 313 is the level-3 stone box; 702 is the blue companion box.
+ login=[
+  {'target':1,'base':loot(ticket,2),'advanced':loot(ticket,5)+loot(342,10)},
+  {'target':2,'base':loot(ticket,2),'advanced':loot(ticket,5)+loot(313,1)},
+  {'target':3,'base':loot(ticket,2),'advanced':loot(ticket,5)+loot(108,800000)},
+  {'target':4,'base':loot(soul,20),'advanced':loot(soul,30)+loot(342,10)},
+  {'target':5,'base':loot(soul,40),'advanced':loot(soul,30)+loot(342,10)},
+ ]
+ hero=[{'entityId':role,'count':1,'extra':{'star':3}}]
+ tiers=[
+  (0,loot(ticket,1),loot(ticket,2)+loot(102,1500)),
+  (100,loot(120,1),loot(313,2)+loot(soul,20)),
+  (100,loot(342,1),loot(21003,5)+loot(20004,10)),
+  (200,loot(ticket,1),loot(ticket,2)+loot(102,2000)),
+  (200,loot(23002,30),hero+loot(102,3000)),
+  (300,loot(102,1000),loot(120,4)+loot(113,3)),
+  (300,loot(ticket,2),loot(ticket,3)+loot(102,4000)),
+  (400,loot(342,2),loot(120,4)+loot(117,3)),
+  (400,loot(120,2),loot(702,1)+loot(108,500000)),
+  (500,loot(23002,30),loot(ticket,3)+loot(102,5000)),
+ ]
+ topup=[{'target':n,'rewards':loot(ticket,count)} for n,count in [(300,2),(500,3),(1000,5),(2000,5),(5000,7),(10000,10),(20000,15),(50000,20),(100000,30),(150000,40),(200000,50)]]
+ return {'roleId':role,'ticketId':ticket,'costGem':2000,'dailyGemLimit':60,'maxLuck':100,'pool':reference_pool(role),'login':login,'pass':[{'target':target,'base':base,'advanced':advanced} for target,base,advanced in tiers],'topup':topup,'ranking':[{'rankBegin':1,'rankEnd':1,'rewards':loot(ticket,20)},{'rankBegin':2,'rankEnd':10,'rewards':loot(ticket,5)}],'offers':[{'costGem':price,'currency':'voucher','limit':limit,'rewards':loot(ticket,n)+loot(102,gem)+loot(98,gem)}for price,limit,n,gem in [(300,1,2,1280),(600,1,6,3280),(1200,3,12,6480),(2000,6,20,10000),(5000,999,40,20000)]],'heroReward':loot(title,1) if title else [],'loginUnlockGem':300,'passUnlockGem':600,'loginUnlockCurrency':'voucher','passUnlockCurrency':'voucher'}
 
 def config(store):return liveops.record(store,KEY,{'banners':[]})
 
@@ -37,6 +59,10 @@ def validate(body):
  d=defaults(integer(body.get('roleId'),'Tướng SP',1));out={'id':ident,'name':str(body.get('name','')).strip()[:80]or'Sự kiện SP','enabled':body.get('enabled',True),**liveops.schedule({'start':body.get('start'),'end':body.get('end')})}
  if type(out['enabled'])is not bool:raise ValueError('Trạng thái không hợp lệ')
  for key,lo,hi in [('costGem',1,100000),('dailyGemLimit',1,1000),('maxLuck',2,1000),('loginUnlockGem',0,1000000),('passUnlockGem',0,1000000)]:out[key]=integer(body.get(key,d[key]),key,lo,hi)
+ for key in ('loginUnlockCurrency','passUnlockCurrency'):
+  value=body.get(key,'gem')
+  if value not in ('gem','voucher'):raise ValueError('Chọn Gem hoặc vé nạp để mở khóa')
+  out[key]=value
  out.update(roleId=d['roleId'],ticketId=d['ticketId'])
  pool=body.get('pool',d['pool'])
  if not isinstance(pool,list)or not 1<=len(pool)<=30:raise ValueError('Bảng quay cần 1–30 phần thưởng')
@@ -138,6 +164,27 @@ def apply_reference_to_saved(store,body):
  if not changed:raise ValueError('Không có banner hiện tại hoặc sắp chạy để cập nhật')
  store_banners(store,rows,body.get('version'))
 
+def apply_full_reference_to_saved(store,body):
+ # Never reinterpret a player's existing reward-claim indices.
+ import json
+ cfg=config(store);rows=copy.deepcopy(cfg['banners']);now=time.time()
+ targets=[b for b in rows if b['end']>now and not liveops.record(store,'sp-settled:'+b['id'])]
+ if not targets:raise ValueError('Không có banner hiện tại hoặc sắp chạy để cập nhật')
+ for record in store.db.execute('SELECT data FROM players'):
+  player=json.loads(record[0]);states=player.get('privateActivities',{}).get('spCampaigns',{})
+  for b in targets:
+   claims=states.get(b['id'],{}).get('claims',{})
+   if any(claims.get(PREFIX+b['id']+'_'+suffix) for suffix in ('login','loginAdvanced','pass','passAdvanced','topup')):
+    raise ValueError('Banner '+b['name']+' đã có người nhận quà; hãy tạo kỳ mới để giữ lịch sử thưởng')
+ for b in targets:
+  draft=defaults(b['roleId']);old=b.get('offers',[])
+  for i,row in enumerate(draft['offers']):
+   if i<len(old):
+    row['costGem']=old[i]['costGem'];row['currency']=old[i].get('currency','gem')
+  draft['offers']+=copy.deepcopy(old[len(draft['offers']):])
+  for key in ('pool','heroReward','login','pass','topup','offers'):b[key]=draft[key]
+ store_banners(store,rows,body.get('version'))
+
 def current(store,now=None):
  now=time.time()if now is None else now
  if not liveops.is_open(store,'privateSpWish',now):return None
@@ -149,10 +196,10 @@ def goods_ids(b):return 1000000+(int.from_bytes(hashlib.sha256(b['id'].encode())
 
 def offers(store,p,b):
  s=state(p,b);out={};base=goods_ids(b)
- for i,row in enumerate(b['offers']+[{'costGem':b['loginUnlockGem'],'limit':1,'rewards':[]},{'costGem':b['passUnlockGem'],'limit':1,'rewards':[]}]):
+ for i,row in enumerate(b['offers']+[{'costGem':b['loginUnlockGem'],'currency':b.get('loginUnlockCurrency','gem'),'limit':1,'rewards':[]},{'costGem':b['passUnlockGem'],'currency':b.get('passUnlockCurrency','gem'),'limit':1,'rewards':[]}]):
   ident=base+i;unlock='login'if i==len(b['offers'])else'pass'if i==len(b['offers'])+1 else None
   used=int(s.get(unlock+'Unlocked',False))if unlock else s['offers'].get(s['gemDay']+':'+str(i),0)
-  voucher=not unlock and row.get('currency','gem')=='voucher';price=row['costGem']
+  voucher=row.get('currency','gem')=='voucher';price=row['costGem']
   out[str(ident)]={'id':ident,'name':('Mở khóa '+unlock)if unlock else b['name']+(' · Mua tướng 'if any(entity(r['entityId'])['type']=='role'for r in row['rewards'])else' · Gói vé ')+str(i+1),'price':price,'privateCostGem':0 if voucher else price,'show':str(price)+(' vé' if voucher else ' Gem'),'gem':0,'gift':0,'dailyGem':0,'priceRate':1,'isNoUsePoint':not voucher,'spBannerId':b['id'],'spOfferIndex':i,'privateLimit':row['limit'],'privateUsed':used,'needPoint':price if voucher else 0,'point':False,'desc':'Đổi bằng vé nạp' if voucher else 'Đổi bằng Gem trong game.'}
  return out
 
@@ -210,7 +257,7 @@ def purchase(store,p,action,args):
  if not offer:raise ValueError('Gói SP không còn trong banner')
  s=state(p,b);i=offer['spOfferIndex'];n=len(b['offers'])
  if offer['privateUsed']>=offer['privateLimit']:raise ValueError('Đã hết lượt mua')
- voucher=i<n and b['offers'][i].get('currency','gem')=='voucher'
+ voucher=(b['offers'][i].get('currency','gem')=='voucher') if i<n else (b.get(('login' if i==n else 'pass')+'UnlockCurrency','gem')=='voucher')
  if voucher:
   if action not in ('costTopUpPoint','costTopUpPoint2'):raise ValueError('Gói này chỉ mua bằng vé nạp')
   from .state import stack_count
