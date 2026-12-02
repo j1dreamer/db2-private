@@ -3,7 +3,15 @@ import json
 from pathlib import Path
 from .client_patches import patch_private_startup,patch_private_recovery,patch_sp_hundred
 ROOT=Path(__file__).resolve().parents[1]
+def guard_home_repeat_callback(source):
+ original='Y.updateRepeatReceiveActivityTime(function() {\nl.update_();\n});'
+ guarded='Y.updateRepeatReceiveActivityTime(function() {\nif (ne.instance === l && cc.isValid(l.node) && l.node.activeInHierarchy) l.update_();\n});'
+ if guarded in source:return source
+ if source.count(original)!=1:raise ValueError('Unexpected home repeat-reward callback')
+ return source.replace(original,guarded,1)
+
 def refresh(old):
+ old=guard_home_repeat_callback(old)
  # Some shipped scenes omit the first-top-up button entirely. Preserve the
  # remaining home updates when the response refreshes such a scene.
  for source,replacement in [
