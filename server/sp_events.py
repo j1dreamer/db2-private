@@ -47,8 +47,8 @@ def defaults(role=105504):
   (400,loot(120,2),loot(702,1)+loot(108,500000)),
   (500,loot(23002,30),loot(ticket,3)+loot(102,5000)),
  ]
- topup=[{'target':n,'rewards':loot(ticket,count)} for n,count in [(300,2),(500,3),(1000,5),(2000,5),(5000,7),(10000,10),(20000,15),(50000,20),(100000,30),(150000,40),(200000,50)]]
- return {'roleId':role,'ticketId':ticket,'costGem':2000,'dailyGemLimit':60,'maxLuck':100,'pool':reference_pool(role),'login':login,'pass':[{'target':target,'base':base,'advanced':advanced} for target,base,advanced in tiers],'topup':topup,'ranking':[{'rankBegin':1,'rankEnd':1,'rewards':loot(ticket,20)},{'rankBegin':2,'rankEnd':10,'rewards':loot(ticket,5)}],'offers':[{'costGem':price,'currency':'voucher','limit':limit,'rewards':loot(ticket,n)+loot(102,gem)+loot(98,gem)}for price,limit,n,gem in [(300,1,2,1280),(600,1,6,3280),(1200,3,12,6480),(2000,6,20,10000),(5000,999,40,20000)]],'heroReward':loot(title,1) if title else [],'loginUnlockGem':300,'passUnlockGem':600,'loginUnlockCurrency':'voucher','passUnlockCurrency':'voucher'}
+ topup=[{'target':n*100,'rewards':loot(ticket,count)} for n,count in [(300,2),(500,3),(1000,5),(2000,5),(5000,7),(10000,10),(20000,15),(50000,20),(100000,30),(150000,40),(200000,50)]]
+ return {'roleId':role,'ticketId':ticket,'costGem':2000,'dailyGemLimit':60,'maxLuck':100,'pool':reference_pool(role),'login':login,'pass':[{'target':target,'base':base,'advanced':advanced} for target,base,advanced in tiers],'topup':topup,'ranking':[{'rankBegin':1,'rankEnd':1,'rewards':loot(ticket,20)},{'rankBegin':2,'rankEnd':10,'rewards':loot(ticket,5)}],'offers':[{'costGem':price,'currency':'voucher','limit':limit,'rewards':loot(ticket,n)+loot(102,gem)+loot(98,gem)}for price,limit,n,gem in [(128,1,2,1280),(328,1,6,3280),(648,3,12,6480),(1000,6,20,10000),(2000,999,40,20000)]],'heroReward':loot(title,1) if title else [],'loginUnlockGem':300,'passUnlockGem':600,'loginUnlockCurrency':'voucher','passUnlockCurrency':'voucher'}
 
 def config(store):return liveops.record(store,KEY,{'banners':[]})
 

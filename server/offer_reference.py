@@ -1,10 +1,11 @@
-"""Visible offers from supplied X7 screenshots; prices require local voucher setup."""
+"""Visible X7 offers converted at 100 vouchers per yuan."""
+from decimal import Decimal
 
 def presets():
  def item(kind,count=1):return {'entityId':kind,'count':count,'extra':{}}
  def free(kind,count=1):return {'enabled':True,'currency':'free','price':0,'limit':1,'rewards':[item(kind,count)]}
  def paid(limit,amount,items,original):
-  return {'enabled':True,'currency':'voucher','price':1,'limit':limit,'originalPrice':original,'rewards':[item(k,n) for k,n in items]+[item(98,amount)]}
+  return {'enabled':True,'currency':'voucher','price':int(Decimal(original.replace(' ¥','').replace(',','.'))*100),'limit':limit,'originalPrice':original,'rewards':[item(k,n) for k,n in items]+[item(98,amount)]}
  def daily(ticket,name):
   rows=[free(102,50)]
   for limit,count,amount,original in [(1,2,1280,'1,28 ¥'),(1,5,3280,'3,28 ¥'),(3,9,6480,'6,48 ¥'),(6,15,10000,'10 ¥'),(999,30,20000,'20 ¥')]:
@@ -27,4 +28,4 @@ def topup_preset():
  # choice: small screenshots do not prove the item ID. Keep the draft disabled.
  def items(*pairs):return [{'entityId':kind,'count':count,'extra':{}} for kind,count in pairs]
  tiers=[(100,items((113,1),(322,1))),(200,items((113,3),(322,1))),(500,items((120,2),(323,1),(113,2))),(1000,items((712,1),(323,1),(113,4))),(2000,items((707,1),(323,2),(114,2))),(5000,items((712,1),(324,1),(114,4))),(10000,items((701,1),(324,1),(114,5))),(20000,items((50710,100),(324,2),(117,3))),(50000,items((50550,60),(325,1),(117,5))),(100000,items((50550,100),(325,1),(117,7))),(200000,items((50550,200),(325,2),(117,10))),(500000,items((50550,500),(326,2),(117,20)))]
- return {'name':'Quà Nạp','presentation':'topup','description':'Tích lũy vé nạp đã dùng mua gói trong thời gian sự kiện. Kiểm tra rương ở mốc 1.000 và 10.000 trước khi bật.','repeat':'none','until':0,'minLevel':1,'priority':200,'requirement':{'metric':'voucher_spent','target':tiers[0][0]},'rewards':tiers[0][1],'extraTiers':[{'target':target,'rewards':loot} for target,loot in tiers[1:]]}
+ return {'name':'Quà Nạp','presentation':'topup','description':'Tích lũy vé nạp đã dùng mua gói trong thời gian sự kiện. Kiểm tra rương ở mốc 1.000 và 10.000 trước khi bật.','repeat':'none','until':0,'minLevel':1,'priority':200,'requirement':{'metric':'voucher_spent','target':tiers[0][0]*100},'rewards':tiers[0][1],'extraTiers':[{'target':target*100,'rewards':loot} for target,loot in tiers[1:]]}

@@ -64,7 +64,7 @@ class SPScreenshotDataTests(unittest.TestCase):
   b=sp_events.defaults(108004)
   self.assertEqual([r['target'] for r in b['pass']],[0,100,100,200,200,300,300,400,400,500])
   self.assertEqual([r['base'][0]['entityId'] for r in b['pass']],[22,120,342,22,23002,102,22,342,120,23002])
-  self.assertEqual([(r['target'],r['rewards'][0]['count']) for r in b['topup']],[(300,2),(500,3),(1000,5),(2000,5),(5000,7),(10000,10),(20000,15),(50000,20),(100000,30),(150000,40),(200000,50)])
+  self.assertEqual([(r['target'],r['rewards'][0]['count']) for r in b['topup']],[(n*100,count) for n,count in [(300,2),(500,3),(1000,5),(2000,5),(5000,7),(10000,10),(20000,15),(50000,20),(100000,30),(150000,40),(200000,50)]])
   self.assertEqual([r['base'][0]['count'] for r in b['login']],[2,2,2,20,40])
   self.assertEqual([(r['entityId'],r['count']) for r in b['pass'][1]['advanced']],[(313,2),(50800,20)])
   self.assertEqual([(r['entityId'],r['count']) for r in b['pass'][8]['advanced']],[(702,1),(108,500000)])
