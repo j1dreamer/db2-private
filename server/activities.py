@@ -167,7 +167,10 @@ def claim_batch(store,account,names,indices):
         p=store.player(account);before=snapshot(p);day,_,_,week,_,_=periods();counts={};state=p['privateActivities'];now=time.time()
         for name,index in normalized:
             config=p['activity']['map'].get(name)
-            if name.startswith('spEvent_'):
+            if name.startswith('topUpMoneyNewRole_'):
+                from .offer_shops import claim_free
+                _merge(counts,claim_free(store,p,name,index))
+            elif name.startswith('spEvent_'):
                 from .sp_events import claim
                 _merge(counts,claim(store,p,name,index))
             elif config and name in ('saveGemUpgradeLevel','saveGemUpgradeLevelFree','task_active','privateLogin','upgradeVip','privateSelect','endless_reward','dreamRollQuest','buyCard7day'):

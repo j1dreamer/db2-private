@@ -6,6 +6,7 @@ from .adventure import grant
 
 KEY='economy:offer-shops'
 PREFIX='privateOfferShop_'
+HERO_PREFIX='topUpMoneyNewRole_'
 
 def config(store):
  return liveops.record(store,KEY,{'nextId':1500000000,'shops':[]})
@@ -36,6 +37,15 @@ def save(store,body):
  previous=old.get('limitPeriod','event') if old else None
  schedule=liveops.schedule(body.get('schedule'))
  if schedule['repeat']!='none':raise ValueError('Shop này dùng lịch không lặp; tạo shop mới cho kỳ mới')
+ kind=body.get('kind',old.get('kind','offer') if old else 'offer')
+ if kind not in ('offer','newHero') or old and kind!=old.get('kind','offer'):raise ValueError('Loại shop không hợp lệ')
+ if kind=='newHero' and limit_period!='daily':raise ValueError('Hero Mới phải reset lượt mua mỗi ngày')
+ heroes=body.get('heroes',[]) if kind=='newHero' else []
+ if kind=='newHero':
+  from .inventory import entity
+  if not isinstance(heroes,list) or not 1<=len(heroes)<=30:raise ValueError('Chọn 1–30 tướng xoay vòng')
+  heroes=[integer(x,'Tướng',1) for x in heroes]
+  if any(entity(x)['type']!='role' for x in heroes):raise ValueError('Danh sách tướng không hợp lệ')
  rows=body.get('rows')
  if not isinstance(rows,list) or not 1<=len(rows)<=30:raise ValueError('Shop cần từ 1 đến 30 mốc bán')
  oldids=[r['id'] for r in old['rows']] if old else []
@@ -49,12 +59,17 @@ def save(store,body):
    rid=cfg['nextId'];cfg['nextId']+=1
    if rid>=2000000000:raise ValueError('Đã hết mã hàng')
   mode=row.get('currency')
-  if mode not in ('gem','voucher'):raise ValueError('Chọn Gem hoặc vé')
+  if mode not in (('gem','voucher','free') if kind=='newHero' else ('gem','voucher')):raise ValueError('Chọn Gem, vé hoặc miễn phí')
   active=row.get('enabled',True)
   if type(active)is not bool:raise ValueError('Trạng thái mốc không hợp lệ')
-  normalized.append({'id':rid,'enabled':active,'currency':mode,'price':integer(row.get('price'),'Giá',1,10**9),'limit':integer(row.get('limit'),'Giới hạn mua',1,10**6),'rewards':liveops.rewards(row.get('rewards'))})
+  rotation=liveops.rewards(row.get('rotationRewards',[]),allow_empty=True) if kind=='newHero' else []
+  if rotation and len(rotation)!=len(heroes):raise ValueError('Mỗi tướng cần đúng một quà xoay vòng ở mỗi mốc đã chọn')
+  normalized.append({'id':rid,'enabled':active,'currency':mode,'price':0 if mode=='free' else integer(row.get('price'),'Giá',1,10**9),'limit':1 if mode=='free' else integer(row.get('limit'),'Giới hạn mua',1,10**6),'rewards':liveops.rewards(row.get('rewards')),'rotationRewards':rotation})
  cycle_hours=integer(body.get('cycleHours',old.get('cycleHours',0) if old else 0),'Thời lượng kỳ (giờ)',0,8760) if limit_period=='event' else 0
- item={'id':ident,'name':name,'enabled':enabled,'limitPeriod':limit_period,'cycleHours':cycle_hours,**schedule,'rows':normalized}
+ item={'id':ident,'name':name,'enabled':enabled,'limitPeriod':limit_period,'cycleHours':cycle_hours,'kind':kind,'heroes':heroes,**schedule,'rows':normalized}
+ if kind=='newHero' and enabled:
+  for other in cfg['shops']:
+   if other['id']!=ident and other.get('kind')=='newHero' and other.get('enabled') and item['start']<other['end'] and other['start']<item['end']:raise ValueError('Lịch Hero Mới đang trùng shop khác')
  item['legacyEventStart']=old.get('legacyEventStart',old['start']) if old else item['start']
  if old and previous=='event' and limit_period=='daily':
   item['dailyCarryDate']=datetime.datetime.fromtimestamp(time.time(),liveops.ZONE).date().isoformat()
@@ -94,12 +109,24 @@ def used(p,shop,row):
   return counts.get(str(row['id']),0)
  return 0
 
+def rotation_index(shop,now=None):
+ now=time.time() if now is None else now
+ today=datetime.datetime.fromtimestamp(now,liveops.ZONE).date()
+ start=datetime.datetime.fromtimestamp(shop['start'],liveops.ZONE).date()
+ return max(0,(today-start).days)%len(shop['heroes'])
+
+def row_rewards(shop,row,now=None):
+ rewards=list(row['rewards'])
+ if shop.get('kind')=='newHero' and row.get('rotationRewards'):
+  rewards[0]=row['rotationRewards'][rotation_index(shop,now)]
+ return rewards
+
 def catalog(store,p):
  out={}
  for shop in config(store)['shops']:
   if not liveops.window(shop)['active']:continue
   for row in shop['rows']:
-   if not row['enabled']:continue
+   if not row['enabled'] or row['currency']=='free':continue
    ident=row['id'];price=row['price'];gem=row['currency']=='gem'
    out[str(ident)]={'id':ident,'name':shop['name'],'price':price,'privateCostGem':price if gem else 0,'needPoint':price if not gem else 0,'show':str(price)+(' Gem' if gem else ' vé'),'gem':0,'gift':0,'priceRate':1,'isNoUsePoint':gem,'privateOfferShopId':shop['id'],'privateOfferVoucherOnly':not gem,'desc':'Giới hạn '+str(row['limit'])+(' lượt/ngày' if shop.get('limitPeriod')=='daily' else ' lượt trong kỳ')}
  return out
@@ -108,17 +135,24 @@ def refresh(store,p):
  from .activities import event
  maps=p['activity']['map']
  for key in list(maps):
-  if key.startswith(PREFIX):maps.pop(key)
+  if key.startswith(PREFIX) or key.startswith(HERO_PREFIX):maps.pop(key)
  for shop in config(store)['shops']:
   w=liveops.window(shop)
   if not w['active']:continue
   rows=[];reach={}
   for row in shop['rows']:
    if not row['enabled']:continue
-   count=used(p,shop,row);key='buyGoods_'+str(row['id']);reach[key]=count
-   rows.append({'dropListDesc':liveops.desc(row['rewards']),'needMap':{key:count+1},'status':1 if count<row['limit'] else 3,'desc':'Đã mua '+str(count)+'/'+str(row['limit'])+' · Còn '+str(max(0,row['limit']-count))+(' hôm nay' if shop.get('limitPeriod')=='daily' else ' trong kỳ'),'buyMaxTimes':row['limit'],'buyTimes':count})
+   count=used(p,shop,row);key=('free_' if row['currency']=='free' else 'buyGoods_')+str(row['id']);reach[key]=count
+   status=(2 if row['currency']=='free' else 1) if count<row['limit'] else 3
+   rows.append({'dropListDesc':liveops.desc(row_rewards(shop,row)),'needMap':{key:count+1},'status':status,'desc':('Còn $2 lượt' if shop.get('kind')=='newHero' else 'Đã mua '+str(count)+'/'+str(row['limit'])+' · Còn '+str(max(0,row['limit']-count))+(' hôm nay' if shop.get('limitPeriod')=='daily' else ' trong kỳ')),'buyMaxTimes':row['limit'],'buyTimes':count})
   if rows:
-   name=PREFIX+shop['id'];end=next_reset(shop) if shop.get('limitPeriod')=='event' else w['end'];maps[name]=event(name,'buyGoods',w['start']*1000,end*1000,reach,rows,resId=135,desc=shop['name'])
+   end=next_reset(shop) if shop.get('limitPeriod')=='event' else w['end']
+   if shop.get('kind')=='newHero':
+    from .inventory import entity
+    now=datetime.datetime.fromtimestamp(time.time(),liveops.ZONE);tomorrow=(now.replace(hour=0,minute=0,second=0,microsecond=0)+datetime.timedelta(days=1)).timestamp();end=min(end,int(tomorrow))
+    name=HERO_PREFIX+shop['id'];class_id=entity(shop['heroes'][rotation_index(shop)])['classId'];maps[name]=event(name,'buyGoods',w['start']*1000,end*1000,reach,rows,classId=class_id,desc=shop['name'])
+   else:
+    name=PREFIX+shop['id'];maps[name]=event(name,'buyGoods',w['start']*1000,end*1000,reach,rows,resId=135,desc=shop['name'])
 
 def purchase(store,p,action,args):
  ident=integer(args.get('id') if action=='buyGemGoods' else args.get('goodsId'),'Mã gói',1,2000000000)
@@ -128,6 +162,7 @@ def purchase(store,p,action,args):
   if not liveops.window(shop)['active'] or not row['enabled']:raise ValueError('Gói đang đóng hoặc ngoài lịch')
   count=used(p,shop,row)
   if count>=row['limit']:raise ValueError('Gói đã hết lượt mua trong kỳ')
+  if row['currency']=='free':raise ValueError('Hãy dùng nút nhận quà')
   if row['currency']=='gem':
    if action!='buyGemGoods' or integer(args.get('costGem'),'Giá Gem',1)!=row['price']:raise ValueError('Giá hoặc loại tiền không khớp')
    consume(p,102,row['price'])
@@ -138,7 +173,19 @@ def purchase(store,p,action,args):
    for kind in kinds:
     take=min(remaining,stack_count(p,kind))
     if take:consume(p,kind,take);remaining-=take
-  result=grant(p,row['rewards']);p.setdefault('privateCommerce',{}).setdefault('offerCounts',{}).setdefault(shop['id'],{})[count_key(p,shop,row)]=count+1
+  result=grant(p,row_rewards(shop,row));p.setdefault('privateCommerce',{}).setdefault('offerCounts',{}).setdefault(shop['id'],{})[count_key(p,shop,row)]=count+1
   p.setdefault('buyGoodsTimesMap',{})[str(ident)]=p.get('buyGoodsTimesMap',{}).get(str(ident),0)+1
   return result
  raise ValueError('Gói không tồn tại')
+
+
+def claim_free(store,p,name,index):
+ shop=next((x for x in config(store)['shops'] if x.get('kind')=='newHero' and HERO_PREFIX+x['id']==name),None)
+ if not shop or not liveops.window(shop)['active']:raise ValueError('Hero Mới đã đóng')
+ rows=[r for r in shop['rows'] if r['enabled']]
+ if not 0<=index<len(rows):raise ValueError('Quà không tồn tại')
+ row=rows[index]
+ if row['currency']!='free' or used(p,shop,row)>=row['limit']:raise ValueError('Quà không còn nhận được')
+ result=grant(p,row_rewards(shop,row))
+ p.setdefault('privateCommerce',{}).setdefault('offerCounts',{}).setdefault(shop['id'],{})[count_key(p,shop,row)]=used(p,shop,row)+1
+ return result

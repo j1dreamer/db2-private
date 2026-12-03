@@ -90,6 +90,7 @@ const topBar={coin:top.coinLabel.string,gem:top.gemLabel.string,actionPoint:top.
 let quick;
 let home;
 if(input.checkHome){
+ if(input.checkNewHero){delete cache.skillInfoPanel;load('skillInfoPanel');delete cache.skillItem;load('skillItem');}
  delete cache.dreamExtActivityPanel;load('dreamExtActivityPanel');
  for(const name of ['itemItem','roleItem'])delete cache[name];
  home=load('homeScene').genData();
