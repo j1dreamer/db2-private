@@ -137,6 +137,7 @@ def handle(store,account,route,args):
         p=store.player(account);before=snapshot(p);temp={'privateLocalPurchase':True}
         if action in ('buyGemGoods','costTopUpPoint','costTopUpPoint2'):
             ident=args.get('id')if action=='buyGemGoods'else args.get('goodsId')
+            voucher_cost=p['extra']['goodsList'].get(str(ident),{}).get('needPoint',0) if action in ('costTopUpPoint','costTopUpPoint2') else 0
             if str(ident)in p['extra']['goodsList']and p['extra']['goodsList'][str(ident)].get('spBannerId'):
                 from .sp_events import purchase as sp_purchase
                 temp['entityCountMap']=sp_purchase(store,p,action,args)
@@ -144,6 +145,7 @@ def handle(store,account,route,args):
                 from .offer_shops import purchase as offer_purchase
                 temp['entityCountMap']=offer_purchase(store,p,action,args)
             else:temp['entityCountMap']=purchase(p,action,args,store)
+            if voucher_cost:store.record_event_metric(p['id'],'voucher_spent',voucher_cost)
         elif action!='topUpGoodsList':temp['entityCountMap']=exchange(p,action,args,store)
         refresh(p,store)
         from .activities import refresh as refresh_activities

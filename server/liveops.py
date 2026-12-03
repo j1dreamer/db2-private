@@ -3,6 +3,7 @@ import copy,datetime,json,re,time
 from .state import integer
 ZONE=datetime.timezone(datetime.timedelta(hours=7))
 EVENT_METRICS={'none':'Quà theo lịch','gem_spent':'Tiêu Gem','adventure_wins':'Vượt màn thắng (gồm quét màn)','summon_draws':'Quay thường / cao cấp','endless_floor':'Tầng Xà Đạo cao nhất đã vượt','combat_power':'Tổng lực chiến hiện tại','player_level':'Cấp nhân vật hiện tại','vip_level':'Cấp VIP hiện tại','expedition_floor':'Cửa Viễn Chinh cao nhất từng nhận','six_expedition_floor':'Cửa Viễn Chinh Lục Đạo cao nhất từng nhận'}
+EVENT_METRICS['voucher_spent']='Vé nạp đã dùng mua gói'
 SNAPSHOT_METRICS={'endless_floor':('endless','topPassId'),'combat_power':('power',),'player_level':('level',),'vip_level':('vip','level'),'expedition_floor':('expedition','prePassId'),'six_expedition_floor':('expedition','preSixPassId')}
 MAX_EVENT_TARGET=10**12
 
@@ -72,7 +73,7 @@ def rewards(value,allow_empty=False):
  out=[]
  for r in value:
   if not isinstance(r,dict):raise ValueError('Vật phẩm thưởng không hợp lệ')
-  kind=integer(r.get('entityId'),'Item ID',1);count=integer(r.get('count'),'Số lượng',1,10**6);item=entity(kind);extra={}
+  kind=integer(r.get('entityId'),'Item ID',1);item=entity(kind);count=integer(r.get('count'),'Số lượng',1,10**12 if item['type']=='money' else 10**6);extra={}
   if item['type']=='role':
    if count!=1:raise ValueError('Mỗi dòng tướng cần số lượng 1')
    extra={'star':integer(r.get('extra',{}).get('star',1),'Sao tướng',1,7)}
@@ -253,6 +254,7 @@ def apply(store,p):
   level=item.get('minLevel',1);goal=requirement(item.get('requirement'));progress=event_progress(store,p,item,now);eligible=p['level']>=level and progress>=goal['target']
   text=item.get('name',key)if goal['metric']=='none'else EVENT_METRICS[goal['metric']]+': '+str(progress)+' / '+str(goal['target'])
   maps[key]={'name':key,'title':item.get('name',key),'type':'login','desc':item.get('description')or item.get('name',key),'resId':126,'priority':item.get('priority',200),'start_time':w['start']*1000 if item.get('enabled',True)else 0,'end_time':w['end']*1000 if item.get('enabled',True)else 1,'reachMap':{'playerLevel':p['level']},'rewards':[{'dropListDesc':desc(loot),'needMap':{'playerLevel':level},'status':3 if claimed else 2 if w['active']and eligible else 1,'desc':text,'desci18n':text}]}
+  if item.get('presentation')=='topup':maps[key].update(resId=109,leftResId=2,itemResId=3)
   claimed_tiers={r[0] for r in store.db.execute('SELECT idx FROM event_tier_claims WHERE event=? AND player=? AND period=?',(key,p['id'],w['period']))}
   for index,tier in enumerate(item.get('extraTiers',[]),1):
    target=tier['target'];label=item.get('name',key) if goal['metric']=='none' else EVENT_METRICS[goal['metric']]+': '+str(progress)+' / '+str(target)
@@ -272,6 +274,9 @@ def event_save(body,existing=None):
  if type(show_lobby)is not bool:raise ValueError('Trạng thái nút sảnh không hợp lệ')
  out={'id':name,'name':title,**schedule(body),'enabled':body.get('enabled',True),'showIcon':show_icon,'iconOrder':integer(body.get('iconOrder',(existing or {}).get('iconOrder',100)),'Thứ tự icon',0,9999),'iconImage':body.get('iconImage',(existing or {}).get('iconImage','')),'description':str(body.get('description',''))[:1000],'minLevel':integer(body.get('minLevel',1),'Cấp tối thiểu',1,200),'priority':integer(body.get('priority',200),'Thứ tự',1,10000)}
  out['showLobby']=show_lobby
+ presentation=body.get('presentation',(existing or {}).get('presentation',''))
+ if presentation not in ('','topup'):raise ValueError('Giao diện sự kiện không hợp lệ')
+ if presentation:out['presentation']=presentation
  out['requirement']=requirement(body.get('requirement',(existing or {}).get('requirement')))
  if type(out['enabled'])is not bool:raise ValueError('Trạng thái không hợp lệ')
  if 'rewards'in body:out.update(rewards=rewards(body['rewards']),gem=0)

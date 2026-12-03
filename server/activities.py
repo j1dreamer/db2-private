@@ -167,7 +167,7 @@ def claim_batch(store,account,names,indices):
         p=store.player(account);before=snapshot(p);day,_,_,week,_,_=periods();counts={};state=p['privateActivities'];now=time.time()
         for name,index in normalized:
             config=p['activity']['map'].get(name)
-            if name.startswith('topUpMoneyNewRole_'):
+            if name.startswith(('topUpMoneyNewRole_','privateOfferShop_')):
                 from .offer_shops import claim_free
                 _merge(counts,claim_free(store,p,name,index))
             elif name.startswith('spEvent_'):

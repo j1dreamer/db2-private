@@ -144,9 +144,10 @@ class Admin:
    return catalog()
   if path=='/admin/provenance':return provenance.summary()
   if path=='/admin/events':
+   from .offer_reference import topup_preset
    events=[self.event_view(e)for e in liveops.custom_events(s)if not e.get('deleted')];templates=self.templates()
    ids={int(r['entityId'])for event in events+templates for group in event['rewardGroups']for r in group['items']}
-   return {'events':events,'templates':templates,'rewardItems':[item_view(entities()[kind])for kind in sorted(ids)],**self.sp_data(),'eventMetrics':[{'id':key,'label':label}for key,label in liveops.EVENT_METRICS.items()],'version':liveops.revision(s)}
+   return {'events':events,'templates':templates,'topupPreset':topup_preset(),'rewardItems':[item_view(entities()[kind])for kind in sorted(ids)],**self.sp_data(),'eventMetrics':[{'id':key,'label':label}for key,label in liveops.EVENT_METRICS.items()],'version':liveops.revision(s)}
   if path=='/admin/inventory':
    from .inventory_admin import preview,history
    result=preview(s,req.query);result['history']=history(s)
@@ -222,9 +223,10 @@ class Admin:
    for row in cfgx['list']:rows.append({**row,'rewards':description(row['getDesc'])if name=='exchange2'else[{'entityId':row['entityId'],'count':row['count'],'extra':row['extra']}],'costs':description(row['needDesc'])if name=='exchange2'else[]})
    swaps.append({**cfgx,'id':name,'rows':rows,'open':economy.active(cfgx)})
   from . import offer_shops
+  from .offer_reference import presets as offer_presets
   pack_row=s.db.execute('SELECT version FROM ops_records WHERE key=?',('activity:privatePackIcon',)).fetchone()
   pack_icon={**liveops.record(s,'activity:privatePackIcon'),'version':pack_row[0] if pack_row else 0}
-  return {'packIcon':pack_icon,'offerShops':offer_shops.config(s)['shops'],'offerShopsVersion':offer_shops.version(s),'shops':[{'id':i+1,'name':name}for i,name in enumerate(names)],'shopType':kind,'shopRows':stock,'shopHours':cfg['hours'],'shopVersion':economy.version(s,'shop:'+str(kind)),'shopRefreshCosts':constants('server.SHOP.CONSTS.REFRESH_COST_MONEY_MAP').get(str(kind),[0,50,100,100,200]),'shopSource':'eng-client','offers':offers,'goodsVersion':economy.version(s,'goods'),'exchanges':swaps,'exchangeVersion':economy.version(s,'exchanges'),'rewardSettings':economy.reward_settings(s),'rewardVersion':economy.version(s,'rewards'),'rewardSource':'private-server-rule','offerSource':'private-server-rule','expeditionFinals':{'normal':13,'six':12}}
+  return {'packIcon':pack_icon,'offerPresets':offer_presets(),'offerShops':offer_shops.config(s)['shops'],'offerShopsVersion':offer_shops.version(s),'shops':[{'id':i+1,'name':name}for i,name in enumerate(names)],'shopType':kind,'shopRows':stock,'shopHours':cfg['hours'],'shopVersion':economy.version(s,'shop:'+str(kind)),'shopRefreshCosts':constants('server.SHOP.CONSTS.REFRESH_COST_MONEY_MAP').get(str(kind),[0,50,100,100,200]),'shopSource':'eng-client','offers':offers,'goodsVersion':economy.version(s,'goods'),'exchanges':swaps,'exchangeVersion':economy.version(s,'exchanges'),'rewardSettings':economy.reward_settings(s),'rewardVersion':economy.version(s,'rewards'),'rewardSource':'private-server-rule','offerSource':'private-server-rule','expeditionFinals':{'normal':13,'six':12}}
  def codes(self):
   rows=[]
   for r in self.store.db.execute('SELECT *FROM giftcodes ORDER BY rowid DESC'):

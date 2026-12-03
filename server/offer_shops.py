@@ -38,7 +38,7 @@ def save(store,body):
  schedule=liveops.schedule(body.get('schedule'))
  if schedule['repeat']!='none':raise ValueError('Shop này dùng lịch không lặp; tạo shop mới cho kỳ mới')
  kind=body.get('kind',old.get('kind','offer') if old else 'offer')
- if kind not in ('offer','newHero') or old and kind!=old.get('kind','offer'):raise ValueError('Loại shop không hợp lệ')
+ if kind not in ('offer','newHero','limited') or old and kind!=old.get('kind','offer'):raise ValueError('Loại shop không hợp lệ')
  if kind=='newHero' and limit_period!='daily':raise ValueError('Hero Mới phải reset lượt mua mỗi ngày')
  heroes=body.get('heroes',[]) if kind=='newHero' else []
  if kind=='newHero':
@@ -59,14 +59,14 @@ def save(store,body):
    rid=cfg['nextId'];cfg['nextId']+=1
    if rid>=2000000000:raise ValueError('Đã hết mã hàng')
   mode=row.get('currency')
-  if mode not in (('gem','voucher','free') if kind=='newHero' else ('gem','voucher')):raise ValueError('Chọn Gem, vé hoặc miễn phí')
+  if mode not in ('gem','voucher','free'):raise ValueError('Chọn Gem, vé hoặc miễn phí')
   active=row.get('enabled',True)
   if type(active)is not bool:raise ValueError('Trạng thái mốc không hợp lệ')
   rotation=liveops.rewards(row.get('rotationRewards',[]),allow_empty=True) if kind=='newHero' else []
   if rotation and len(rotation)!=len(heroes):raise ValueError('Mỗi tướng cần đúng một quà xoay vòng ở mỗi mốc đã chọn')
   normalized.append({'id':rid,'enabled':active,'currency':mode,'price':0 if mode=='free' else integer(row.get('price'),'Giá',1,10**9),'limit':1 if mode=='free' else integer(row.get('limit'),'Giới hạn mua',1,10**6),'rewards':liveops.rewards(row.get('rewards')),'rotationRewards':rotation})
  cycle_hours=integer(body.get('cycleHours',old.get('cycleHours',0) if old else 0),'Thời lượng kỳ (giờ)',0,8760) if limit_period=='event' else 0
- item={'id':ident,'name':name,'enabled':enabled,'limitPeriod':limit_period,'cycleHours':cycle_hours,'kind':kind,'heroes':heroes,**schedule,'rows':normalized}
+ item={'id':ident,'name':name,'enabled':enabled,'limitPeriod':limit_period,'cycleHours':cycle_hours,'kind':kind,'heroes':heroes,'itemResId':integer(body.get('itemResId',old.get('itemResId',2) if old else 2),'Màu mốc',1,8),'leftResId':integer(body.get('leftResId',old.get('leftResId',4) if old else 4),'Ảnh trái',1,16),**schedule,'rows':normalized}
  if kind=='newHero' and enabled:
   for other in cfg['shops']:
    if other['id']!=ident and other.get('kind')=='newHero' and other.get('enabled') and item['start']<other['end'] and other['start']<item['end']:raise ValueError('Lịch Hero Mới đang trùng shop khác')
@@ -152,7 +152,7 @@ def refresh(store,p):
     now=datetime.datetime.fromtimestamp(time.time(),liveops.ZONE);tomorrow=(now.replace(hour=0,minute=0,second=0,microsecond=0)+datetime.timedelta(days=1)).timestamp();end=min(end,int(tomorrow))
     name=HERO_PREFIX+shop['id'];class_id=entity(shop['heroes'][rotation_index(shop)])['classId'];maps[name]=event(name,'buyGoods',w['start']*1000,end*1000,reach,rows,classId=class_id,desc=shop['name'])
    else:
-    name=PREFIX+shop['id'];maps[name]=event(name,'buyGoods',w['start']*1000,end*1000,reach,rows,resId=135,desc=shop['name'])
+    name=PREFIX+shop['id'];maps[name]=event(name,'buyGoods',w['start']*1000,end*1000,reach,rows,resId=109 if shop.get('kind')=='limited' else 135,leftResId=shop.get('leftResId',4),itemResId=shop.get('itemResId',2),desc=shop['name'])
 
 def purchase(store,p,action,args):
  ident=integer(args.get('id') if action=='buyGemGoods' else args.get('goodsId'),'Mã gói',1,2000000000)
@@ -180,8 +180,8 @@ def purchase(store,p,action,args):
 
 
 def claim_free(store,p,name,index):
- shop=next((x for x in config(store)['shops'] if x.get('kind')=='newHero' and HERO_PREFIX+x['id']==name),None)
- if not shop or not liveops.window(shop)['active']:raise ValueError('Hero Mới đã đóng')
+ shop=next((x for x in config(store)['shops'] if (HERO_PREFIX if x.get('kind')=='newHero' else PREFIX)+x['id']==name),None)
+ if not shop or not liveops.window(shop)['active']:raise ValueError('Shop đã đóng')
  rows=[r for r in shop['rows'] if r['enabled']]
  if not 0<=index<len(rows):raise ValueError('Quà không tồn tại')
  row=rows[index]
