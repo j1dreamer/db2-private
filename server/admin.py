@@ -183,9 +183,14 @@ class Admin:
    options=cfg.get('options')
    if key=='privateSpWish'and options is None:options={'costGem':300,'dailyGemLimit':10,'maxLuck':20}
    if key.startswith('scorePoint'):
-    options=copy.deepcopy(options) if options is not None else {'scores':SCORES,'boxes':[description(x)for x in BOXES]}
+    if options is None and key in ('scorePoint2','scorePoint3'):
+     from .recruit_reference import SCORES as RECRUIT_X7_SCORES,milestones as recruit_milestones
+     options={'scores':RECRUIT_X7_SCORES,'boxes':recruit_milestones(key)}
+    else:options=copy.deepcopy(options) if options is not None else {'scores':SCORES,'boxes':[description(x)for x in BOXES]}
     if key in ('scorePoint1','scorePoint2','scorePoint3','scorePointStarSign'):
-     options['poolCustomized']='pool' in options;options['pool']=liveops.score_pool(self.store,key);options.setdefault('ranking',[])
+     options['poolCustomized']='pool' in options;options['pool']=liveops.score_pool(self.store,key)
+     from .recruit_reference import ranking as recruit_reference_ranking
+     options.setdefault('ranking',recruit_reference_ranking(key))
    if key=='privateSelect'and options is None:options={'choices':[description(x)for x in SELECT]}
    if key=='dream'and options is None:options={'tiles':[description(x)for x in('101x5000','20001x5','93x10','23001x5')],'lap':description('93x100')}
    groups=[{'label':f'Mốc {i+1}','items':r['items']}for i,r in enumerate(reward_rows)]

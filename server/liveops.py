@@ -77,11 +77,15 @@ def rewards(value,allow_empty=False):
   if item['type']=='role':
    if count!=1:raise ValueError('Mỗi dòng tướng cần số lượng 1')
    extra={'star':integer(r.get('extra',{}).get('star',1),'Sao tướng',1,7)}
+  elif kind==351 and r.get('extra',{}).get('id') is not None:
+   ident=integer(r['extra']['id'],'Mã rương',1)
+   if ident not in (90000010,90000020,90000030):raise ValueError('Mẫu rương không hợp lệ')
+   extra={'id':ident}
   out.append({'entityId':kind,'count':count,'extra':extra})
  return out
 
 def desc(items):
- return ','.join(str(r['entityId'])+('_star_'+str(r['extra']['star'])if r.get('extra',{}).get('star')else'')+'x'+str(r['count'])for r in items)
+ return ','.join(str(r['entityId'])+('_star_'+str(r['extra']['star'])if r.get('extra',{}).get('star')else '_id_'+str(r['extra']['id']) if r.get('entityId')==351 and r.get('extra',{}).get('id') else '')+'x'+str(r['count'])for r in items)
 
 def schedule(value):
  if not isinstance(value,dict):raise ValueError('Lịch không hợp lệ')
@@ -156,7 +160,7 @@ def validate_activity(name,body):
    if not isinstance(scores,list)or not 1<=len(scores)<=10 or sorted(set(scores))!=scores:raise ValueError('Cần 1–10 mốc tăng dần, không trùng')
    for s in scores:integer(s,'Mốc điểm',1,10**6)
    if not isinstance(boxes,list)or len(boxes)!=len(scores):raise ValueError('Mỗi mốc cần một rương thưởng')
-   out['options']={'scores':scores,'boxes':[rewards(r)for r in boxes]}
+   out['options']={'scores':scores,'boxes':[rewards(r,allow_empty=name in ('scorePoint2','scorePoint3'))for r in boxes]}
    if 'ranking' in options:
     if name=='scorePointStarSign':raise ValueError('BXH này không hỗ trợ thưởng chiêu mộ')
     from .recruit_ranking import validate as validate_ranking
@@ -195,6 +199,9 @@ def prizes(store,kind=None):
 def score_pool(store,name):
  options=configured(store,name).get('options',{})
  if options.get('pool'):return copy.deepcopy(options['pool'])
+ from .recruit_reference import pool as reference_pool
+ reference=reference_pool(name)
+ if reference:return reference
  return [{'entityId':kind,'count':count,'extra':{},'weight':weight} for kind,count,weight in prizes(store)]
 
 def validate_prizes(rows):
@@ -234,6 +241,9 @@ def apply(store,p):
     i=len(target['rewards']);target['rewards'].append(reward(desc(tier['items']),tier['needMap'],i in claimed,target.get('reachMap',{})))
   options=cfg.get('options',{})
   if name=='privateSpWish':target.update(costGem=options.get('costGem',300),costGemMaxTiems=options.get('dailyGemLimit',10),maxLuck=options.get('maxLuck',20))
+  if name in ('scorePoint2','scorePoint3') and 'ranking' not in options:
+   from .recruit_reference import ranking as default_recruit_ranking
+   target['rewards']=[{'rankBegin':r['rankBegin'],'rankEnd':r['rankEnd'],'limit':r['limit'],'dropListDesc':desc(r['rewards'])} for r in default_recruit_ranking(name)]
   if name.startswith('scorePoint')and options:
    target.update(needScoresDesc=json.dumps(options['scores']),boxDropListDescs=[desc(r)for r in options['boxes']])
    if 'ranking' in options:target['rewards']=[{'rankBegin':r['rankBegin'],'rankEnd':r['rankEnd'],'limit':r['limit'],'dropListDesc':desc(r['rewards'])} for r in options['ranking']]

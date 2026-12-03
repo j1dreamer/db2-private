@@ -1,11 +1,11 @@
 {
   "base": "client ENG Vietnamese dictionary",
   "source_eng_entries": 8466,
-  "authored_entries": 504,
+  "authored_entries": 505,
   "overrides_of_eng_entries": [
     "光之壁"
   ],
-  "merged_entries": 8969,
+  "merged_entries": 8970,
   "eng_dictionary_sha256": "ea66f637b5a7a8bcea8474c3301ce9971b9e92c775b51e2a3937112fe1a0ef80",
   "placeholder_validation": "passed for all authored entries",
   "key_sources": {
@@ -8977,7 +8977,8 @@
     "强化": "new-vietnamese-translation",
     "一键分解": "new-vietnamese-translation",
     "分解": "new-vietnamese-translation",
-    "当前积分": "new-vietnamese-translation"
+    "当前积分": "new-vietnamese-translation",
+    "召唤100次": "new-vietnamese-translation"
   },
   "new_translation_file": "tables/localization/vi.authored.json",
   "source_dictionary_file": "tables/localization/vi.eng.json"

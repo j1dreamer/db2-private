@@ -134,9 +134,36 @@ def row_rewards(shop,row,now=None):
   rewards[0]=row['rotationRewards'][rotation_index(shop,now)]
  return rewards
 
+def active_shops(store,now=None):
+ """Tie the two recruitment ticket shops to the matching event window."""
+ from .offer_reference import presets
+ from .activities import periods
+ now=time.time() if now is None else now
+ _,_,_,_,week_start,week_end=periods();stored=copy.deepcopy(config(store)['shops']);out=[];selected=set()
+ links=[('scorePoint2',91,'x7_daily_black',1499999800),('scorePoint3',92,'x7_daily_saiyan',1499999810)]
+ references={p['id']:p for p in presets()}
+ def matches(shop,ticket):
+  return shop.get('kind')=='limited' and any(r.get('currency')!='free' and any(x['entityId']==ticket for x in r.get('rewards',[])) for r in shop.get('rows',[]))
+ for name,ticket,preset_id,base in links:
+  cfg=liveops.configured(store,name)
+  if not liveops.is_open(store,name,now):continue
+  w=liveops.window(cfg,now) if 'start' in cfg else {'active':True,'start':week_start//1000,'end':week_end//1000}
+  if not w['active']:continue
+  matching=[s for s in stored if matches(s,ticket)]
+  if matching:
+   shop=matching[0];selected.update(s['id'] for s in matching)
+  else:
+   ref=references[preset_id];shop={**ref,'id':'auto_'+preset_id,'rows':[{**r,'id':base+i,'rotationRewards':[]} for i,r in enumerate(ref['rows'])],'limitPeriod':'daily','cycleHours':0}
+  shop.update(enabled=True,start=int(w['start']),end=int(w['end']),repeat='none',until=0)
+  out.append(shop)
+ for shop in stored:
+  if shop['id'] in selected or any(matches(shop,ticket) for _,ticket,_,_ in links):continue
+  out.append(shop)
+ return out
+
 def catalog(store,p):
  out={}
- for shop in config(store)['shops']:
+ for shop in active_shops(store):
   if not liveops.window(shop)['active']:continue
   for row in shop['rows']:
    if not row['enabled'] or row['currency']=='free':continue
@@ -149,7 +176,7 @@ def refresh(store,p):
  maps=p['activity']['map']
  for key in list(maps):
   if key.startswith(PREFIX) or key.startswith(HERO_PREFIX):maps.pop(key)
- for shop in config(store)['shops']:
+ for shop in active_shops(store):
   w=liveops.window(shop)
   if not w['active']:continue
   rows=[];reach={}
@@ -169,7 +196,7 @@ def refresh(store,p):
 
 def purchase(store,p,action,args):
  ident=integer(args.get('id') if action=='buyGemGoods' else args.get('goodsId'),'Mã gói',1,2000000000)
- for shop in config(store)['shops']:
+ for shop in active_shops(store):
   row=next((r for r in shop['rows'] if r['id']==ident),None)
   if not row:continue
   if not liveops.window(shop)['active'] or not row['enabled']:raise ValueError('Gói đang đóng hoặc ngoài lịch')
@@ -193,7 +220,7 @@ def purchase(store,p,action,args):
 
 
 def claim_free(store,p,name,index):
- shop=next((x for x in config(store)['shops'] if (HERO_PREFIX if x.get('kind')=='newHero' else PREFIX)+x['id']==name),None)
+ shop=next((x for x in active_shops(store) if (HERO_PREFIX if x.get('kind')=='newHero' else PREFIX)+x['id']==name),None)
  if not shop or not liveops.window(shop)['active']:raise ValueError('Shop đã đóng')
  rows=[r for r in shop['rows'] if r['enabled']]
  if not 0<=index<len(rows):raise ValueError('Quà không tồn tại')

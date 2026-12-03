@@ -98,14 +98,15 @@
         openToolbox: function () {
             var U=window.DB2PrivateUI,c=U&&U.canvas();if(!c)return;
             U.destroy(c.getChildByName('DB2PrivateAutoQuick'));U.destroy(c.getChildByName('DB2PrivateToolbox'));
-            var box=new cc.Node('DB2PrivateToolbox');box.parent=c;box.zIndex=32400;box.setContentSize(248,188);
-            var x=speedNode?speedNode.x:0,y=speedNode?speedNode.y-126:0;
+            var box=new cc.Node('DB2PrivateToolbox');box.parent=c;box.zIndex=32400;box.setContentSize(248,244);
+            var x=speedNode?speedNode.x:0,y=speedNode?speedNode.y-154:0;
             box.setPosition(Math.max(-c.width/2+140,Math.min(c.width/2-140,x)),Math.max(-c.height/2+110,Math.min(c.height/2-110,y)));
-            box.addComponent(cc.BlockInputEvents);var g=box.addComponent(cc.Graphics);g.fillColor=cc.color(16,25,40,250);g.roundRect(-124,-94,248,188,12);g.fill();
-            U.text(box,window.DB2PrivateI18n.t('tools.title'),20,-16,64,172,34);
-            U.button(box,'×',44,96,64,function(){U.destroy(box);},true);
-            U.button(box,window.DB2PrivateI18n.t('tools.speed'),208,0,9,function(){U.destroy(box);api.openSpeed();});
-            U.button(box,window.DB2PrivateI18n.t('farm.open'),208,0,-48,function(){U.destroy(box);if(window.DB2PrivateFarm)window.DB2PrivateFarm.open();},true);
+            box.addComponent(cc.BlockInputEvents);var g=box.addComponent(cc.Graphics);g.fillColor=cc.color(16,25,40,250);g.roundRect(-124,-122,248,244,12);g.fill();
+            U.text(box,window.DB2PrivateI18n.t('tools.title'),20,-16,92,172,34);
+            U.button(box,'×',44,96,92,function(){U.destroy(box);},true);
+            U.button(box,window.DB2PrivateI18n.t('tools.speed'),208,0,37,function(){U.destroy(box);api.openSpeed();});
+            U.button(box,window.DB2PrivateI18n.t('farm.open'),208,0,-20,function(){U.destroy(box);if(window.DB2PrivateFarm)window.DB2PrivateFarm.open();},true);
+            U.button(box,window.DB2PrivateNext&&window.DB2PrivateNext.isRunning()?'Dừng tự bấm ải':'Tự bấm ải tiếp',208,0,-77,function(){U.destroy(box);if(window.DB2PrivateNext)window.DB2PrivateNext.toggle();},true);
         },
         openSpeed: function () {
             var U=window.DB2PrivateUI;if(!U)return;

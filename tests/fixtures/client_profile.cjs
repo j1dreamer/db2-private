@@ -38,6 +38,7 @@ cache.selectBattleRolesScene={TYPE:{ARENA_3V3_DEFENSE_TEAM:7}};
 const cc={_RF:{push(mod){frames.push(mod)},pop(){frames.pop()}},Class:def=>{const cls=function(){};Object.assign(cls.prototype,def);Object.assign(cls,def.statics||{});frames.at(-1).exports=cls;return cls;},Component:{},Node:{},Sprite:{},Label:{},SpriteFrame:{},ProgressBar:{},Layout:{},RichText:{}};
 const context={cc,window:{},console:{log(...args){process.stderr.write(args.join(' ')+'\n');},warn(...args){process.stderr.write(args.join(' ')+'\n');}},Date,Uint8Array,storage:{getItem(){return null;},setItem(){}},setInterval:()=>1,clearInterval(){}};
 if(input.uiLanguage){cc.sys={localStorage:{getItem:()=>input.uiLanguage}};context.window.DB2_PRIVATE_UI_LOCALES=JSON.parse(fs.readFileSync(__dirname+'/../../tables/localization/private-ui.json'));context.window.__require=name=>load(name);vm.runInNewContext(fs.readFileSync(__dirname+'/../../tools/private_i18n.js','utf8'),context);}
+cache.helper.clone=cache.util.clone;
 if(input.boxDescriptions){vm.runInNewContext(fs.readFileSync(__dirname+'/../../tools/private_box.js','utf8'),context);cache.helper.clone=cache.util.clone;}
 if(input.sourceBundle)cache.helper.floatStrip=value=>parseFloat(value.toPrecision(12));
 context.sp={Skeleton:{}};

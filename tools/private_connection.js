@@ -11,6 +11,7 @@
             try {
                 window.DB2_PRIVATE_CONNECTION_ERROR=String(message || window.DB2PrivateI18n.t("connection.001"));
                 if(window.DB2PrivateAuto){window.DB2PrivateAuto.finishRecord();window.DB2PrivateAuto.stop();}
+                if(window.DB2PrivateNext)window.DB2PrivateNext.stop();
                 var server=window.__require('serverMain'),socket=window.__require('socket');
                 server.uid=null;server.isReconnected=true;socket.queue=[];socket.requestTime=null;socket.isConnected=false;
                 clearTimeout(socket._reconnectInterval);socket._reconnectInterval=null;socket.disconnect();server.isReconnected=false;

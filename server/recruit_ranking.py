@@ -38,7 +38,8 @@ def prepare(store,p,name,weekly,ws,we):
 def record(store,p,name,weekly,ws,we):
  period,end,_=interval(store,name,ws,we);score=weekly['score'].get(name,0);p['privateActivities']['recruitProgress'][name]={'period':period,'score':score,'boxes':copy.deepcopy(weekly['boxes'].get(name,{}))}
  if score<=0:return
- ranking=liveops.configured(store,name).get('options',{}).get('ranking',[])
+ from .recruit_reference import ranking as reference_ranking
+ ranking=liveops.configured(store,name).get('options',{}).get('ranking',reference_ranking(name))
  store.db.execute('INSERT INTO recruit_periods(name,period,end,ranking) VALUES(?,?,?,?) ON CONFLICT(name,period) DO UPDATE SET end=excluded.end,ranking=excluded.ranking WHERE settled=0',(name,period,end,json.dumps(ranking,ensure_ascii=False)))
  store.db.execute('INSERT INTO recruit_scores VALUES(?,?,?,?) ON CONFLICT(name,period,player) DO UPDATE SET score=excluded.score',(name,period,p['id'],score))
 

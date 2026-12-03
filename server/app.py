@@ -18,6 +18,8 @@ def advertised_endpoint(authority,public_host,game_port,forwarded_proto='http'):
 def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None,admin_networks=None):
     data_dir=Path(data_dir);data_dir.mkdir(parents=True,exist_ok=True)
     store=Store(data_dir/'game.sqlite3');token=admin_token or secrets.token_urlsafe(32)
+    from .recruit_reference import apply_once as apply_recruit_reference
+    apply_recruit_reference(store)
     from .profile import SCHEMA_VERSION
     route_coverage=json.loads((ROOT/'analysis/route-coverage.json').read_text())
     from .access_control import middleware

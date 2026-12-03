@@ -31,8 +31,16 @@ if (le.type == u.CONSTS.ENTITY_TYPE.ROLE) {'''
  if source.count(original)!=1:raise ValueError('Unexpected SP wish icon implementation')
  return source.replace(original,fixed,1)
 
+def fix_recruit_custom_box_names(source):
+ start=source.index('scorePointPanel: [ function(');end=source.index('cc._RF.pop();',start);part=source[start:end]
+ old='entityName: l.kindName,'
+ new='entityName: u && u.name || l.kindName,'
+ if new in part:return source
+ if part.count(old)!=1:raise ValueError('Unexpected recruitment reward name')
+ return source[:start]+part.replace(old,new,1)+source[end:]
+
 def refresh(old):
- old=fix_sp_wish_icon(fix_sp_zero_level(guard_home_repeat_callback(old)))
+ old=fix_recruit_custom_box_names(fix_sp_wish_icon(fix_sp_zero_level(guard_home_repeat_callback(old))))
  # Some shipped scenes omit the first-top-up button entirely. Preserve the
  # remaining home updates when the response refreshes such a scene.
  for source,replacement in [
@@ -66,8 +74,15 @@ def refresh(old):
  settings='\n'.join((ROOT/'tools'/f'{n}.js').read_text()for n in ['private_i18n','private_ui','private_connection','private_font','private_settings'])+'\n'
  text=old[:a]+settings+old[end:]
  text=patch_sp_hundred(patch_private_recovery(patch_private_startup(text)))
+ # The original hundred-draw path bypasses the original new-hero reveal.
+ start=text.index('pointScene: [ function(');end=text.index('cc._RF.pop();',start);part=text[start:end]
+ old='r.addRewardEffectPanel(e._temp.entityCountMap);'
+ new='window.DB2PrivateSummon.showNewHeroes(e, function() { r.addRewardEffectPanel(e._temp.entityCountMap); });'
+ if new not in part:
+  if part.count(old)!=1:raise ValueError('Unexpected hundred-draw reward panel')
+  part=part.replace(old,new,1);text=text[:start]+part+text[end:]
  a=text.index('// Private client: persistent engine speed;');b=text.index('// Authored private-server GM UI.',a)
- text=text[:a]+(ROOT/'tools/private_runtime.js').read_text()+'\n'+(ROOT/'tools/private_farm.js').read_text()+'\n'+text[b:]
+ text=text[:a]+(ROOT/'tools/private_runtime.js').read_text()+'\n'+(ROOT/'tools/private_farm.js').read_text()+'\n'+(ROOT/'tools/private_next.js').read_text()+'\n'+(ROOT/'tools/private_summon.js').read_text()+'\n'+text[b:]
  a=text.index('// Authored quantity/close controls around the original ENG reward panel and RPCs.');b=text.index('// Private control panel: the shipped archive has no Time Peak scene module.',a)
  text=text[:a]+(ROOT/'tools/private_box.js').read_text()+'\n'+text[b:]
  a=text.index('// Private control panel: the shipped archive has no Time Peak scene module.');b=text.index('window.DB2_PRIVATE_VI=',a)

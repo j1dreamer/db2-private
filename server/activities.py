@@ -34,7 +34,10 @@ def event(name,typ,start,end,reach,rewards,**extra):
 
 def refresh(store,p):
     from . import liveops
-    before=json.dumps(p,sort_keys=True);day,start,end,week,ws,we=periods();now=int(time.time()*1000)
+    before=json.dumps(p,sort_keys=True)
+    from .box_presets import install_catalog
+    install_catalog(p)
+    day,start,end,week,ws,we=periods();now=int(time.time()*1000)
     state=p.setdefault('privateActivities',{});daily=state.setdefault('daily',{})
     if daily.get('day')!=day:daily.clear();daily.update(day=day,filled=0,spGem=0,dial={},repeat={})
     weekly=state.setdefault('weekly',{})
@@ -87,7 +90,10 @@ def refresh(store,p):
         if name in RECRUIT_TICKETS:
             from . import recruit_ranking
             recruit_ranking.prepare(store,p,name,weekly,ws,we)
-        value=weekly['score'].get(name,0);info[name]={'activityName':name,'score':value,'receivedScoreMap':weekly['boxes'].get(name,{}),'isReset':False,'activityItem':{'name':name,'desc':'Private score draw','costMoneyId':cost,'rdDropListDesc':pool_desc,'needScoresDesc':json.dumps(SCORES),'boxDropListDescs':BOXES,'start_time':ws,'end_time':we,'rewards':[]}}
+        from .recruit_reference import SCORES as RECRUIT_X7_SCORES, milestones as recruit_milestones
+        scores=RECRUIT_X7_SCORES if name in ('scorePoint2','scorePoint3') else SCORES
+        boxes=[liveops.desc(row) for row in recruit_milestones(name)] if name in ('scorePoint2','scorePoint3') else BOXES
+        value=weekly['score'].get(name,0);info[name]={'activityName':name,'score':value,'receivedScoreMap':weekly['boxes'].get(name,{}),'isReset':False,'activityItem':{'name':name,'desc':'Private score draw','costMoneyId':cost,'rdDropListDesc':pool_desc,'needScoresDesc':json.dumps(scores),'boxDropListDescs':boxes,'start_time':ws,'end_time':we,'rewards':[]}}
         if name in RECRUIT_TICKETS or name=='scorePointStarSign':info[name]['activityItem']['rdDropListDesc']=','.join(liveops.desc([r])+'_W'+str(r['weight']) for r in liveops.score_pool(store,name))
         p.setdefault('rankScores',{})[name+'_score']=value
     p['rankScores']['sp_wish_times']=weekly['spTimes']
@@ -307,7 +313,9 @@ def handle(store,account,route,args):
                 if score not in json.loads(info['activityItem']['needScoresDesc']) or info['score']<score:raise ValueError('Chưa đủ điểm nhận rương')
                 boxes=weekly['boxes'].setdefault(name,{})
                 if boxes.get(str(score)):raise ValueError('Rương đã nhận')
-                boxes[str(score)]=True;awards=description(info['activityItem']['boxDropListDescs'][json.loads(info['activityItem']['needScoresDesc']).index(score)])
+                awards=description(info['activityItem']['boxDropListDescs'][json.loads(info['activityItem']['needScoresDesc']).index(score)])
+                if not awards:raise ValueError('Phần thưởng mốc này chưa được thiết lập')
+                boxes[str(score)]=True
         elif action=='spWish':
             name_arg(args,{'privateSpWish'});times=times_arg(args)
             from . import sp_events

@@ -35,7 +35,7 @@
     // Preserve the ENG prefab's typeface, sizing and layout for reward entries.
     function compact(view) {}
     function rowQuantities(view,multiplier) {
-        ['roleItemNodeMap','itemItemMap'].forEach(function(map){var nodes=view[map]||{};Object.keys(nodes).forEach(function(key){var node=nodes[key];if(node.active&&node.data){var count=node.data.privateRewardCount;if(count===undefined)count=node.data.count;if(count!==undefined)quantity(node,Number(count)*multiplier);}});});
+        ['roleItemNodeMap','itemItemMap'].forEach(function(map){var nodes=view[map]||{};Object.keys(nodes).forEach(function(key){var node=nodes[key];if(node.active&&node.data){var count=node.data.privateRewardCount;if(count===undefined)count=node.data.count;if(count!==undefined){if(map==='roleItemNodeMap'&&Number(count)*multiplier===1){var target=node.getChildByName('role_item')||node,old=target.getChildByName('DB2BoxQuantity');if(old)old.active=false;}else quantity(node,Number(count)*multiplier);}}});});
     }
     function count(view,value) {
         var max=Math.min(1000,Math.max(1,Number(view.data.count)||1));view.data.useCount=Math.max(1,Math.min(max,Math.floor(Number(value)||1)));
@@ -83,7 +83,7 @@
             if(view._db2BoxOpen)view._db2BoxOpen.string=window.DB2PrivateI18n.t("box.021")+amount+window.DB2PrivateI18n.t("box.022");
             rowQuantities(view,view.canSelect?amount:1);
         },
-        attachEffect:function(view){tools(view,function(){view.onTouch_();});rowQuantities(view,1);},
+        attachEffect:function(view){var old=view.node.getChildByName('DB2BoxTools');if(old)old.destroy();rowQuantities(view,1);},
         attachExchange:function(view){
             var ui=tools(view,function(){view.onClose_();}),size=ui.size,selected=0,total=0;
             (view.data.exchangeItems||[]).forEach(function(row,index){var n=view.rewardIdxCountMap[index]||0;selected+=n;total+=n*(row.privateRewardCount||1);});

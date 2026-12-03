@@ -70,7 +70,7 @@ def add_reward(player,reward):
     if entity in(1,2):
         from .state import stack_count
         player['topUpPoint']=stack_count(player,1)+stack_count(player,2)
-    return {str(entity):count}
+    return {str(entity)+('_id_'+str(reward['extra']['id']) if entity==351 and reward.get('extra',{}).get('id') in (90000010,90000020,90000030) else ''):count}
 
 def point_default():return {'normalTimes':0,'advancedTimes':0,'dailyNormalUseGemTimes':0,'selectAdvancedIdx':0,'advancedLuck':0,'advancedLuckClassId':1,'advancedSpecialInfo':None}
 
