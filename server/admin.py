@@ -267,7 +267,7 @@ class Admin:
    body=await req.json();before=self.snapshots()
    with self.store.transaction():
     self.mutate(body);action=str(body.get('action'));self.store.audit(action if action in('giftcode','grant','set_gm','gacha_reset','gacha_entry','event')else'admin_'+action,body)
-    if action in('wish_rotation_save','gacha_rotation_save','gacha_entry','gacha_remove','gacha_reset','summon_wish_save','event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_apply_x7','sp_apply_full','sp_credit','economy_save','offer_shop_save','pack_icon_config','inventory_recall','inventory_restore','progress_control','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
+    if action in('wish_rotation_save','gacha_rotation_save','gacha_entry','gacha_remove','gacha_reset','summon_wish_save','event','event_save','event_toggle','event_delete','activity_config','wheel_toggle','sp_banner_save','sp_schedule_create','sp_apply_x7','sp_apply_full','sp_credit','economy_save','offer_shop_save','offer_prices_apply_x7','sp_prices_apply_x7','pack_icon_config','inventory_recall','inventory_restore','progress_control','wheel_prizes','grant','grant_items','grant_box_preset','player_update','set_gm','send_mail'):self.sync(before)
    return web.json_response({'ok':True,'version':liveops.revision(self.store)})
   except (ValueError,KeyError,TypeError,sqlite3.IntegrityError)as e:return web.json_response({'error':str(e)if isinstance(e,ValueError)else'Dữ liệu không hợp lệ hoặc mã đã tồn tại'},status=409 if'cửa sổ khác'in str(e)else 400)
  def mutate(self,b):
@@ -338,6 +338,12 @@ class Admin:
    show=b.get('showIcon',True)
    if type(show)is not bool:raise ValueError('Trạng thái icon không hợp lệ')
    liveops.put(s,'activity:privatePackIcon',{'showIcon':show,'iconOrder':integer(b.get('iconOrder',100),'Thứ tự icon',0,9999),'iconImage':validate(s,b.get('iconImage',''))},b.get('version'));return
+  if a=='offer_prices_apply_x7':
+   from .offer_shops import apply_reference_prices
+   apply_reference_prices(s,b);return
+  if a=='sp_prices_apply_x7':
+   from .sp_events import apply_reference_prices
+   apply_reference_prices(s,b);return
   if a=='offer_shop_save':
    from .offer_shops import save
    save(s,b);return

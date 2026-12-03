@@ -164,6 +164,14 @@ def apply_reference_to_saved(store,body):
  if not changed:raise ValueError('Không có banner hiện tại hoặc sắp chạy để cập nhật')
  store_banners(store,rows,body.get('version'))
 
+def apply_reference_prices(store,body):
+ cfg=config(store);rows=copy.deepcopy(cfg['banners']);banner=next((b for b in rows if b['id']==str(body.get('id',''))),None)
+ if not banner:raise ValueError('Không tìm thấy banner')
+ reference=defaults(banner['roleId'])['offers']
+ if len(banner['offers'])!=len(reference):raise ValueError('Số gói banner không khớp mẫu X7; hãy chỉnh tay từng gói')
+ for row,ref in zip(banner['offers'],reference):row['currency']=ref['currency'];row['costGem']=ref['costGem']
+ store_banners(store,rows,body.get('version'))
+
 def apply_full_reference_to_saved(store,body):
  # Never reinterpret a player's existing reward-claim indices.
  import json

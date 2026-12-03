@@ -1,5 +1,5 @@
 """Configurable event offer shops using the original packActivity panel."""
-import datetime,json,re,time
+import copy,datetime,json,re,time
 from . import liveops
 from .state import integer, consume, stack_count
 from .adventure import grant
@@ -14,6 +14,19 @@ def config(store):
 def version(store):
  row=store.db.execute('SELECT version FROM ops_records WHERE key=?',(KEY,)).fetchone()
  return row[0] if row else 0
+
+def apply_reference_prices(store,body):
+ from .offer_reference import presets
+ cfg=copy.deepcopy(config(store));ident=str(body.get('id',''));preset_id=str(body.get('preset',''))
+ shop=next((s for s in cfg['shops'] if s['id']==ident),None)
+ preset=next((p for p in presets() if p['id']==preset_id),None)
+ if not shop or not preset:raise ValueError('Không tìm thấy shop hoặc mẫu X7')
+ if shop.get('kind','offer')!=preset['kind']:raise ValueError('Loại shop không khớp mẫu X7')
+ rows=shop['rows'];reference=preset['rows']
+ if len(rows)!=len(reference) or any((r['currency']=='free')!=(p['currency']=='free') for r,p in zip(rows,reference)):
+  raise ValueError('Số mốc hoặc vị trí quà miễn phí không khớp mẫu; hãy chỉnh tay để giữ đúng gói')
+ for row,ref in zip(rows,reference):row['currency']=ref['currency'];row['price']=ref['price']
+ liveops.put(store,KEY,cfg,body.get('version'))
 
 def period_start(shop,now=None):
  now=time.time() if now is None else now
