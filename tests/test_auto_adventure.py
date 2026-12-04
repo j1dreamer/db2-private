@@ -155,7 +155,7 @@ class AutoAdventureApiTests(unittest.IsolatedAsyncioTestCase):
     calls.append(payload);return {'isWin':len(calls)<3,'tickNumber':5,'records':{}}
    with patch.dict(os.environ,{'DB2_COMBAT_PREFETCH':'0'}),patch('server.auto_adventure.simulate_async',new=simulate),patch('server.combat_prefetch.simulate_async',new=simulate):
     async with TestClient(TestServer(app)) as client:
-     r=await client.post('/user/autoAdventure',json={'token':token,'action':'startOffline','confirmed':True,'team':[1],'ships':[],'lossLimit':1,'mode':'endless'});self.assertEqual(r.status,200)
+     r=await client.post('/user/autoAdventure',json={'token':token,'action':'startOffline','confirmed':True,'expectedFloor':0,'team':[1],'ships':[],'lossLimit':1,'mode':'endless'});self.assertEqual(r.status,200)
      state={}
      for _ in range(80):
       await asyncio.sleep(.05);r=await client.post('/user/autoAdventure',json={'token':token,'action':'status'});state=(await r.json())['run']

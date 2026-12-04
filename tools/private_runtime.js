@@ -3,7 +3,7 @@
     var key = 'db2.private.gameSpeed';
     function valid(value) {
         value = Number(value);
-        return isFinite(value) && Math.floor(value) === value && value >= 1 && value <= 10;
+        return isFinite(value) && Math.floor(value) === value && value >= 1 && value <= 20;
     }
     var saved = Number(cc.sys.localStorage.getItem(key));
     var rate = valid(saved) ? saved : 1;
@@ -48,12 +48,12 @@
         return true;
     }
     function apply() {
-        if (bindScheduler()) setEngineScale.call(scheduler, Math.min(base * rate, 10));
+        if (bindScheduler()) setEngineScale.call(scheduler, Math.min(base * rate, 20));
     }
     var api = window.DB2PrivateRuntime = {
         getSpeed: function () { return rate; },
         setSpeed: function (value) {
-            if (!valid(value)) throw new Error('Speed must be an integer from 1 to 10');
+            if (!valid(value)) throw new Error('Speed must be an integer from 1 to 20');
             rate = Number(value);cc.sys.localStorage.setItem(key, String(rate));
             apply();
             try {
@@ -90,39 +90,36 @@
             });
             node.on(cc.Node.EventType.TOUCH_END, function (event) {
                 stop(event);
-                clearHold();if (touch && touch.moved) remember(node,canvas);else if(!held){if(touch&&Date.now()-touch.began>=2000)api.openSpeed();else if(window.DB2PrivateAuto){window.DB2PrivateAuto.finishPick();api.openToolbox();}}
+                clearHold();if (touch && touch.moved) remember(node,canvas);else if(!held){if(touch&&Date.now()-touch.began>=2000)api.openSpeed();else api.openToolbox();}
                 touch=null;
             });
             node.on(cc.Node.EventType.TOUCH_CANCEL, function (event) { stop(event);clearHold();if(touch && touch.moved)remember(node,canvas);touch=null; });
         },
         openToolbox: function () {
             var U=window.DB2PrivateUI,c=U&&U.canvas();if(!c)return;
-            if(window.DB2PrivateAuto)window.DB2PrivateAuto.beforeModal();
             U.destroy(c.getChildByName('DB2PrivateAutoQuick'));U.destroy(c.getChildByName('DB2PrivateToolbox'));
-            var box=new cc.Node('DB2PrivateToolbox');box.parent=c;box.zIndex=32400;box.setContentSize(248,188);
-            var x=speedNode?speedNode.x:0,y=speedNode?speedNode.y-126:0;
+            var box=new cc.Node('DB2PrivateToolbox');box.parent=c;box.zIndex=32400;box.setContentSize(248,244);
+            var x=speedNode?speedNode.x:0,y=speedNode?speedNode.y-154:0;
             box.setPosition(Math.max(-c.width/2+140,Math.min(c.width/2-140,x)),Math.max(-c.height/2+110,Math.min(c.height/2-110,y)));
-            box.addComponent(cc.BlockInputEvents);var g=box.addComponent(cc.Graphics);g.fillColor=cc.color(16,25,40,250);g.roundRect(-124,-94,248,188,12);g.fill();
-            U.text(box,window.DB2PrivateI18n.t('tools.title'),20,-16,64,172,34);
-            U.button(box,'×',44,96,64,function(){U.destroy(box);},true);
-            U.button(box,window.DB2PrivateI18n.t('tools.speed'),208,0,9,function(){U.destroy(box);api.openSpeed();});
-            U.button(box,window.DB2PrivateI18n.t('tools.auto'),208,0,-48,function(){U.destroy(box);if(window.DB2PrivateAuto)window.DB2PrivateAuto.openQuick();},true);
+            box.addComponent(cc.BlockInputEvents);var g=box.addComponent(cc.Graphics);g.fillColor=cc.color(16,25,40,250);g.roundRect(-124,-122,248,244,12);g.fill();
+            U.text(box,window.DB2PrivateI18n.t('tools.title'),20,-16,92,172,34);
+            U.button(box,'×',44,96,92,function(){U.destroy(box);},true);
+            U.button(box,window.DB2PrivateI18n.t('tools.speed'),208,0,37,function(){U.destroy(box);api.openSpeed();});
+            U.button(box,window.DB2PrivateNext&&window.DB2PrivateNext.isRunning()?'Dừng tự bấm ải':'Tự bấm ải tiếp',208,0,-77,function(){U.destroy(box);if(window.DB2PrivateNext)window.DB2PrivateNext.toggle();},true);
         },
         openSpeed: function () {
             var U=window.DB2PrivateUI;if(!U)return;
-            if(window.DB2PrivateAuto){window.DB2PrivateAuto.finishRecord();if(window.DB2PrivateAuto.pause)window.DB2PrivateAuto.pause();else window.DB2PrivateAuto.stop();}
             var m=U.floating('DB2PrivateControls',window.DB2PrivateI18n.t("runtime.002"),300,200,speedNode?speedNode.x:0,speedNode?speedNode.y-130:0);if(!m)return;
             var b=m.box,width=b.width-64,read=U.text(b,rate+'×',26,0,24,100,36);
             var track=new cc.Node();track.parent=b;track.setPosition(0,-15);track.setContentSize(width,46);
             var g=track.addComponent(cc.Graphics);g.fillColor=cc.color(70,87,110);g.roundRect(-width/2,-4,width,8,4);g.fill();
             var handle=new cc.Node();handle.parent=track;var hg=handle.addComponent(cc.Graphics);hg.fillColor=cc.color(245,174,68);hg.circle(0,0,12);hg.fill();
-            function refresh(){read.string=rate+'×';handle.setPosition(-width/2+(rate-1)/9*width,0);}
-            function slide(e){stop(e);var p=track.convertToNodeSpaceAR(e.getLocation());api.setSpeed(Math.max(1,Math.min(10,1+Math.round((p.x+width/2)/width*9))));refresh();}
+            function refresh(){read.string=rate+'×';handle.setPosition(-width/2+(rate-1)/19*width,0);}
+            function slide(e){stop(e);var p=track.convertToNodeSpaceAR(e.getLocation());api.setSpeed(Math.max(1,Math.min(20,1+Math.round((p.x+width/2)/width*19))));refresh();}
             track.on(cc.Node.EventType.TOUCH_START,slide);track.on(cc.Node.EventType.TOUCH_MOVE,slide);track.on(cc.Node.EventType.TOUCH_END,stop);
 
             U.button(b,'−',44,-108,-69,function(){api.setSpeed(Math.max(1,rate-1));refresh();},true);
-            U.button(b,window.DB2PrivateI18n.t('speed.auto'),148,0,-69,function(){if(window.DB2PrivateAuto)window.DB2PrivateAuto.open('auto');});
-            U.button(b,'+',44,108,-69,function(){api.setSpeed(Math.min(10,rate+1));refresh();},true);refresh();
+            U.button(b,'+',44,108,-69,function(){api.setSpeed(Math.min(20,rate+1));refresh();},true);refresh();
         },
         getPosition: function () { return savedPosition ? {x:savedPosition.x,y:savedPosition.y} : null; },
         reportResponseError: function (route, error) {
@@ -130,7 +127,8 @@
             console.error(message);
             try {
                 var view = window.__require('baseView');view.removeLoading();
-                view.addHintPanel('Client error recorded. Return home or restart the game.');
+                var detail=String((error&&(error.message||error.stack))||error||'').split('\n')[0].slice(0,110);
+                view.addHintPanel(window.DB2PrivateI18n.t('runtime.clientError',[route,detail]));
             } catch (ignored) {}
             try { window.__require('helper').sendError(message); } catch (ignored) {}
         }

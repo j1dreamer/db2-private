@@ -74,7 +74,9 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
             elif action=='startOffline':
                 if body.get('confirmed') is not True:raise ValueError('Cần xác nhận đăng xuất để treo offline')
                 async with account_lock(uid):
-                    auto_adventure.prepare(uid,body.get('team'),body.get('ships',[]),body.get('lossLimit'),'endless')
+                    prepared=auto_adventure.prepare(uid,body.get('team'),body.get('ships',[]),body.get('lossLimit'),'endless')
+                    if type(body.get('expectedFloor')) is not int or body['expectedFloor']!=prepared[4]:
+                        raise ValueError('Tiến độ Xà Đạo đã thay đổi hoặc không khớp; hãy đăng nhập lại và kiểm tra')
                     await asyncio.gather(*(peer.close(code=1000,message=b'Offline adventure') for peer in list(live.get(uid,())) if not peer.closed))
                     if is_online(uid):raise ValueError('Tài khoản vẫn đang trực tuyến')
                     result=auto_adventure.start(uid,body.get('team'),body.get('ships',[]),body.get('lossLimit'),'endless')
