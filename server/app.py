@@ -25,7 +25,9 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
     from .access_control import middleware
     app=web.Application(client_max_size=256*1024,middlewares=[middleware(admin_networks)])
     app[web.AppKey('store',Store)]=store
-    live={};mail_seen={};selected_players={};notification_lock=asyncio.Lock();notification_task=None
+    live={};mail_seen={};selected_players={};account_locks={};notification_lock=asyncio.Lock();notification_task=None
+    def account_lock(uid):return account_locks.setdefault(uid,asyncio.Lock())
+    def is_online(uid):return any(not peer.closed for peer in live.get(uid,()))
     war_maintenance_task=None
     liveops_task=None
     # Offline users load durable state on login; stale pre-restart pushes must not
@@ -60,15 +62,22 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
         nonlocal notification_task
         if notification_task is None or notification_task.done():notification_task=asyncio.create_task(flush_notifications())
     from .auto_adventure import AutoAdventure
-    auto_adventure=AutoAdventure(store,start_notifications)
+    auto_adventure=AutoAdventure(store,start_notifications,is_online)
     async def auto_adventure_api(req):
         try:
             body=await req.json();uid=store.account(str(body.get('token','')))
             if not uid:return web.json_response({'error':'Phiên đăng nhập không hợp lệ'},status=401)
             action=body.get('action')
             if action=='status':result=auto_adventure.status(uid)
+            elif action=='arenaTeam':result=auto_adventure.arena_team(uid)
             elif action=='stop':result=auto_adventure.stop(uid)
-            elif action=='start':result=auto_adventure.start(uid,body.get('team'),body.get('ships',[]),body.get('lossLimit'),body.get('mode','endless'))
+            elif action=='startOffline':
+                if body.get('confirmed') is not True:raise ValueError('Cần xác nhận đăng xuất để treo offline')
+                async with account_lock(uid):
+                    auto_adventure.prepare(uid,body.get('team'),body.get('ships',[]),body.get('lossLimit'),'endless')
+                    await asyncio.gather(*(peer.close(code=1000,message=b'Offline adventure') for peer in list(live.get(uid,())) if not peer.closed))
+                    if is_online(uid):raise ValueError('Tài khoản vẫn đang trực tuyến')
+                    result=auto_adventure.start(uid,body.get('team'),body.get('ships',[]),body.get('lossLimit'),'endless')
             else:raise ValueError('Thao tác tự đi không hợp lệ')
             return web.json_response({'ok':True,'run':{k:v for k,v in result.items() if k!='pending'}})
         except (ValueError,TypeError,KeyError) as exc:return web.json_response({'error':str(exc)},status=400)
@@ -102,7 +111,9 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
                 store.register(name,password);return web.json_response({'code':200})
             result=store.login(name,password)
             if not result:return web.json_response({'code':500,'msg':'Sai tài khoản hoặc mật khẩu'})
-            uid,session=result;return web.json_response({'code':200,'uid':str(uid),'token':session,'age':18})
+            uid,session=result
+            async with account_lock(uid):await auto_adventure.stop_for_login(uid)
+            return web.json_response({'code':200,'uid':str(uid),'token':session,'age':18})
         except (ValueError,sqlite3.IntegrityError) as exc:return web.json_response({'code':500,'msg':str(exc) if isinstance(exc,ValueError) else 'Tên tài khoản đã tồn tại'})
     async def servers(req):return web.json_response({'code':200,'serverList':[{'serverId':1,'oldServerId':1,'name':'DB2 Private'}]})
     async def report_error(req):
@@ -150,7 +161,9 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
                             if uid in live:live[uid].discard(ws)
                             mail_seen.pop(ws,None);selected_players.pop(ws,None)
                             uid=store.account(args.get('token','')) if args.get('serverId')==1 else None;result={'code':200 if uid else 500,'msg':'' if uid else 'Phiên đăng nhập không hợp lệ'}
-                            if uid:live.setdefault(uid,set()).add(ws)
+                            if uid:
+                                async with account_lock(uid):
+                                    await auto_adventure.stop_for_login(uid);live.setdefault(uid,set()).add(ws)
                         elif not uid:result={'code':500,'msg':'Chưa đăng nhập'}
                         elif route=='connector.playerHandler.getPlayers':
                             p=store.player(uid);result={'code':200,'players':[{'id':p['id'],'oldServerId':1,'name':p['name']}] if p else []}

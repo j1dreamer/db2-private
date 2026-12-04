@@ -5,8 +5,8 @@ from .battle import validate_team, build_team, simulate_async
 from .state import integer
 
 class AutoAdventure:
- def __init__(self,store,flush=lambda:None):
-  self.store=store;self.flush=flush;self.tasks={}
+ def __init__(self,store,flush=lambda:None,is_online=lambda account:False):
+  self.store=store;self.flush=flush;self.is_online=is_online;self.tasks={}
   store.db.execute('CREATE TABLE IF NOT EXISTS auto_adventure (account INTEGER PRIMARY KEY, data TEXT NOT NULL)')
   # A restart is an interruption, never silently spend more resources.
   for row in store.db.execute('SELECT account,data FROM auto_adventure').fetchall():
@@ -31,18 +31,30 @@ class AutoAdventure:
  def status(self,account):
   row=self.store.db.execute('SELECT data FROM auto_adventure WHERE account=?',(account,)).fetchone()
   return json.loads(row['data']) if row else {'status':'idle'}
- def start(self,account,team,ships,max_losses,mode='endless'):
+ def arena_team(self,account):
+  from . import arena
+  p=self.store.player(account)
+  if not p:raise ValueError('Không tìm thấy nhân vật')
+  with self.store.transaction():arena.ensure(self.store,p)
+  p=self.store.player(account);team=validate_team(p,p['arena'].get('defenseTeamIndexs',[]));ships=p['arena'].get('defenseShipIndexs',[])
+  build_team(p,team,ships)
+  return {'team':team,'ships':ships,'heroes':[{'idx':idx,'kindId':p['team']['roles'][str(idx)]['kindId']} for idx in team]}
+ def prepare(self,account,team,ships,max_losses,mode='endless'):
   if account in self.tasks and not self.tasks[account].done():raise ValueError('Đã có chuyến tự đi đang chạy')
   p=self.store.player(account)
   if not p:raise ValueError('Không tìm thấy nhân vật')
-  if mode not in ('endless','expedition'):raise ValueError('Chế độ tự đi không hợp lệ')
-  if mode=='expedition':expedition.admit(p,False)
+  if mode!='endless':raise ValueError('Treo offline chỉ hỗ trợ Xà Đạo')
   max_losses=integer(max_losses,'Ngưỡng thua',1,20)
   indices=validate_team(p,team);ships=ships if ships is not None else []
   build_team(p,indices,ships)
   slot='endless' if mode=='endless' else 'expedition:expedition'
   if self.store.db.execute('SELECT 1 FROM pvp_runs WHERE player=? AND mode=? AND expires>?',(p['id'],slot,time.time())).fetchone():raise ValueError('Đang có trận khác; hoàn tất trận trước')
   floor=endless.top(p,401) if mode=='endless' else p['expedition']['passId']
+  if floor>=5000:raise ValueError('Đã đạt tầng 5000')
+  return p,indices,ships,max_losses,floor
+ def start(self,account,team,ships,max_losses,mode='endless'):
+  if self.is_online(account):raise ValueError('Cần thoát game trước khi treo offline')
+  p,indices,ships,max_losses,floor=self.prepare(account,team,ships,max_losses,mode)
   data={'status':'running','mode':mode,'player':p['id'],'team':indices,'ships':list(map(str,ships)),'lossLimit':max_losses,'losses':0,'wins':0,'floor':floor,'reason':'','stopRequested':False}
   self._save(account,data);self.tasks[account]=asyncio.create_task(self._run(account))
   return data
@@ -50,6 +62,11 @@ class AutoAdventure:
   data=self.status(account)
   if data.get('status')=='running':data['stopRequested']=True;self._save(account,data)
   return data
+ async def stop_for_login(self,account):
+  task=self.tasks.get(account)
+  if task and not task.done():
+   task.cancel();await asyncio.gather(task,return_exceptions=True)
+   data=self.status(account);data.update(status='stopped',reason='Đã dừng khi đăng nhập',stopRequested=True);self._save(account,data)
  async def _run(self,account):
   data=self.status(account)
   try:
@@ -57,7 +74,9 @@ class AutoAdventure:
     await self._run_expedition(account)
     return
    while not data.get('stopRequested'):
+    if self.is_online(account):data.update(status='stopped',reason='Đã dừng khi đăng nhập');break
     p=self.store.player(account);floor=endless.top(p,401)+1
+    if floor>5000:data.update(status='complete',reason='Đã đạt tầng 5000',floor=floor-1);break
     smap=next((v for v in endless.maps().values() if v['bmapId']==401 and v['no']==floor),None)
     if not smap:data.update(status='complete',reason='Đã hết tầng');break
     args={'bmapId':401,'smapId':smap['kindId'],'teamIndexs':data['team'],'shipIdxs':data['ships'],'endlessDataRevision':2}
@@ -71,6 +90,7 @@ class AutoAdventure:
     entry=_cache(self.store).get((p['id'],seed))
     out=await asyncio.shield(entry[2]) if entry else await simulate_async({'team':run['team'],'smapId':run['smapId'],'seed':seed,'auto':True})
     data=self.status(account)
+    if self.is_online(account):self._discard_pending(data);data.update(status='stopped',reason='Đã dừng khi đăng nhập');break
     if out['isWin']:
      records=out.get('records',{});first=records.get('1',{});second=records.get('2',{})
      if smap['mobZoneCount']==1:first,second={},first
