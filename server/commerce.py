@@ -78,6 +78,9 @@ def refresh(p,store=None):
     from .economy import exchanges,active
     exchange_configs=exchanges(store)
     for name,config in exchange_configs.items():
+        if name=='exchange' and not active(config):
+            p['activity']['exchange']=None
+            continue
         value=copy.deepcopy(config);value.update(start_time=start,end_time=end)
         if config.get('limitPeriod')=='weekly' and 'start' not in config:
             now=datetime.datetime.fromtimestamp(time.time(),datetime.timezone(datetime.timedelta(hours=7)))

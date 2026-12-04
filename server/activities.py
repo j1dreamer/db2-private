@@ -66,7 +66,7 @@ def refresh(store,p):
     freeReach={'saveGemUpgradeLevelCount':int(saved==1000)}
     made('saveGemUpgradeLevelFree','saveGemUpgradeLevelFree',day,freeReach,[('119x1',{'saveGemUpgradeLevelCount':1})],match='saveGemUpgradeLevel')
     active=min(100,p['task']['dailyActivePoint']+daily.get('filled',0))
-    task=made('task_active','taskActive',day,{'taskActivePoint':active},[('113x1,20001x5',{'taskActivePoint':i})for i in (20,40,60,80,100)])
+    task=made('task_active','taskActive',day,{'taskActivePoint':active},[(f'113x3,20001x50,121x30,124x30,{letter}x3',{'taskActivePoint':i})for i,letter in zip((20,40,60,80,100),(125,145,151,157,125))])
     # This panel unconditionally reads advanced.reachMap even without a paid tier.
     task['advanced']={'reachMap':{'buyGoodsId_604_times':0},'rewards':[]}
     loginReach={'loginDays2':min(7,len(weekly['loginDays'])+weekly['filled']),'buyGoods_1':int(p['buyGoodsTimesMap'].get('1',0)>0)}

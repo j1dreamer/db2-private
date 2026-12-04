@@ -85,6 +85,8 @@ def patch_client(text,source,server):
     text=patch(text,'onSkip_: function() {\nthis.skipMove = !this.skipMove;','onSkip_: function() {\nthis.skipMove = !this.skipMove;\ncc.sys.localStorage.setItem("db2.private.fastSummon", this.skipMove ? "1" : "0");')
     from tools.client_patches import patch_eng_ui_repairs,patch_box_quantities,patch_private_startup,patch_private_recovery
     text=patch_private_recovery(patch_private_startup(patch_box_quantities(patch_eng_ui_repairs(text))))
+    from tools.sp_wish_icon import fix_sp_wish_icon
+    text=fix_sp_wish_icon(text)
     settings='window.DB2_PRIVATE_UI_LOCALES='+json.dumps(json.loads((Path(__file__).resolve().parents[1]/'tables/localization/private-ui.json').read_text()),ensure_ascii=False,separators=(',',':'))+';\n'+(Path(__file__).parent/'private_i18n.js').read_text()+'\n'+(Path(__file__).parent/'private_ui.js').read_text()+'\n'+(Path(__file__).parent/'private_connection.js').read_text()+'\n'+(Path(__file__).parent/'private_font.js').read_text()+'\n'+(Path(__file__).parent/'private_settings.js').read_text()
     settings+='\n'+(Path(__file__).parent/'private_runtime.js').read_text()
     settings+='\n'+(Path(__file__).parent/'private_auto.js').read_text()

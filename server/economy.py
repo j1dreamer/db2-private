@@ -18,8 +18,15 @@ def reward_settings(store=None):
 def daily_active_rewards(store=None):
  from .rules import constants
  from .item_actions import description
- defaults={k:[{**r,'count':r['count']*10} for r in description(v)] for k,v in constants('server.TASK.CONSTS.ACTIVE_REWARD_MAP')['daily'].items()}
- return liveops.record(store,KEY+'dailyActiveRewards',defaults)
+ def baseline(multiplier,material,letters):
+  values={k:[{**r,'count':r['count']*multiplier} for r in description(v)] for k,v in constants('server.TASK.CONSTS.ACTIVE_REWARD_MAP')['daily'].items()}
+  for point,letter in zip(sorted(values,key=int),(125,145,151,157)):
+   values[point].extend({'entityId':kind,'count':count,'extra':{}} for kind,count in ((121,material),(124,material),(letter,letters)))
+  return values
+ old=baseline(10,10,1);defaults=baseline(30,30,3)
+ legacy={k:[{**r,'count':r['count']*10} for r in description(v)] for k,v in constants('server.TASK.CONSTS.ACTIVE_REWARD_MAP')['daily'].items()}
+ saved=liveops.record(store,KEY+'dailyActiveRewards',defaults)
+ return {point:copy.deepcopy(defaults[point] if saved.get(point) in (old[point],legacy[point]) else saved.get(point,defaults[point])) for point in defaults}
 
 def star_bonus(store,threshold):return copy.deepcopy(reward_settings(store).get('stars'+str(threshold),[]))
 def expedition_bonus(store,six,floor):
@@ -66,6 +73,7 @@ def exchanges(store=None):
  from .commerce import EXCHANGES
  edits=liveops.record(store,KEY+'exchanges',{})
  result={k:{**copy.deepcopy(v),**edits.get(k,{})}for k,v in EXCHANGES.items()}
+ result['exchange']['enabled']=False
  if store is not None:
   if liveops.configured(store,'dream').get('options',{}).get('linkRuins'):
    window=dream_window(store);row=result['privateRuins'];row.update(start=window['start'],end=window['end'],repeat='none',until=0,enabled=row.get('enabled',True) and window['active'],limitPeriod='event',privateDreamLinked=True)
