@@ -53,6 +53,7 @@ def begin(store,account,args):
     with store.transaction():
         p=store.player(account);before=snapshot(p);smap=maps().get(args.get('smapId'));bmap=args.get('bmapId')
         if not smap:raise ValueError('Tầng không tồn tại')
+        if smap['bmapId']==401 and smap['no']>3700 and args.get('endlessDataRevision')!=2:raise ValueError('Cần cập nhật client để chơi tầng Xà Đạo mới')
         indices=validate_team(p,args.get('teamIndexs'));ships=args.get('shipIdxs',[]);team=build_team(p,indices,ships);ships=list(map(str,ships));family(bmap)
         prior=store.db.execute("SELECT *FROM pvp_runs WHERE player=?AND mode='endless'",(p['id'],)).fetchone()
         if prior and prior['expires']>time.time():

@@ -7,6 +7,7 @@ from .state import integer,nested,snapshot,delta,consume,vip_data,refresh_time
 from .gameplay import add_reward
 from .battle import validate_team,build_team,validate_records,simulate_async
 ROUTES={'logic.smapHandler.'+name for name in ('beginSmap','endSmap','skip','receiveBmapAward','resetSmapTimes','buyMapType5Times')}
+REWARD_MULTIPLIER=10
 
 @lru_cache(None)
 def maps():
@@ -77,6 +78,9 @@ def reward_plan(smap):
         if entity and value>0:result.append({'entityId':entity,'count':int(value),'extra':{}})
     from .gameplay import drops
     for class_id in daily_drop_classes().get(smap['kindId'],[]):result+=drops(class_id)
+    result=[{**r,'count':r['count']*REWARD_MULTIPLIER} for r in result]
+    # One coin, one key, and one random letter per completed stage.
+    result.extend({'entityId':kind,'count':1,'extra':{}} for kind in (121,124,secrets.choice((125,145,151,157))))
     return result
 
 def grant(player,rewards):
@@ -150,7 +154,7 @@ async def end(store,account,args):
             progress=nested(p['smapStarMap'],bmap['type'],bmap['kindId']);key=str(smap['kindId'])
             progress[key]=max(progress.get(key,0),reported)
             rewards=run['rewards'];entities=grant(p,rewards)
-            p['coin']+=smap['coin'] or 0;add_experience(p,smap['actionPoint'] or 0,smap['roleExp'] or 0,indices)
+            p['coin']+=(smap['coin'] or 0)*REWARD_MULTIPLIER;add_experience(p,(smap['actionPoint'] or 0)*REWARD_MULTIPLIER,(smap['roleExp'] or 0)*REWARD_MULTIPLIER,indices)
         store.db.execute('DELETE FROM adventure_runs WHERE player=?',(p['id'],));store.save(p)
         from .combat_prefetch import finish as finish_prefetch
         finish_prefetch(store,p['id'],run['seed'])
@@ -165,10 +169,10 @@ def skip(store,account,args):
         if stars(p,bmap,smap['kindId'])<3:raise ValueError('Cần thắng 3 sao trước khi càn quét')
         consume_attempt(p,bmap,smap,count);consume(p,102,count)
         results=[grant(p,reward_plan(smap)) for _ in range(count)]
-        p['coin']+=(smap['coin'] or 0)*count;add_experience(p,(smap['actionPoint'] or 0)*count)
+        p['coin']+=(smap['coin'] or 0)*count*REWARD_MULTIPLIER;add_experience(p,(smap['actionPoint'] or 0)*count*REWARD_MULTIPLIER)
         # Recovered MAP.FUNS.getSkipExpDropList; reward XP consumables instead of
         # granting XP to a client-selected roster that the skip request lacks.
-        remaining=5*(smap['actionPoint'] or 0)*count;entities={r['kindId']:r for n in ('entity','entityExt') for r in table(n)};extra=[]
+        remaining=5*(smap['actionPoint'] or 0)*count*REWARD_MULTIPLIER;entities={r['kindId']:r for n in ('entity','entityExt') for r in table(n)};extra=[]
         for kind in (20004,20003,20002,20001):
             xp=entities[kind]['extra']['roleExp'];amount=remaining//xp
             if kind==20001 and remaining%xp:amount+=1

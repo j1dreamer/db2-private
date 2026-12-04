@@ -99,8 +99,9 @@ def handle(store,account,route,args):
         else:
             typ=args.get('type');point=integer(args.get('point'),'Mốc hoạt động',1,100000)
             if typ not in ('daily','weekly'):raise ValueError('Loại hoạt động không hợp lệ')
-            reward=constants('server.TASK.CONSTS.ACTIVE_REWARD_MAP')[typ].get(str(point));claimed=p['task']['receivedPointMap'][typ]
+            from .economy import daily_active_rewards
+            reward=daily_active_rewards(store).get(str(point)) if typ=='daily' else description(constants('server.TASK.CONSTS.ACTIVE_REWARD_MAP')[typ].get(str(point),''));claimed=p['task']['receivedPointMap'][typ]
             if not reward or p['task'][typ+'ActivePoint']<point or claimed.get(str(point)):raise ValueError('Chưa đạt mốc hoặc đã nhận thưởng')
-            rewards=grant(p,description(reward));claimed[str(point)]=True
+            rewards=grant(p,reward);claimed[str(point)]=True
         refresh(store,p);store.save(p);store.audit('task_reward',{'player':p['id'],'route':route})
         return delta(before,p,route,{'entityCountMap':rewards,'privateLocalReward':local_boost})

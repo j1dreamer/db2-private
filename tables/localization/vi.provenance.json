@@ -1,11 +1,11 @@
 {
   "base": "client ENG Vietnamese dictionary",
   "source_eng_entries": 8466,
-  "authored_entries": 494,
+  "authored_entries": 505,
   "overrides_of_eng_entries": [
     "光之壁"
   ],
-  "merged_entries": 8959,
+  "merged_entries": 8970,
   "eng_dictionary_sha256": "ea66f637b5a7a8bcea8474c3301ce9971b9e92c775b51e2a3937112fe1a0ef80",
   "placeholder_validation": "passed for all authored entries",
   "key_sources": {
@@ -8475,6 +8475,7 @@
     "用于合成和升阶[比鲁斯服饰]:比鲁斯穿戴的破坏神服饰，攻击时$1概率摧毁对方全部能量": "eng-client-vietnamese",
     "黑悟空气镰碎片": "eng-client-vietnamese",
     "用于合成和升阶[黑悟空气镰]:黑悟空领悟赛亚人愤怒的力量产生气镰，攻击时$1概率摧毁对方全部能量": "eng-client-vietnamese",
+    "召唤100次": "new-vietnamese-translation",
     "已经领取过了": "new-vietnamese-translation",
     "请先购买解锁奖励": "new-vietnamese-translation",
     "代金周卡": "new-vietnamese-translation",
@@ -8967,7 +8968,17 @@
     "用于合成和升阶[黑悟空战斗服]:黑悟空战斗服，入场时候$1概率立刻回满能量，每场只能使用一次": "new-vietnamese-translation",
     "限时代金券": "new-vietnamese-translation",
     "充值时可代替1元人民币使用。该代金劵获得后为每日23.59.59秒自动过期。": "new-vietnamese-translation",
-    "充值时可代替1元人民币使用，可购买代金券大狂欢活动。": "new-vietnamese-translation"
+    "充值时可代替1元人民币使用，可购买代金券大狂欢活动。": "new-vietnamese-translation",
+    "星座": "new-vietnamese-translation",
+    "占星": "new-vietnamese-translation",
+    "星座商店": "new-vietnamese-translation",
+    "装备星座": "new-vietnamese-translation",
+    "可装备星座": "new-vietnamese-translation",
+    "图鉴详情": "new-vietnamese-translation",
+    "强化": "new-vietnamese-translation",
+    "一键分解": "new-vietnamese-translation",
+    "分解": "new-vietnamese-translation",
+    "当前积分": "new-vietnamese-translation"
   },
   "new_translation_file": "tables/localization/vi.authored.json",
   "source_dictionary_file": "tables/localization/vi.eng.json"

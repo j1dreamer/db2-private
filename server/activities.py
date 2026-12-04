@@ -10,6 +10,7 @@ from .item_actions import description
 ROUTES={'logic.playerHandler.'+a for a in ('activitySaveGem','activitySelectDropList','dreamRoll','fillLoginTopUp','fillTaskActive','receiveScorePointBoxReward','rollDial','scorePoint','spWish','updateFreeActivity','updateRepeatReceiveActivityTime')}
 ZONE=datetime.timezone(datetime.timedelta(hours=7))
 DIAL_COST={'luck':113,'vip':114,'svip':117,'shen':89,'pay':88}
+RECRUIT_TICKETS={'scorePoint1':90,'scorePoint2':91,'scorePoint3':92}
 # Exactly eight visible prizes, matching the eight slots in both original panels.
 PRIZES=[(101,5000,30),(20001,5,20),(23001,5,15),(119,1,10),(120,1,2),(21001,2,10),(102,50,5),(113,2,8)]
 POOL=','.join(f'{kind}x{n}_W{w}'for kind,n,w in PRIZES)
@@ -33,11 +34,19 @@ def event(name,typ,start,end,reach,rewards,**extra):
 
 def refresh(store,p):
     from . import liveops
-    before=json.dumps(p,sort_keys=True);day,start,end,week,ws,we=periods();now=int(time.time()*1000)
+    before=json.dumps(p,sort_keys=True)
+    from .box_presets import install_catalog
+    install_catalog(p)
+    day,start,end,week,ws,we=periods();now=int(time.time()*1000)
     state=p.setdefault('privateActivities',{});daily=state.setdefault('daily',{})
     if daily.get('day')!=day:daily.clear();daily.update(day=day,filled=0,spGem=0,dial={},repeat={})
     weekly=state.setdefault('weekly',{})
     if weekly.get('week')!=week:weekly.clear();weekly.update(week=week,loginDays=[],filled=0,score={},boxes={},dream={'curPos':0,'logs':[]},dreamTimes=0,spLuck=0,spTimes=0)
+    # Older private builds recorded one point per draw for scorePoint1, while
+    # the ENG recruit panel specifies ten. Convert once; claimed boxes stay put.
+    if not weekly.get('recruitScoreV2'):
+        if 'scorePoint1' in weekly.get('score',{}):weekly['score']['scorePoint1']*=10
+        weekly['recruitScoreV2']=True
     dream_cfg=liveops.configured(store,'dream');dream_window=liveops.window(dream_cfg)if 'start'in dream_cfg else None
     if dream_window:
         managed=state.setdefault('managedDream',{})
@@ -75,24 +84,74 @@ def refresh(store,p):
     maps['privateSpWish']=event('privateSpWish','spWish',ws,we,spReach,[],spClassId=55,maxLuck=20,costGem=300,costGemMaxTiems=10,rdDropListDesc=SP_POOL)
     from . import liveops
     pool_desc=','.join(f'{kind}x{n}_W{w}'for kind,n,w in liveops.prizes(store))
-    p['activity']['dial']={**{typ+'Desc':','.join(f'{kind}x{n}_W{w}'for kind,n,w in liveops.prizes(store,typ))for typ in DIAL_COST},'shenEndTime':we,'payGetTicketNeedMoney':1,'payFirstRunNeedGoodsId':4,'payRunNeedGoodsId':4,'payData':{'receiveIdxs':daily['dial'].get('pay',[]),'todayTopUpMoney':0,'todayGetFull':len(daily['dial'].get('pay',[]))==8}}
+    p['activity']['dial']={**{typ+'Desc':','.join(f'{kind}x{n}_W{w}'for kind,n,w in liveops.prizes(store,typ)) if liveops.is_open(store,'dial:'+typ) and liveops.configured(store,'dial:'+typ).get('showIcon',True) else '' for typ in DIAL_COST},'shenEndTime':we,'payGetTicketNeedMoney':1,'payFirstRunNeedGoodsId':4,'payRunNeedGoodsId':4,'payData':{'receiveIdxs':daily['dial'].get('pay',[]),'todayTopUpMoney':0,'todayGetFull':len(daily['dial'].get('pay',[]))==8}}
     info=p['activity']['scorePointInfoMap']
-    for name,cost in (('scorePoint1',113),('scorePointStarSign',61002)):
-        value=weekly['score'].get(name,0);info[name]={'activityName':name,'score':value,'receivedScoreMap':weekly['boxes'].get(name,{}),'isReset':False,'activityItem':{'name':name,'desc':'Private score draw','costMoneyId':cost,'rdDropListDesc':pool_desc,'needScoresDesc':json.dumps(SCORES),'boxDropListDescs':BOXES,'start_time':ws,'end_time':we,'rewards':[]}}
+    for name,cost in (*RECRUIT_TICKETS.items(),('scorePointStarSign',61003)):
+        if name in RECRUIT_TICKETS:
+            from . import recruit_ranking
+            recruit_ranking.prepare(store,p,name,weekly,ws,we)
+        from .recruit_reference import SCORES as RECRUIT_X7_SCORES, milestones as recruit_milestones
+        scores=RECRUIT_X7_SCORES if name in ('scorePoint2','scorePoint3') else SCORES
+        boxes=[liveops.desc(row) for row in recruit_milestones(name)] if name in ('scorePoint2','scorePoint3') else BOXES
+        value=weekly['score'].get(name,0);info[name]={'activityName':name,'score':value,'receivedScoreMap':weekly['boxes'].get(name,{}),'isReset':False,'activityItem':{'name':name,'desc':'Private score draw','costMoneyId':cost,'rdDropListDesc':pool_desc,'needScoresDesc':json.dumps(scores),'boxDropListDescs':boxes,'start_time':ws,'end_time':we,'rewards':[]}}
+        if name in RECRUIT_TICKETS or name=='scorePointStarSign':info[name]['activityItem']['rdDropListDesc']=','.join(liveops.desc([r])+'_W'+str(r['weight']) for r in liveops.score_pool(store,name))
         p.setdefault('rankScores',{})[name+'_score']=value
     p['rankScores']['sp_wish_times']=weekly['spTimes']
     dream=weekly['dream'];p['activity']['dream']={**dream,'activityItem':{'start_time':ws,'end_time':we,'fillReward':'93x100','rewardMap':{str(i):'event'if i in EVENT_TILES else ['101x5000','20001x5','93x10','23001x5'][(i-1)%4]for i in range(1,59)}}}
     liveops.apply(store,p)
+    if liveops.configured(store,'dream').get('options',{}).get('linkDiceShop') and liveops.is_open(store,'dream'):
+        from .economy import goods,active
+        offers=goods(store);rows=[];reached={};purchases=p.get('privateCommerce',{}).get('counts',{})
+        for ident in (5,6):
+            offer=offers[ident]
+            if not active(offer) or not offer.get('allowGem',True):continue
+            key='buyGoods_'+str(ident);used=purchases.get('goods:'+str(ident),0);reached[key]=used
+            rows.append({'dropListDesc':offer['rewards'],'needMap':{key:used+1},'status':1 if used<offer['limit'] else 3,'desc':'Đã mua '+str(used)+'/'+str(offer['limit'])+' · Còn '+str(max(0,offer['limit']-used)),'buyMaxTimes':offer['limit'],'buyTimes':used})
+        if rows:
+            from .economy import dream_window as active_dream_window
+            window=active_dream_window(store);maps['privateDreamDiceShop']=event('privateDreamDiceShop','buyGoods',window['start']*1000,window['end']*1000,reached,rows,isDream=True);maps['privateDreamDiceShop'].update(desc='Shop xúc xắc · Gem',priority=100)
+        else:maps.pop('privateDreamDiceShop',None)
+    else:maps.pop('privateDreamDiceShop',None)
     if dream_window and 'start'not in liveops.configured(store,'dreamRollQuest'):
         quest=maps['dreamRollQuest'];period='dream:'+str(dream_window['start']);quest['privateClaimPeriod']=period
         quest.update(start_time=dream_window['start']*1000,end_time=dream_window['end']*1000)
         received=claims.get('dreamRollQuest',{}).get(period,[])
         for i,row in enumerate(quest['rewards']):row['status']=3 if i in received else 2 if dream_window['active']and weekly['dreamTimes']>=row['needMap']['dreamRollTimes']else 1
+    # The original Dreamland panel lists every isDream activity without
+    # checking its dates; omit a closed mission instead of showing it ended.
+    if not liveops.is_open(store,'dream') or not liveops.is_open(store,'dreamRollQuest'):
+        maps.pop('dreamRollQuest',None)
     for index,ident in enumerate((902,903,904,901)):
         goods=p['extra']['goodsList'].get(str(ident))
         if goods:goods['dailyGem']=sum(r['count']for r in description(maps['buyCard7day']['rewards'][index]['dropListDesc'])if r['entityId']==102)
     from . import sp_events
     sp_events.refresh(store,p)
+    from . import offer_shops
+    offer_shops.refresh(store,p)
+    # The unmodified lobby calls dreamExtActivityPanel.genData().isNeedMark
+    # whenever dream data exists. That generator returns null for an empty
+    # Dreamland; its native isActiveBox filter hides this inert placeholder.
+    maps.pop('dreamActivityPrivateGuard',None)
+    if not any(item and item.get('isDream') for item in maps.values()):
+        maps['dreamActivityPrivateGuard']={'name':'dreamActivityPrivateGuard','isDream':True,'isActiveBox':True,'priority':9999,'rewards':[]}
+    icon_cfg={name:liveops.configured(store,name) for name in liveops.TEMPLATES}
+    p['activity']['privateIcon']={name:(1 if liveops.is_open(store,name) and cfg.get('showIcon',True) else 2) for name,cfg in icon_cfg.items()}
+    p['activity']['privateIconOrder']={name:cfg.get('iconOrder',100)+1 for name,cfg in icon_cfg.items()}
+    p['activity']['privateIconImage']={name:cfg.get('iconImage') or 'none' for name,cfg in icon_cfg.items()}
+    pack=liveops.record(store,'activity:privatePackIcon')
+    p['activity']['privateIcon']['packActivity']=1 if pack.get('showIcon',True) else 2
+    p['activity']['privateIconOrder']['packActivity']=pack.get('iconOrder',100)+1
+    p['activity']['privateIconImage']['packActivity']=pack.get('iconImage') or 'none'
+    p['activity']['privateLobbyEvents']={}
+    for entry in liveops.custom_events(store):
+        name=entry['id'];p['activity']['privateIcon'][name]=1 if liveops.window(entry)['active'] and entry.get('showIcon',True) else 2
+        p['activity']['privateIconOrder'][name]=entry.get('iconOrder',100)+1
+        p['activity']['privateIconImage'][name]=entry.get('iconImage') or 'none'
+        if entry.get('showLobby',False) and entry.get('showIcon',True) and liveops.window(entry)['active'] and p['level']>=entry.get('minLevel',1):
+            p['activity']['privateLobbyEvents'][name]={'name':entry.get('name',name),'image':entry.get('iconImage') or '126','order':entry.get('iconOrder',100)+1}
+    # The generic activity panel reads the raw activity map without checking
+    # dates. Removing this disabled entry also hides it on older clients.
+    if not liveops.is_open(store,'privateLogin'):maps.pop('privateLogin',None)
     return before!=json.dumps(p,sort_keys=True)
 
 def name_arg(args,allowed):
@@ -114,7 +173,10 @@ def claim_batch(store,account,names,indices):
         p=store.player(account);before=snapshot(p);day,_,_,week,_,_=periods();counts={};state=p['privateActivities'];now=time.time()
         for name,index in normalized:
             config=p['activity']['map'].get(name)
-            if name.startswith('spEvent_'):
+            if name.startswith(('topUpMoneyNewRole_','privateOfferShop_')):
+                from .offer_shops import claim_free
+                _merge(counts,claim_free(store,p,name,index))
+            elif name.startswith('spEvent_'):
                 from .sp_events import claim
                 _merge(counts,claim(store,p,name,index))
             elif config and name in ('saveGemUpgradeLevel','saveGemUpgradeLevelFree','task_active','privateLogin','upgradeVip','privateSelect','endless_reward','dreamRollQuest','buyCard7day'):
@@ -190,6 +252,7 @@ def handle(store,account,route,args):
         p=store.player(account);before=snapshot(p);state=p['privateActivities'];daily=state['daily'];weekly=state['weekly'];awards=[];temp={}
         from . import liveops
         target={'activitySaveGem':'saveGemUpgradeLevel','activitySelectDropList':'privateSelect','fillTaskActive':'task_active','fillLoginTopUp':'privateLogin','dreamRoll':'dream','spWish':'privateSpWish'}.get(action)
+        if action=='fillTaskActive' and str(args.get('activityName','')).startswith('spEvent_'):target='privateSpWish'
         if action=='rollDial':target='dial:'+str(args.get('type',''))
         if action in ('scorePoint','receiveScorePointBoxReward','updateFreeActivity'):target=str(args.get('activityName',''))
         if target:liveops.require_open(store,target)
@@ -239,15 +302,20 @@ def handle(store,account,route,args):
             if indices is not None:indices.extend(selected)
             temp['idxs']=selected;temp['idx']=selected[0]
         elif action in ('scorePoint','receiveScorePointBoxReward'):
-            name=name_arg(args,{'scorePoint1','scorePointStarSign'});info=p['activity']['scorePointInfoMap'][name]
+            name=name_arg(args,set(RECRUIT_TICKETS)|{'scorePointStarSign'});info=p['activity']['scorePointInfoMap'][name]
             if action=='scorePoint':
-                times=times_arg(args);consume(p,info['activityItem']['costMoneyId'],times);awards,_=draw_prizes(p,times,entries=liveops.prizes(store));weekly['score'][name]=weekly['score'].get(name,0)+times
+                times=times_arg(args);consume(p,info['activityItem']['costMoneyId'],times)
+                from .gameplay import choose
+                pool=liveops.score_pool(store,name);awards=[{k:v for k,v in choose(pool).items() if k!='weight'} for _ in range(times)]
+                weekly['score'][name]=weekly['score'].get(name,0)+times*(10 if name in RECRUIT_TICKETS else 1)
             else:
                 score=integer(args.get('score'),'Mốc điểm',1)
                 if score not in json.loads(info['activityItem']['needScoresDesc']) or info['score']<score:raise ValueError('Chưa đủ điểm nhận rương')
                 boxes=weekly['boxes'].setdefault(name,{})
                 if boxes.get(str(score)):raise ValueError('Rương đã nhận')
-                boxes[str(score)]=True;awards=description(info['activityItem']['boxDropListDescs'][json.loads(info['activityItem']['needScoresDesc']).index(score)])
+                awards=description(info['activityItem']['boxDropListDescs'][json.loads(info['activityItem']['needScoresDesc']).index(score)])
+                if not awards:raise ValueError('Phần thưởng mốc này chưa được thiết lập')
+                boxes[str(score)]=True
         elif action=='spWish':
             name_arg(args,{'privateSpWish'});times=times_arg(args)
             from . import sp_events
@@ -268,6 +336,9 @@ def handle(store,account,route,args):
                 row=copy.deepcopy(pool[0])if guaranteed else copy.deepcopy(choose(pool));row.pop('weight',None);awards.append(row)
                 counter[luck_key]=0 if row['entityId']==pool[0]['entityId']else counter[luck_key]+1
                 counter[times_key]+=1
+        if action in ('scorePoint','receiveScorePointBoxReward') and name in RECRUIT_TICKETS:
+            from . import recruit_ranking
+            _,_,_,_,ws,we=periods();recruit_ranking.record(store,p,name,weekly,ws,we)
         if action in ('dreamRoll','rollDial','scorePoint','spWish'):temp['dropList']=awards
         if awards:temp['entityCountMap']=grant(p,awards)
         refresh(store,p);store.save(p);store.audit('private_activity',{'player':p['id'],'route':route,'args':args,'rewards':awards})

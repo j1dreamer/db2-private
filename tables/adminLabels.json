@@ -14149,13 +14149,13 @@
   },
   "61002": {
     "name": "Mảnh thiên thạch",
-    "description": "Nhận khi phân giải chòm sao, dùng đổi vật phẩm tại cửa hàng chiêm tinh",
+    "description": "Nhận khi phân giải Chòm Sao, dùng đổi vật phẩm tại Shop Chòm Sao",
     "nameSource": "new-vietnamese-translation",
     "descriptionSource": "new-vietnamese-translation"
   },
   "61003": {
-    "name": "Vé quay chiêm tinh",
-    "description": "Dùng để quay chòm sao",
+    "name": "Vé Chiêm Tinh",
+    "description": "Dùng để quay Chiêm Tinh",
     "nameSource": "new-vietnamese-translation",
     "descriptionSource": "new-vietnamese-translation"
   },
@@ -16992,10 +16992,10 @@
     "descriptionSource": "eng-client-vietnamese"
   },
   "724": {
-    "name": "Rương chọn SP · 60 mảnh",
-    "description": "Chọn 1 loại mảnh SP, nhận 60 mảnh mỗi rương. Danh sách theo client X7 Long Chi Đảo #17327.",
+    "name": "Rương tự chọn SP",
+    "description": "Có thể chọn 1 phần thưởng",
     "nameSource": "new-vietnamese-translation",
-    "descriptionSource": "new-vietnamese-translation"
+    "descriptionSource": "eng-client-vietnamese"
   },
   "725": {
     "name": "Rương Chọn Vật Liệu",

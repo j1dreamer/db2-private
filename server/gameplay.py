@@ -70,9 +70,25 @@ def add_reward(player,reward):
     if entity in(1,2):
         from .state import stack_count
         player['topUpPoint']=stack_count(player,1)+stack_count(player,2)
-    return {str(entity):count}
+    return {str(entity)+('_id_'+str(reward['extra']['id']) if entity==351 and reward.get('extra',{}).get('id') in (90000010,90000020,90000030) else ''):count}
 
 def point_default():return {'normalTimes':0,'advancedTimes':0,'dailyNormalUseGemTimes':0,'selectAdvancedIdx':0,'advancedLuck':0,'advancedLuckClassId':1,'advancedSpecialInfo':None}
+
+def pool_role_ids(pool,overrides):
+    """List heroes reachable through the active pool; do not infer odds."""
+    role_ids={r['kindId'] for r in rows('role')}
+    if overrides:return sorted({r['entityId'] for r in overrides if r['weight']>0 and r['entityId'] in role_ids})
+    found=set();visited=set()
+    def visit(class_id):
+        if class_id in visited:return
+        visited.add(class_id)
+        for row in rows('drop'):
+            if row['classId']!=class_id or row['weight']<=0:continue
+            if row['refClassId']:visit(row['refClassId'])
+            elif row['entityId'] in role_ids:found.add(row['entityId'])
+    visit(pool)
+    visit(101 if pool==102 else 201)
+    return sorted(found)
 
 def draw(store,account,mode,count):
     if mode not in ('normal','advanced') or count not in (1,10,100):raise ValueError('Invalid draw')
@@ -91,9 +107,20 @@ def draw(store,account,mode,count):
             player['gem']-=cost;player['costGem']+=cost;point['dailyNormalUseGemTimes']+=count
         else:raise ValueError('Không đủ vé cao cấp')
         previous=point[mode+'Times'];pool=102 if mode=='normal' else [202,203,204][point['selectAdvancedIdx']]
-        overrides=[json.loads(r[0]) for r in store.db.execute('SELECT data FROM pool_entries WHERE pool=?',(pool,))]
+        from .gacha_rotation import entries as current_pool_entries
+        overrides=current_pool_entries(store,pool)
+        from . import summon_wish
+        from . import wish_rotation
+        wish=wish_rotation.effective(store,player) if mode=='advanced' else None
+        wish=wish if wish and wish['enabled'] and wish['classes'] else None
+        target=summon_wish.role_map().get(point.get('advancedLuckClassId')) if wish else None
+        if wish and not target:raise ValueError('Tướng Cầu Nguyện không hợp lệ')
         rewards=[]
         for i in range(count):
+            if wish and summon_wish.decide(wish,point['advancedLuck']):
+                rewards.append({'entityId':target,'count':1,'extra':{'star':3}})
+                point['advancedLuck']=0
+                continue
             if overrides:
                 item=dict(choose(overrides));item.pop('weight',None);rewards.append(item)
             else:
@@ -105,11 +132,18 @@ def draw(store,account,mode,count):
                     branch=next(r['refClassId']for r in rows('drop')if r['classId']==pool and r['refClassId']and any(x['classId']==r['refClassId']and isinstance(x['extra'],dict)and x['extra'].get('star',0)>=3 for x in rows('drop')))
                     rewards.extend(drops(branch))
                 else:rewards.extend(drops((101 if mode=='normal' else 201) if previous+i==0 else pool))
+            if wish:
+                # Normal pool hits also satisfy the wish; do not hide or discard them.
+                classes={r['kindId']:r['classId'] for r in rows('role')}
+                got=any(classes.get(r['entityId'])==point['advancedLuckClassId'] for r in rewards[-1:])
+                point['advancedLuck']=0 if got else min(point['advancedLuck']+1,wish['maxLuck']-1)
         entity_map={}
         for reward in rewards:
             granted=add_reward(player,reward)
             for key,value in granted.items():entity_map[key]=entity_map.get(key,0)+value
-        point[mode+'Times']+=count;store.save(player);store.audit('gacha',{'player':player['id'],'mode':mode,'count':count,'rewards':rewards})
+        point[mode+'Times']+=count
+        if wish:summon_wish.refresh(store,player)
+        store.save(player);store.audit('gacha',{'player':player['id'],'mode':mode,'count':count,'rewards':rewards})
         item_delta={key:player['bag']['items'].get(key) for key in set(before_items)|set(player['bag']['items']) if before_items.get(key)!=player['bag']['items'].get(key)}
         role_delta={key:value for key,value in player['team']['roles'].items() if key not in before_roles}
         return {'code':200,**{key:player[key] for key in ('gem','coin','costGem','point')},'bag':{'items':item_delta,'lastIdx':player['bag']['lastIdx']},'team':{'roles':role_delta},'_temp':{'route':'logic.pointHandler.'+mode,'dropList':rewards,'entityCountMap':entity_map}}
@@ -139,9 +173,14 @@ def select_pool(store,account,action,args):
                 p['gem']-=300;p['costGem']+=300;point['selectAdvancedIdx']=index
         elif action=='selectWishClassId':
             value=args.get('classId')
-            if type(value) is not int or not any(r['classId']==value for r in rows('soul')):raise ValueError('Tướng không hợp lệ')
+            from . import summon_wish
+            from . import wish_rotation
+            wish=wish_rotation.effective(store,p)
+            if not wish['enabled'] or type(value) is not int or value not in wish['classes']:raise ValueError('Tướng Cầu Nguyện không hợp lệ')
             point['advancedLuckClassId']=value
         else:raise ValueError('Thao tác không hợp lệ')
+        from . import summon_wish
+        summon_wish.refresh(store,p)
         store.save(p);store.audit(action,{'player':p['id'],**args})
         return {'code':200,'gem':p['gem'],'costGem':p['costGem'],'point':point,'_temp':{'route':'logic.pointHandler.'+action}}
 

@@ -70,7 +70,8 @@ def simulate(payload):
 _limits=weakref.WeakKeyDictionary()
 async def simulate_async(payload):
     loop=asyncio.get_running_loop()
-    semaphore=_limits.setdefault(loop,asyncio.Semaphore(2))
+    from .battle_runtime import worker_count
+    semaphore=_limits.setdefault(loop,asyncio.Semaphore(worker_count()))
     try:await asyncio.wait_for(semaphore.acquire(),timeout=5)
     except asyncio.TimeoutError as exc:raise ValueError('Server đang kiểm tra nhiều trận; hãy thử lại, kết quả chưa được nhận')from exc
     worker=asyncio.create_task(asyncio.to_thread(simulate,payload))

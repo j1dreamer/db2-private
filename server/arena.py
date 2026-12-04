@@ -146,4 +146,10 @@ async def handle(store,account,route,args):
             if not row:raise ValueError('Báo cáo không thuộc tài khoản')
             temp['report']=json.loads(row['data'])
             if row['mode']in ('teamBattle','prestigeBattle')and str(p['id'])not in (set(temp['report']['attackTeam']['battleTeamMap'])|set(temp['report']['defenseTeam']['battleTeamMap'])):raise ValueError('Báo cáo không thuộc đội của bạn')
-        store.save(p);return delta(before,p,route,temp)
+        store.save(p);result=delta(before,p,route,temp)
+        # The scene can be entered with an incomplete local arena model; send
+        # the authoritative fields even when the database values did not change.
+        if action=='info':
+            result['arena']=copy.deepcopy(p['arena'])
+            result['_temp']['rank']=p['arena']['rank']
+        return result

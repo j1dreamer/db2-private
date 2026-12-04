@@ -21,7 +21,10 @@ class Store:
         CREATE INDEX IF NOT EXISTS event_metrics_window ON event_metrics(player,metric,created);
         CREATE TABLE IF NOT EXISTS activity_claims(player INTEGER REFERENCES players(id),name TEXT NOT NULL,period TEXT NOT NULL,idx INTEGER NOT NULL,PRIMARY KEY(player,name,period,idx));
         CREATE TABLE IF NOT EXISTS event_claims(event TEXT REFERENCES events(id),player INTEGER REFERENCES players(id),PRIMARY KEY(event,player));
+        CREATE TABLE IF NOT EXISTS event_tier_claims(event TEXT REFERENCES events(id),player INTEGER REFERENCES players(id),period TEXT NOT NULL,idx INTEGER NOT NULL,PRIMARY KEY(event,player,period,idx));
         CREATE TABLE IF NOT EXISTS pool_entries(pool INTEGER NOT NULL,entity INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(pool,entity));
+        CREATE TABLE IF NOT EXISTS recruit_periods(name TEXT NOT NULL,period TEXT NOT NULL,end INTEGER NOT NULL,ranking TEXT NOT NULL,settled INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(name,period));
+        CREATE TABLE IF NOT EXISTS recruit_scores(name TEXT NOT NULL,period TEXT NOT NULL,player INTEGER NOT NULL REFERENCES players(id),score INTEGER NOT NULL,PRIMARY KEY(name,period,player));
         CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER REFERENCES accounts(id),event TEXT NOT NULL,data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS chat_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,player INTEGER REFERENCES players(id),kind INTEGER NOT NULL,scope INTEGER NOT NULL,created INTEGER NOT NULL,data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS task_counters(player INTEGER REFERENCES players(id),name TEXT NOT NULL,period TEXT NOT NULL,value INTEGER NOT NULL,PRIMARY KEY(player,name,period));
@@ -72,6 +75,15 @@ class Store:
         CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,created INTEGER NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL);
         ''')
         self.prepare_rules_baseline(path)
+        self.prepare_voucher_pass_code()
+    def prepare_voucher_pass_code(self):
+        from .liveops import put,record
+        if record(self,'starter-pass-code-v1'):return
+        with self.transaction():
+            if record(self,'starter-pass-code-v1'):return
+            created=self.db.execute('INSERT OR IGNORE INTO giftcodes VALUES(?,?,?,?)',('PASS30FREE',0,4102444800,1000000)).rowcount
+            if created:put(self,'giftcode:PASS30FREE',{'enabled':True,'rewards':[],'passDays':30})
+            put(self,'starter-pass-code-v1',{'created':bool(created)})
     def prepare_rules_baseline(self,path):
         """Snapshot existing committed SQLite state before the one-time rules switch."""
         from pathlib import Path
@@ -126,6 +138,8 @@ class Store:
         from .shops import refresh_due
         from .economy import reward_settings
         data['privateVoucherExpiryMinute']=reward_settings(self)['voucherExpiryMinute']
+        from .daily_vouchers import refresh as refresh_daily_vouchers
+        changed=refresh_daily_vouchers(data)or changed
         changed=refresh_due(data,store=self)or changed
         from .tasks import refresh as refresh_tasks
         changed=refresh_tasks(self,data)or changed
@@ -147,6 +161,8 @@ class Store:
         changed=refresh_expedition(data)or changed
         from .commerce import refresh as refresh_commerce
         changed=refresh_commerce(data,self)or changed
+        from .summon_wish import refresh as refresh_summon_wish
+        changed=refresh_summon_wish(self,data)or changed
         from .activities import refresh as refresh_activities
         changed=refresh_activities(self,data)or changed
         from .tournaments import refresh as refresh_tournaments
@@ -208,6 +224,14 @@ class Store:
             data['gem']+=row['gem'];counts={'102':row['gem']}if row['gem']else{}
             from .adventure import grant
             for kind,n in grant(data,config.get('rewards',[])).items():counts[kind]=counts.get(kind,0)+n
+            if config.get('passDays',0):
+                from .state import refresh_time,stack_count
+                from .daily_vouchers import refresh as refresh_daily_vouchers
+                import datetime
+                refresh_time(data);now=time.time();zone=datetime.timezone(datetime.timedelta(hours=7));today=datetime.datetime.fromtimestamp(now,zone).replace(hour=0,minute=0,second=0,microsecond=0)
+                data['privateVoucherPassUntil']=max(today.timestamp(),data.get('privateVoucherPassUntil',0))+config['passDays']*86400
+                previous=stack_count(data,1);refresh_daily_vouchers(data);added=stack_count(data,1)-previous
+                if added:counts['1']=counts.get('1',0)+added
             self.save(data)
             self.audit('redeem',{'player':player,'code':code,'gem':row['gem']})
             return(data,counts)if return_counts else data

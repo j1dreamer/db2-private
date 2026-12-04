@@ -65,6 +65,8 @@ def handle(store,account,route,args):
                 temp.update({'getCoin':amount,'ratio':ratio,'costGem':0 if local_boost else cost})
             refresh_time(p)
         elif action=='signIn':
+            from .liveops import require_open
+            require_open(store,'signIn')
             local_boost=args.get('isAd',False)
             if type(local_boost)is not bool:raise ValueError('Chế độ điểm danh không hợp lệ')
             if local_boost:
