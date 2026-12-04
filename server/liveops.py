@@ -175,6 +175,9 @@ def validate_activity(name,body):
    tiles=options.get('tiles',[])
    if not isinstance(tiles,list)or len(tiles)!=4:raise ValueError('Cần 4 nhóm thưởng ô bàn cờ')
    out['options']={'tiles':[rewards(r)for r in tiles],'lap':rewards(options.get('lap',[]))}
+   if 'rotation' in options:
+    from .dream_rotation import validate as validate_dream_rotation
+    out['options']['rotation']=validate_dream_rotation(options['rotation'])
    for flag in ('linkDiceShop','linkRuins'):
     value=options.get(flag,False)
     if type(value) is not bool:raise ValueError('Thiết lập liên kết sự kiện không hợp lệ')
@@ -196,9 +199,15 @@ def prizes(store,kind=None):
  if not value:value=record(store,'wheel-prizes')
  return [tuple(r)for r in value]if value else PRIZES
 
+def star_sign_milestones():
+ return [[{'entityId':kind,'count':count,'extra':{}} for kind,count in rows] for rows in (
+  ((61003,5),(61001,500)),((61003,8),(61002,1000)),((61003,10),(61001,1500)),((61003,15),(61002,3000)),((61003,20),(61001,5000),(61002,5000)))]
+
 def score_pool(store,name):
  options=configured(store,name).get('options',{})
  if options.get('pool'):return copy.deepcopy(options['pool'])
+ if name=='scorePointStarSign':
+  return [{'entityId':kind,'count':count,'extra':{},'weight':weight} for kind,count,weight in ((61001,200,25),(61002,200,25),(61003,2,5),(61013,1,9),(61023,1,9),(61033,1,9),(61043,1,9),(61053,1,9))]
  from .recruit_reference import pool as reference_pool
  reference=reference_pool(name)
  if reference:return reference
@@ -252,7 +261,11 @@ def apply(store,p):
    target['rewards'][0]['dropListDesc']=target['selectDropListDescs'][selected]
   if name=='dream'and options:
    from .activities import EVENT_TILES
-   target['fillReward']=desc(options['lap']);target['rewardMap']={str(i):'event'if i in EVENT_TILES else desc(options['tiles'][(i-1)%4])for i in range(1,59)}
+   tiles=options['tiles']
+   if [desc(row) for row in tiles]==['101x5000','20001x5','93x10','23001x5']:
+    from .item_actions import description
+    tiles=[description(x) for x in ('333x1','50670x10','50680x10','50320x10')]
+   target['fillReward']=desc(options['lap']);target['rewardMap']={str(i):'event'if i in EVENT_TILES else desc(tiles[(i-1)%4])for i in range(1,59)}
    target['rewardMap'].update({key:'event'if value=='event'else desc(value)for key,value in options.get('board',{}).items()})
  # Old custom DTOs are removed with a tombstone by state.delta when disabled/deleted.
  for key in p.get('privateManagedEventIds',[]):maps.pop(key,None)

@@ -93,12 +93,15 @@ def refresh(store,p):
         from .recruit_reference import SCORES as RECRUIT_X7_SCORES, milestones as recruit_milestones
         scores=RECRUIT_X7_SCORES if name in ('scorePoint2','scorePoint3') else SCORES
         boxes=[liveops.desc(row) for row in recruit_milestones(name)] if name in ('scorePoint2','scorePoint3') else BOXES
+        if name=='scorePointStarSign':boxes=[liveops.desc(row) for row in liveops.star_sign_milestones()]
         value=weekly['score'].get(name,0);info[name]={'activityName':name,'score':value,'receivedScoreMap':weekly['boxes'].get(name,{}),'isReset':False,'activityItem':{'name':name,'desc':'Private score draw','costMoneyId':cost,'rdDropListDesc':pool_desc,'needScoresDesc':json.dumps(scores),'boxDropListDescs':boxes,'start_time':ws,'end_time':we,'rewards':[]}}
         if name in RECRUIT_TICKETS or name=='scorePointStarSign':info[name]['activityItem']['rdDropListDesc']=','.join(liveops.desc([r])+'_W'+str(r['weight']) for r in liveops.score_pool(store,name))
         p.setdefault('rankScores',{})[name+'_score']=value
     p['rankScores']['sp_wish_times']=weekly['spTimes']
-    dream=weekly['dream'];p['activity']['dream']={**dream,'activityItem':{'start_time':ws,'end_time':we,'fillReward':'93x100','rewardMap':{str(i):'event'if i in EVENT_TILES else ['101x5000','20001x5','93x10','23001x5'][(i-1)%4]for i in range(1,59)}}}
+    dream=weekly['dream'];p['activity']['dream']={**dream,'activityItem':{'start_time':ws,'end_time':we,'fillReward':'93x100','rewardMap':{str(i):'event'if i in EVENT_TILES else ['333x1','50670x10','50680x10','50320x10'][(i-1)%4]for i in range(1,59)}}}
     liveops.apply(store,p)
+    from .dream_rotation import apply as apply_dream_rotation
+    apply_dream_rotation(store,p)
     if liveops.configured(store,'dream').get('options',{}).get('linkDiceShop') and liveops.is_open(store,'dream'):
         from .economy import goods,active
         offers=goods(store);rows=[];reached={};purchases=p.get('privateCommerce',{}).get('counts',{})
