@@ -1,6 +1,7 @@
-//! Restricted activity reward claims: activity points and recurring rewards.
+//! Restricted activity reward claims: activity points, weekly login, recurring rewards.
 use crate::{
-    activity_config, activity_daily, activity_repeat, drops, rewards::Rewards, storage::WriteError,
+    activity_config, activity_daily, activity_login, activity_repeat, drops, rewards::Rewards,
+    storage::WriteError,
 };
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::{json, Map, Value};
@@ -49,6 +50,17 @@ pub fn refresh(tx: &Transaction<'_>, player: &mut Value, now: i64) -> Result<(),
     activity_daily::refresh(player, now, cycle).map_err(|_| WriteError::Rejected)?;
     activity_config::apply_task_active(player, &config(tx, "task_active")?, now)
         .map_err(|_| WriteError::Rejected)?;
+    activity_login::refresh(player, now).map_err(|_| WriteError::Rejected)?;
+    activity_config::apply_login(player, &config(tx, "privateLogin")?, now)
+        .map_err(|_| WriteError::Rejected)?;
+    if player["activity"]["map"]["privateLogin"]["start_time"] == 0
+        && player["activity"]["map"]["privateLogin"]["end_time"] == 1
+    {
+        player["activity"]["map"]
+            .as_object_mut()
+            .ok_or(WriteError::Rejected)?
+            .shift_remove("privateLogin");
+    }
     activity_repeat::refresh(player, now).map_err(|_| WriteError::Rejected)?;
     activity_config::apply_repeat(player, &config(tx, "endless_reward")?, now)
         .map_err(|_| WriteError::Rejected)
@@ -82,7 +94,7 @@ pub fn claim(
     for (name, index) in names.iter().zip(indices) {
         let name = name
             .as_str()
-            .filter(|n| matches!(*n, "task_active" | "endless_reward"))
+            .filter(|n| matches!(*n, "task_active" | "privateLogin" | "endless_reward"))
             .ok_or(WriteError::Rejected)?;
         let index = match index {
             Value::Number(n) => n.as_u64(),
@@ -110,7 +122,7 @@ pub fn claim(
             return Err(WriteError::Rejected);
         }
         entries.extend(drops::description(&row["dropListDesc"]).map_err(|_| WriteError::Rejected)?);
-        let period = if name == "task_active" {
+        let period = if name != "endless_reward" {
             panel["privateClaimPeriod"]
                 .as_str()
                 .ok_or(WriteError::Rejected)?
@@ -131,12 +143,12 @@ pub fn claim(
             "INSERT INTO activity_claims(player,name,period,idx) VALUES(?1,?2,?3,?4)",
             params![id, name, period, *index as i64],
         )?;
-        if name == "task_active" {
+        if name != "endless_reward" {
             let claims = player["privateActivities"]["claims"]
                 .as_object_mut()
                 .ok_or(WriteError::Rejected)?;
             let activity = claims
-                .entry("task_active")
+                .entry(name.clone())
                 .or_insert_with(|| json!({}))
                 .as_object_mut()
                 .ok_or(WriteError::Rejected)?;

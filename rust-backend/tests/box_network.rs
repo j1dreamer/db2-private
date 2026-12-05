@@ -1589,6 +1589,92 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         refreshed["activity"]["map"]["endless_reward"]["rewards"][1]["dropListDesc"],
         "121x2"
     );
+    // Weekly login claims retain separate standard and advanced milestones.
+    let mut login_cfg = json!({"enabled":true,"rewards":[[{"entityId":121,"count":5,"extra":{}}],[],[],[],[],[],[],[{"entityId":121,"count":2,"extra":{}}]]});
+    db.execute(
+        "INSERT INTO ops_records VALUES('activity:privateLogin',?1,1,0)",
+        [login_cfg.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            57,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["privateLogin","privateLogin"],"rewardIdxs":[0,1]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM activity_claims WHERE name='privateLogin'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    ws.send(Message::Binary(
+        request(
+            58,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["privateLogin","privateLogin"],"rewardIdxs":[0,7]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let login = recv(&mut ws).await;
+    assert_eq!(login["code"], 200);
+    assert_eq!(login["_temp"]["entityCountMap"]["121"], 7);
+    assert_eq!(
+        login["activity"]["map"]["privateLogin"]["rewards"][0]["status"],
+        3
+    );
+    assert_eq!(
+        login["activity"]["map"]["privateLogin"]["rewards"][7]["status"],
+        3
+    );
+    ws.send(Message::Binary(
+        request(
+            59,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["privateLogin"],"rewardIdxs":[0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    login_cfg["enabled"] = json!(false);
+    db.execute(
+        "UPDATE ops_records SET data=?1 WHERE key='activity:privateLogin'",
+        [login_cfg.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            60,
+            "logic.playerHandler.updateRepeatReceiveActivityTime",
+            json!({}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let hidden = recv(&mut ws).await;
+    assert!(hidden["activity"]["map"].get("privateLogin").is_none());
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM activity_claims WHERE name='privateLogin'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        2
+    );
     ws.close(None).await.unwrap();
     task.abort();
 }

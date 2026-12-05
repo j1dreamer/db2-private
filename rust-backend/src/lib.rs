@@ -282,3 +282,5 @@ pub mod activity_daily;
 pub mod activity_config;
 
 pub mod activity_task_claim;
+
+pub mod activity_login;

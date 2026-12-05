@@ -38,6 +38,10 @@ pub fn apply_task_active(
     apply_panel(player, config, now_ms, "task_active")
 }
 
+pub fn apply_login(player: &mut Value, config: &Value, now_ms: i64) -> Result<(), ConfigError> {
+    apply_panel(player, config, now_ms, "privateLogin")
+}
+
 pub fn apply_repeat(player: &mut Value, config: &Value, now_ms: i64) -> Result<(), ConfigError> {
     apply_panel(player, config, now_ms, "endless_reward")
 }
@@ -127,7 +131,10 @@ fn apply_panel(
             }
         }
     }
-    if let Some(needs) = config.get("tierNeeds").filter(|_| name == "task_active") {
+    if let Some(needs) = config
+        .get("tierNeeds")
+        .filter(|_| name == "task_active" || name == "privateLogin")
+    {
         for (i, need) in needs
             .as_array()
             .ok_or(ConfigError::Invalid)?
