@@ -29,6 +29,7 @@ fn hp_pct(c: &mut Value, events: &mut Vec<Value>) -> Result<(), StaticError> {
     events.push(json!(["hpPct"]));
     Ok(())
 }
+#[derive(Clone)]
 pub struct StaticEffect {
     pub id: u64,
     pub data: Value,

@@ -256,3 +256,5 @@ pub mod combat_remove_effect;
 pub mod combat_helper;
 
 pub mod combat_status_activation;
+
+pub mod combat_static_lifecycle;
