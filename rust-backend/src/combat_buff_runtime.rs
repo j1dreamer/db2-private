@@ -1,6 +1,7 @@
 //! Restricted scheduler integration for status and numeric buffs. It is not a
 //! full battle replay and rejects callbacks that need other combat subsystems.
 use crate::{
+    combat_activate::ActivationSequence,
     combat_buff_battle::BuffBattle,
     combat_periodic_energy::PeriodicEnergy,
     combat_scheduler::{CombatScheduler, SchedulerError},
@@ -42,6 +43,128 @@ impl BuffRuntime {
     }
     pub fn set_auto(&mut self, enabled: bool) {
         self.auto = enabled;
+    }
+    /// Activate status, numeric and periodic-energy effects in original order.
+    /// The entire batch is rolled back if an unsupported callback is encountered.
+    pub fn activate_mixed(
+        &mut self,
+        entities: &mut Vec<Value>,
+        target: i64,
+        attacker: i64,
+        defs: Vec<Value>,
+        skill: Value,
+        level: Value,
+        rolls: &[f64],
+    ) -> Result<Value, BuffRuntimeError> {
+        if entities
+            .iter()
+            .filter(|e| e["entityId"].as_i64() == Some(target))
+            .count()
+            != 1
+            || entities
+                .iter()
+                .filter(|e| e["entityId"].as_i64() == Some(attacker))
+                .count()
+                != 1
+        {
+            return Err(BuffRuntimeError::Invalid);
+        }
+        let mut state = self.clone();
+        let mut copy = entities.clone();
+        let mut recipient = target;
+        let mut used = 0usize;
+        let mut groups = serde_json::Map::new();
+        let mut events = Vec::new();
+        for definition in defs {
+            let result = if definition["type"] == 3 {
+                let target_entity = copy
+                    .iter()
+                    .find(|e| e["entityId"].as_i64() == Some(recipient))
+                    .ok_or(BuffRuntimeError::Invalid)?
+                    .clone();
+                let attacker_entity = copy
+                    .iter()
+                    .find(|e| e["entityId"].as_i64() == Some(attacker))
+                    .ok_or(BuffRuntimeError::Invalid)?
+                    .clone();
+                let mut sequence = ActivationSequence::new(
+                    target_entity,
+                    attacker_entity,
+                    vec![definition],
+                    skill.clone(),
+                    level.clone(),
+                    state.battle.next_id,
+                )
+                .map_err(|_| BuffRuntimeError::Battle)?;
+                let roll = if sequence
+                    .needs_roll()
+                    .map_err(|_| BuffRuntimeError::Battle)?
+                {
+                    let r = *rolls.get(used).ok_or(BuffRuntimeError::Invalid)?;
+                    used += 1;
+                    Some(r)
+                } else {
+                    None
+                };
+                let command = sequence.step(roll).map_err(|_| BuffRuntimeError::Battle)?;
+                let output = sequence.finish().map_err(|_| BuffRuntimeError::Battle)?;
+                if let Some(command) = command {
+                    let owner = command[2].as_i64().ok_or(BuffRuntimeError::Invalid)?;
+                    let id = state.add_periodic(&copy, owner, attacker, command[4].clone())?;
+                    if command[1].as_u64() != Some(id) {
+                        return Err(BuffRuntimeError::Invalid);
+                    }
+                } else {
+                    state.battle.next_id =
+                        output["nextId"].as_u64().ok_or(BuffRuntimeError::Invalid)?;
+                }
+                output
+            } else {
+                let output = state.activate(
+                    &mut copy,
+                    recipient,
+                    attacker,
+                    vec![definition],
+                    skill.clone(),
+                    level.clone(),
+                    &rolls[used..],
+                )?;
+                used += output["rollsUsed"]
+                    .as_u64()
+                    .ok_or(BuffRuntimeError::Invalid)? as usize;
+                events.extend(
+                    output["events"]
+                        .as_array()
+                        .ok_or(BuffRuntimeError::Invalid)?
+                        .iter()
+                        .cloned(),
+                );
+                output
+            };
+            recipient = result["recipient"]
+                .as_i64()
+                .ok_or(BuffRuntimeError::Invalid)?;
+            for (key, value) in result["buffInfos"]
+                .as_object()
+                .ok_or(BuffRuntimeError::Invalid)?
+            {
+                groups
+                    .entry(key.clone())
+                    .or_insert_with(|| json!([]))
+                    .as_array_mut()
+                    .ok_or(BuffRuntimeError::Invalid)?
+                    .extend(
+                        value
+                            .as_array()
+                            .ok_or(BuffRuntimeError::Invalid)?
+                            .iter()
+                            .cloned(),
+                    );
+            }
+        }
+        *self = state;
+        *entities = copy;
+        Ok(json!({"recipient":recipient,"buffInfos":groups,"events":events,"rollsUsed":used}))
     }
     fn consume(&mut self, events: &Value) -> Result<(), BuffRuntimeError> {
         for e in events.as_array().ok_or(BuffRuntimeError::Invalid)? {
