@@ -36,6 +36,7 @@ pub mod map_rewards;
 pub mod network;
 pub mod player_ops;
 pub mod progression;
+pub mod rank;
 pub mod rewards;
 pub mod role_evolution;
 pub mod role_recalc;

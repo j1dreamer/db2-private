@@ -326,6 +326,21 @@ async fn connection(
                             .await
                             .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý chat"}))
                         }
+                        "logic.rankHandler.top50" | "logic.rankHandler.arenaTop50"
+                            if uid.is_some() && selected.is_some() =>
+                        {
+                            let db = state.database.clone();
+                            let player_id = selected.unwrap();
+                            let route = req.route.clone();
+                            let args = req.body.clone();
+                            tokio::task::spawn_blocking(move || {
+                                crate::rank::query(&db, player_id, &route, &args).unwrap_or_else(
+                                    |_| json!({"code":500,"msg":"Không thể tải xếp hạng"}),
+                                )
+                            })
+                            .await
+                            .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể tải xếp hạng"}))
+                        }
                         "logic.playerHandler.useItem"
                         | "logic.playerHandler.selectBoxReward"
                         | "logic.playerHandler.selectBoxReward2"

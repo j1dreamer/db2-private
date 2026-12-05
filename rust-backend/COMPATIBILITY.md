@@ -33,6 +33,7 @@ Capsule reset, save and composition, and star-sign upgrade and decomposition,
 are supported in the harness, along with validated inventory sales.
 Mailbox reading and reward claims, and transactional sending, are available in the harness. The local harness delivers onNewMail and onChat notifications to connected sessions.
 World, guild, and cross-server chat history and sends are connected, including channel scope, rate limits, message validation, VIP/level gating, and durable notification delivery. Online-time accrual is also connected through `incOnlineTime`.
+`top50` and `arenaTop50` now read persisted player progress and arena scores through a read-only Rust route.
 Player rename, including free first rename and Unicode-aware uniqueness, is available in the harness.
 Daily and pass voucher refresh is included on player entry and supported game RPCs. Gift-code redemption and pass activation are available in the harness.
 The activity-point, weekly login, VIP, Dreamland mission, card, save-gem, selectable and recurring-reward panels and their configured reward claims are supported in the harness. The recurring refresh RPC only rebuilds these panels; other activity panels and claim types remain unported.
