@@ -89,8 +89,13 @@ def patch_client(text,source,server):
     text=fix_sp_wish_icon(text)
     from tools.home_client_fixes import guard_home_repeat_callback,fix_home_optional_buttons
     text=fix_home_optional_buttons(guard_home_repeat_callback(text))
+    start=text.index('pointScene: [ function(');end=text.index('cc._RF.pop();',start);part=text[start:end]
+    old='r.addRewardEffectPanel(e._temp.entityCountMap);'
+    if part.count(old)!=1:raise ValueError('Unexpected hundred-draw reward panel')
+    text=text[:start]+part.replace(old,'window.DB2PrivateSummon.showHundredRewards(e);',1)+text[end:]
     settings='window.DB2_PRIVATE_UI_LOCALES='+json.dumps(json.loads((Path(__file__).resolve().parents[1]/'tables/localization/private-ui.json').read_text()),ensure_ascii=False,separators=(',',':'))+';\n'+(Path(__file__).parent/'private_i18n.js').read_text()+'\n'+(Path(__file__).parent/'private_ui.js').read_text()+'\n'+(Path(__file__).parent/'private_connection.js').read_text()+'\n'+(Path(__file__).parent/'private_font.js').read_text()+'\n'+(Path(__file__).parent/'private_settings.js').read_text()
     settings+='\n'+(Path(__file__).parent/'private_runtime.js').read_text()
+    settings+='\n'+(Path(__file__).parent/'private_next.js').read_text()+'\n'+(Path(__file__).parent/'private_summon.js').read_text()
     settings+='\n'+(Path(__file__).parent/'private_auto.js').read_text()
     settings+='\n'+(Path(__file__).parent/'private_gm.js').read_text()
     settings+='\n'+(Path(__file__).parent/'private_box.js').read_text()

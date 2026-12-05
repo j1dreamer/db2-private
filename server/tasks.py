@@ -97,7 +97,11 @@ def handle(store,account,route,args):
             rewards=grant(p,entries);points=(row.get('activePoint')or 0)*(2 if local_boost else 1)
             p['task']['dailyActivePoint']+=points;p['task']['weeklyActivePoint']+=points;p['task']['achievementPoint']+=row.get('achievementPoint')or 0
         else:
-            typ=args.get('type');point=integer(args.get('point'),'Mốc hoạt động',1,100000)
+            typ=args.get('type');point=args.get('point')
+            # The native task panel takes milestone keys from an object, so it
+            # sends canonical decimal strings such as "30" over the game socket.
+            if isinstance(point,str) and len(point)<=6 and point.isascii() and point.isdigit() and str(int(point))==point:point=int(point)
+            point=integer(point,'Mốc hoạt động',1,100000)
             if typ not in ('daily','weekly'):raise ValueError('Loại hoạt động không hợp lệ')
             from .economy import daily_active_rewards
             reward=daily_active_rewards(store).get(str(point)) if typ=='daily' else description(constants('server.TASK.CONSTS.ACTIVE_REWARD_MAP')[typ].get(str(point),''));claimed=p['task']['receivedPointMap'][typ]
