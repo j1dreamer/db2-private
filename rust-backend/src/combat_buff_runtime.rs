@@ -21,6 +21,7 @@ enum Callback {
     Delay(u64),
     Periodic(u64),
     Expire(u64),
+    SpecialExpire(u64),
 }
 #[derive(Clone)]
 struct PeriodicEntry {
@@ -34,6 +35,7 @@ struct SpecialEntry {
     owner: i64,
     name: String,
     data: Value,
+    expiry: Option<u64>,
 }
 fn sync_group(
     groups: &mut HashMap<i64, Vec<String>>,
@@ -165,7 +167,9 @@ impl BuffRuntime {
                         }
                         state.periodic.remove(&id);
                     }
-                } else if kind != 4 {
+                } else if kind == 4 {
+                    state.clear_special(&mut copy, id)?;
+                } else {
                     let actions = state
                         .battle
                         .clear_exact(&mut copy, owner, kind, id)
@@ -267,7 +271,7 @@ impl BuffRuntime {
                         state.add_periodic(&copy, owner, attacker, command[4].clone())?
                     } else {
                         let (id, actions) =
-                            state.add_remove_special(&mut copy, owner, command[4].clone())?;
+                            state.add_special(&mut copy, owner, command[4].clone())?;
                         events.extend(actions);
                         id
                     };
@@ -333,7 +337,7 @@ impl BuffRuntime {
             let buff = e[2].as_u64().ok_or(BuffRuntimeError::Invalid)?;
             let action = &e[3];
             // Presentation-only MP notification remains in the returned events.
-            if action[0] == "setMp" {
+            if action[0] == "setMp" || action[0] == "setCurSkill" {
                 continue;
             }
             let local = action[1].as_u64().ok_or(BuffRuntimeError::Invalid)?;
@@ -443,20 +447,68 @@ impl BuffRuntime {
         *entities = copy;
         Ok(result)
     }
-    fn add_remove_special(
+    fn clear_special(
+        &mut self,
+        entities: &mut Vec<Value>,
+        id: u64,
+    ) -> Result<(), BuffRuntimeError> {
+        let entry = match self.special.get(&id).cloned() {
+            Some(e) => e,
+            None => return Ok(()),
+        };
+        let Some(timer) = entry.expiry else {
+            return Ok(());
+        };
+        let index = entities
+            .iter()
+            .position(|e| e["entityId"].as_i64() == Some(entry.owner))
+            .ok_or(BuffRuntimeError::Invalid)?;
+        let key = match entry.name.as_str() {
+            "unDizziness" => "unDizzinessRate",
+            "unSilence" => "unSilenceRate",
+            "unConfused" => "unConfusedRate",
+            _ => return Err(BuffRuntimeError::Unsupported),
+        };
+        let value = entities[index][key]
+            .as_f64()
+            .ok_or(BuffRuntimeError::Invalid)?;
+        entities[index][key] = json!(value - 1.0);
+        self.scheduler.cancel(timer);
+        self.callbacks.remove(&timer);
+        self.special.remove(&id);
+        self.drop_empty_group(entry.owner, &entry.name);
+        Ok(())
+    }
+    fn add_special(
         &mut self,
         entities: &mut Vec<Value>,
         owner: i64,
         data: Value,
     ) -> Result<(u64, Vec<Value>), BuffRuntimeError> {
+        let name = data["effect"]
+            .as_str()
+            .ok_or(BuffRuntimeError::Invalid)?
+            .to_owned();
         if data["type"] != 4
-            || data["effect"] != "removeBuff"
-            || data["timeout"].as_f64() != Some(0.0)
+            || !matches!(
+                name.as_str(),
+                "removeBuff" | "unDizziness" | "unSilence" | "unConfused"
+            )
             || crate::combat_truth::truth(&data["extra"]["useActivateIds"])
             || crate::combat_truth::truth(&data["extra"]["clearActivateIds"])
         {
             return Err(BuffRuntimeError::Unsupported);
         }
+        let timeout = data["timeout"]
+            .as_f64()
+            .filter(|v| v.is_finite())
+            .ok_or(BuffRuntimeError::Invalid)?;
+        if name == "removeBuff" && timeout > 0.0 {
+            return Err(BuffRuntimeError::Unsupported);
+        }
+        let overlap = data["overlapTimes"]
+            .as_u64()
+            .ok_or(BuffRuntimeError::Invalid)? as usize;
         if entities
             .iter()
             .filter(|e| e["entityId"].as_i64() == Some(owner))
@@ -465,10 +517,6 @@ impl BuffRuntime {
         {
             return Err(BuffRuntimeError::Invalid);
         }
-        let name = data["effect"]
-            .as_str()
-            .ok_or(BuffRuntimeError::Invalid)?
-            .to_owned();
         if self
             .periodic
             .values()
@@ -483,6 +531,21 @@ impl BuffRuntime {
         }
         let mut state = self.clone();
         let mut copy = entities.clone();
+        let mut matching: Vec<u64> = state
+            .special
+            .iter()
+            .filter_map(|(id, p)| {
+                if p.owner == owner && p.name == name {
+                    Some(*id)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        matching.sort_unstable();
+        if matching.len() > overlap {
+            state.clear_special(&mut copy, matching[0])?;
+        }
         let id = state.battle.next_id;
         state.battle.next_id = id.checked_add(1).ok_or(BuffRuntimeError::Invalid)?;
         state.append_group(owner, &name);
@@ -490,11 +553,56 @@ impl BuffRuntime {
             id,
             SpecialEntry {
                 owner,
-                name,
+                name: name.clone(),
                 data: data.clone(),
+                expiry: None,
             },
         );
-        let events = state.remove_effect_callback(&mut copy, owner, &data)?;
+        let events = if name == "removeBuff" {
+            state.remove_effect_callback(&mut copy, owner, &data)?
+        } else {
+            let (key, control) = match name.as_str() {
+                "unDizziness" => ("unDizzinessRate", "dizziness"),
+                "unSilence" => ("unSilenceRate", "silence"),
+                _ => ("unConfusedRate", "confused"),
+            };
+            if state
+                .periodic
+                .values()
+                .any(|p| p.owner == owner && p.name == control)
+                || state
+                    .special
+                    .values()
+                    .any(|p| p.owner == owner && p.name == control)
+            {
+                return Err(BuffRuntimeError::Unsupported);
+            }
+            let index = copy
+                .iter()
+                .position(|e| e["entityId"].as_i64() == Some(owner))
+                .ok_or(BuffRuntimeError::Invalid)?;
+            let value = copy[index][key].as_f64().ok_or(BuffRuntimeError::Invalid)?;
+            copy[index][key] = json!(value + 1.0);
+            let actions = state
+                .battle
+                .clear_status_group(&mut copy, owner, control)
+                .map_err(|_| BuffRuntimeError::Battle)?;
+            state.consume(&json!(actions))?;
+            state.drop_empty_group(owner, control);
+            actions
+        };
+        if timeout > 0.0 {
+            let timer = state
+                .scheduler
+                .schedule(timeout, false)
+                .map_err(|_| BuffRuntimeError::Timer)?;
+            state.callbacks.insert(timer, Callback::SpecialExpire(id));
+            state
+                .special
+                .get_mut(&id)
+                .ok_or(BuffRuntimeError::Invalid)?
+                .expiry = Some(timer);
+        }
         *self = state;
         *entities = copy;
         Ok((id, events))
@@ -635,7 +743,7 @@ impl BuffRuntime {
         let local = &mut state.local;
         let callbacks = &mut state.callbacks;
         let periodic = &mut state.periodic;
-        let special = &state.special;
+        let special = &mut state.special;
         let groups = &mut state.groups;
         let auto = state.auto;
         state
@@ -737,6 +845,23 @@ impl BuffRuntime {
                             scheduler.cancel(id);
                             callbacks.remove(&id);
                         }
+                    }
+                    Callback::SpecialExpire(buff) => {
+                        callbacks.remove(&id);
+                        let entry = special.remove(&buff).ok_or(SchedulerError::Invalid)?;
+                        let index = copy
+                            .iter()
+                            .position(|e| e["entityId"].as_i64() == Some(entry.owner))
+                            .ok_or(SchedulerError::Invalid)?;
+                        let key = match entry.name.as_str() {
+                            "unDizziness" => "unDizzinessRate",
+                            "unSilence" => "unSilenceRate",
+                            "unConfused" => "unConfusedRate",
+                            _ => return Err(SchedulerError::Invalid),
+                        };
+                        let value = copy[index][key].as_f64().ok_or(SchedulerError::Invalid)?;
+                        copy[index][key] = json!(value - 1.0);
+                        sync_group(groups, battle, periodic, special, entry.owner, &entry.name);
                     }
                 }
                 Ok(())

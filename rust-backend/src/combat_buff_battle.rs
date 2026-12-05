@@ -415,6 +415,40 @@ impl BuffBattle {
         *entities = copy;
         Ok(events)
     }
+    /// Clear one status group, rejecting other effect families and callbacks
+    /// requiring target selection or movement from the full battle engine.
+    pub fn clear_status_group(
+        &mut self,
+        entities: &mut Vec<Value>,
+        owner: i64,
+        name: &str,
+    ) -> Result<Vec<Value>, BuffBattleError> {
+        let i = idx(entities, owner)?;
+        if self
+            .numeric
+            .get(&owner)
+            .is_some_and(|e| contains(Some(e.snapshot()), &json!(name)))
+        {
+            return Err(BuffBattleError::Unsupported);
+        }
+        let mut state = self.clone();
+        let mut copy = entities.clone();
+        let mut out = Vec::new();
+        if let Some(e) = state.status.get_mut(&owner) {
+            let mut actions = Vec::new();
+            e.clear_group(&mut copy[i], name, &mut actions)
+                .map_err(|_| BuffBattleError::Effect)?;
+            for action in actions {
+                if action[0] != "clearTimeout" && action[0] != "setCurSkill" {
+                    return Err(BuffBattleError::Unsupported);
+                }
+                out.push(json!([owner, 1, 0, action]));
+            }
+        }
+        *self = state;
+        *entities = copy;
+        Ok(out)
+    }
 }
 #[cfg(test)]
 mod tests {
