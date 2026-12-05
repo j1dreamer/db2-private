@@ -46,7 +46,7 @@ Star Sign and the Frieza, X7 Black Goku and Goku Saiyan score draws and mileston
 The commerce catalog refresh (`topUpGoodsList`), standard exchange, exchange2/exchange4 catalogs, private ticket/resource exchanges, guild/Dreamland exchange-map purchases and SP-banner exchange are available in the harness, including banner-specific limits, recent-SP title rows, web edits and per-period counters. Remaining commerce RPCs are not ported.
 Base private goods, card catalogs and event offer shops are available in the harness. SP banner goods remain unported and fail closed.
 Event offer selection, recruitment-linked default shops, purchases, free claims, rotation and limits are available in the harness. Supported offer and activity claims can be combined atomically; other activity types remain unported.
-Standard shop purchases and explicit refreshes are connected, including stored economy edits, weighted stock selection, refresh fees, currency checks, VIP/level gates, limited stock, reward grants and purchase audit. Automatic stock rotation on player entry is not ported yet.
+Standard shop purchases, explicit refreshes and entry-time stock rotation are connected, including stored economy edits, weighted selection, refresh fees, currency checks, VIP/level gates, limited stock, reward grants and purchase audit. Sales remain consumed if an admin changes stock settings within the same time slot.
 Other profile refreshes, offline automation, and other inventory operations are
 not ported, so these test RPCs are not production-ready.
 

@@ -1162,6 +1162,7 @@ fn experimental_player_entry(
         if p["activity"]["map"].is_object() {let offers=crate::goods_catalog::load(tx,now).map_err(|_|WriteError::Rejected)?;crate::goods_catalog::refresh(p,&offers,now).map_err(|_|WriteError::Rejected)?;}
         if p["activity"]["map"].is_object() && p["task"]["dailyActivePoint"].is_i64() {if let Some(rewards)=rewards {crate::offer_catalog::refresh_all(tx,p,rewards,now)?;}}
         if p["activity"].is_object() {let cfg=crate::exchange_catalog::load(tx).map_err(|_|WriteError::Rejected)?;crate::exchange_catalog::refresh(p,&cfg,now).map_err(|_|WriteError::Rejected)?;}
+        if let Some(rewards) = rewards {crate::shop_refresh::refresh_due(tx,rewards,p,now)?;}
         p["atime"]=json!(now);p["privateOnlineClock"]=json!(now);
         let extra=p.get_mut("extra").and_then(Value::as_object_mut).ok_or(WriteError::InvalidProfile)?;extra.insert("serverTime".into(),json!(now));extra.insert("serverTimeStr".into(),json!(formatted));
         let mut view=p.clone();let server=p.get("serverId").and_then(Value::as_i64).ok_or(WriteError::InvalidProfile)?;let guild=p.get("guildId").and_then(Value::as_i64).ok_or(WriteError::InvalidProfile)?;

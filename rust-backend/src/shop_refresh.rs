@@ -105,6 +105,108 @@ fn stock(player: &Value, kind: i64, rows: &[Value]) -> Result<Value, WriteError>
     Ok(Value::Object(out))
 }
 
+/// Initialize and rotate persisted shop stock on player entry. Sales remain
+/// consumed across an admin edit when the current time slot has not changed.
+pub fn refresh_due(
+    tx: &Transaction<'_>,
+    rewards: &Rewards,
+    player: &mut Value,
+    now: i64,
+) -> Result<bool, WriteError> {
+    let mut changed = false;
+    if player
+        .get("privateShopStockVersion")
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
+        == 0
+    {
+        let mut goods = Map::new();
+        let mut slots = Map::new();
+        let mut refresh_times = Map::new();
+        for kind in 1..=14 {
+            let config = settings(tx, kind, rewards)?;
+            let rows = shop_rows(kind, &config, rewards);
+            goods.insert(kind.to_string(), stock(player, kind, &rows)?);
+            slots.insert(kind.to_string(), json!(slot(kind, &config, now)?));
+            refresh_times.insert(kind.to_string(), json!(0));
+        }
+        player["shop"]["goodsMap"] = Value::Object(goods);
+        player["shop"]["refreshTimesMap"] = Value::Object(refresh_times);
+        player["privateShopSlots"] = Value::Object(slots);
+        player["privateShopStockVersion"] = json!(1);
+        player["privateShopConfigStamps"] = json!({});
+        changed = true;
+    }
+    for kind in 1..=14 {
+        let key = kind.to_string();
+        let config = settings(tx, kind, rewards)?;
+        let next_slot = slot(kind, &config, now)?;
+        let prior_slot = player["privateShopSlots"][&key]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
+        let version: i64 = tx
+            .query_row(
+                "SELECT version FROM ops_records WHERE key=?1",
+                [format!("economy:shop:{kind}")],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        let stamp = version.to_string();
+        if prior_slot == next_slot
+            && player["privateShopConfigStamps"][&key].as_str() == Some(&stamp)
+        {
+            continue;
+        }
+        let same_slot = prior_slot == next_slot;
+        let rows = shop_rows(kind, &config, rewards);
+        let mut source_groups = std::collections::HashMap::new();
+        for row in &rows {
+            if let (Some(id), Some(group)) = (row["kindId"].as_i64(), row.get("group")) {
+                source_groups.insert(id.to_string(), group.clone());
+            }
+        }
+        let prior = player["shop"]["goodsMap"][&key]
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        let mut bought = std::collections::HashSet::new();
+        if same_slot {
+            for (id, item) in &prior {
+                if item["isSaleOut"].as_bool().unwrap_or(false) {
+                    let group = item
+                        .get("privateGroup")
+                        .cloned()
+                        .or_else(|| source_groups.get(id).cloned());
+                    if let Some(group) = group {
+                        bought.insert(group.to_string());
+                    }
+                }
+            }
+        }
+        let mut fresh = stock(player, kind, &rows)?;
+        if let Some(items) = fresh.as_object_mut() {
+            for (id, item) in items {
+                let was_sold = prior
+                    .get(id)
+                    .is_some_and(|old| old["isSaleOut"].as_bool().unwrap_or(false));
+                let group_sold = item
+                    .get("privateGroup")
+                    .is_some_and(|g| bought.contains(&g.to_string()));
+                if same_slot && (was_sold || group_sold) {
+                    item["isSaleOut"] = json!(true);
+                }
+            }
+        }
+        player["shop"]["goodsMap"][&key] = fresh;
+        player["privateShopSlots"][&key] = json!(next_slot);
+        player["privateShopConfigStamps"][&key] = json!(stamp);
+        changed = true;
+    }
+    Ok(changed)
+}
+
 fn slot(kind: i64, config: &Value, now: i64) -> Result<String, WriteError> {
     let hours = config["hours"]
         .as_array()
@@ -227,6 +329,26 @@ mod tests {
             .unwrap()
             .is_empty());
         assert!(player["privateShopSlots"]["1"].as_str().is_some());
+        tx.rollback().unwrap();
+    }
+
+    #[test]
+    fn entry_rotation_initializes_stock_once_and_skips_an_unchanged_slot() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tables");
+        let rewards = Rewards::load(&root).unwrap();
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE ops_records(key TEXT PRIMARY KEY,data TEXT,version INTEGER);",
+        )
+        .unwrap();
+        let tx = db.transaction().unwrap();
+        let mut player = json!({"id":9,"level":100,"vip":{"level":0},"shop":{"goodsMap":{},"refreshTimesMap":{}}});
+        assert!(refresh_due(&tx, &rewards, &mut player, 1_700_000_000_000).unwrap());
+        assert!(!player["shop"]["goodsMap"]["1"]
+            .as_object()
+            .unwrap()
+            .is_empty());
+        assert!(!refresh_due(&tx, &rewards, &mut player, 1_700_000_000_100).unwrap());
         tx.rollback().unwrap();
     }
 }
