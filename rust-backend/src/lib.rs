@@ -16,6 +16,7 @@ pub mod combat_input;
 pub mod combat_move;
 pub mod combat_rng;
 pub mod combat_skill;
+pub mod combat_static;
 pub mod combat_status;
 pub mod combat_target;
 pub mod combat_timer;
