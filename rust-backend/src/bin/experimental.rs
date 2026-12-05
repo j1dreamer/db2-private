@@ -28,6 +28,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             database: canonical,
             host: local.ip().to_string(),
             port: local.port(),
+            drops: std::env::var("DB2_RUST_TEST_TABLES")
+                .ok()
+                .and_then(|p| db2_protocol::drops::DropTables::load(std::path::Path::new(&p)).ok())
+                .map(std::sync::Arc::new),
             claims: std::env::var("DB2_RUST_TEST_TABLES")
                 .ok()
                 .and_then(|p| db2_protocol::task_claim::Claims::load(std::path::Path::new(&p)).ok())

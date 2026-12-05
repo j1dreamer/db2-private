@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod drops;
 pub mod inventory;
 pub mod inventory_grant;
+pub mod item_use;
 pub mod network;
 pub mod progression;
 pub mod rewards;

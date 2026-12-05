@@ -3,7 +3,8 @@
 use crate::{
     auth::{AccountStore, AuthError},
     boxes::{self, Choice},
-    package, packages, request, response,
+    drops::DropTables,
+    item_use, package, packages, request, response,
     rewards::Rewards,
     state,
     storage::{ProfileReader, ProfileStore, WriteError},
@@ -32,6 +33,7 @@ pub struct AppState {
     pub rewards: Option<Arc<Rewards>>,
     pub tasks: Option<Arc<Tasks>>,
     pub claims: Option<Arc<Claims>>,
+    pub drops: Option<Arc<DropTables>>,
 }
 #[derive(Deserialize)]
 struct Credentials {
@@ -192,6 +194,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                             let route = req.route.clone();
                             let args = req.body.clone();
                             let task_engine = state.tasks.clone();
+                            let drop_tables = state.drops.clone();
                             tokio::task::spawn_blocking(move || {
                                 experimental_box_rpc(
                                     &db,
@@ -201,6 +204,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                                     &route,
                                     &args,
                                     task_engine.as_deref(),
+                                    drop_tables.as_deref(),
                                 )
                             })
                             .await
@@ -265,6 +269,7 @@ fn experimental_box_rpc(
     route: &str,
     args: &serde_json::Map<String, Value>,
     tasks: Option<&Tasks>,
+    drops: Option<&DropTables>,
 ) -> Value {
     use std::time::{SystemTime, UNIX_EPOCH};
     let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
@@ -291,7 +296,7 @@ fn experimental_box_rpc(
         if let Some(t)=tasks {state::refresh_time(player,now).map_err(|_|WriteError::Rejected)?;t.refresh_from_db(tx,&rewards.entities,player,now).map_err(|_|WriteError::Rejected)?;}
         let before=player.clone();let item_id=before.pointer("/bag/items").and_then(|v|v.get(index.to_string())).and_then(|v|v["kindId"].as_i64()).ok_or(WriteError::Rejected)?;
         let temp=if route.ends_with("useItem"){
-            let received=boxes::open(rewards,player,index,count,now).map_err(|_|WriteError::Rejected)?;
+            let received=if let Some(drops)=drops {item_use::use_item(rewards,drops,player,index,count,now).map_err(|_|WriteError::Rejected)?}else{boxes::open(rewards,player,index,count,now).map_err(|_|WriteError::Rejected)?};
             let mut t=serde_json::Map::new();if received.as_object().is_some_and(|v|!v.is_empty()){t.insert("entityCountMap".into(),received);}t
         }else{
             let choice=if route.ends_with("selectBoxReward"){
