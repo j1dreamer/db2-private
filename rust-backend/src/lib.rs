@@ -2,6 +2,7 @@
 //! This is a migration component, not yet a standalone game server.
 pub mod auth;
 pub mod catalog;
+pub mod drops;
 pub mod inventory;
 pub mod inventory_grant;
 pub mod network;
