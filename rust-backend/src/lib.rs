@@ -27,6 +27,7 @@ pub mod role_star;
 pub mod sell;
 pub mod ship_upgrade;
 pub mod soul;
+pub mod stage_rules;
 pub mod star_sign;
 pub mod state;
 pub mod storage;

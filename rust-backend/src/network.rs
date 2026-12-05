@@ -306,6 +306,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                         }
                         "logic.smapHandler.receiveBmapAward"
                         | "logic.smapHandler.buyMapType5Times"
+                        | "logic.smapHandler.resetSmapTimes"
                             if uid.is_some()
                                 && selected.is_some()
                                 && state.rewards.is_some()

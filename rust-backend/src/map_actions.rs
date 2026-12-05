@@ -12,6 +12,7 @@ pub struct MapActions {
     big: HashMap<i64, Value>,
     small: Vec<Value>,
     vip: HashMap<i64, Value>,
+    stage: crate::stage_rules::StageRules,
 }
 fn n(v: &Value, k: &str) -> Result<i64, MapActionError> {
     v[k].as_i64().ok_or(MapActionError::Data)
@@ -30,7 +31,13 @@ impl MapActions {
             .into_iter()
             .map(|r| Ok((n(&r, "level")?, r)))
             .collect::<Result<_, MapActionError>>()?;
-        Ok(Self { big, small, vip })
+        let stage = crate::stage_rules::StageRules::load(root).map_err(|_| MapActionError::Data)?;
+        Ok(Self {
+            big,
+            small,
+            vip,
+            stage,
+        })
     }
     pub fn apply(
         &self,
@@ -72,6 +79,94 @@ impl MapActions {
                 inventory::consume(&mut copy, 102, cost, now)
                     .map_err(|_| MapActionError::Insufficient)?;
                 copy["vip"]["buyMapType5Times"] = json!(times + 1);
+            }
+            "resetSmapTimes" => {
+                let local = match args.get("isAd") {
+                    None => false,
+                    Some(v) => v.as_bool().ok_or(MapActionError::Invalid)?,
+                };
+                let sid = args
+                    .get("smapId")
+                    .and_then(Value::as_i64)
+                    .filter(|v| (1..=1_000_000_000).contains(v))
+                    .ok_or(MapActionError::Invalid)?;
+                self.stage
+                    .check(&rewards.entities, &copy, sid, now)
+                    .map_err(|_| MapActionError::Invalid)?;
+                let (bmap, _) = self.stage.maps(sid).map_err(|_| MapActionError::Invalid)?;
+                let typ = n(bmap, "type")?;
+                let bid = n(bmap, "kindId")?;
+                if typ != 1 && typ != 2 {
+                    return Err(MapActionError::Invalid);
+                }
+                let (maximum, current) = self
+                    .stage
+                    .limit(&copy, sid)
+                    .map_err(|_| MapActionError::Data)?;
+                if maximum.is_some_and(|max| current < max) {
+                    return Err(MapActionError::Invalid);
+                }
+                let lvl = n(&copy["vip"], "level")?;
+                let key = sid.to_string();
+                let typkey = typ.to_string();
+                let bidkey = bid.to_string();
+                let times = copy["vip"]["resetSmapTimesTimesMap"][&typkey][&bidkey][&key]
+                    .as_i64()
+                    .unwrap_or(0);
+                if local {
+                    crate::player_ops::consume_boost(&mut copy, 1, now)
+                        .map_err(|_| MapActionError::Invalid)?;
+                } else {
+                    let max = n(
+                        self.vip.get(&lvl).ok_or(MapActionError::Data)?,
+                        "resetSmapTimesTimes",
+                    )?;
+                    if times < 0 || times >= max {
+                        return Err(MapActionError::Invalid);
+                    }
+                    let costs = constants["server"]["MAP"]["CONSTS"]["RESET_SMAP_COST_GEMS"]
+                        .as_array()
+                        .filter(|v| !v.is_empty())
+                        .ok_or(MapActionError::Data)?;
+                    let cost = costs[((times + 1) as usize).min(costs.len() - 1)]
+                        .as_i64()
+                        .ok_or(MapActionError::Data)?;
+                    inventory::consume(&mut copy, 102, cost, now)
+                        .map_err(|_| MapActionError::Insufficient)?;
+                }
+                // Python's nested() creates the counter dictionaries even for a free reset.
+                let vip = copy["vip"].as_object_mut().ok_or(MapActionError::Data)?;
+                let root = vip
+                    .entry("resetSmapTimesTimesMap")
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or(MapActionError::Data)?;
+                let row = root
+                    .entry(&typkey)
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or(MapActionError::Data)?
+                    .entry(&bidkey)
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or(MapActionError::Data)?;
+                if !local {
+                    row.insert(key.clone(), json!(times + 1));
+                }
+                let root = copy["smapTimesMap"]
+                    .as_object_mut()
+                    .ok_or(MapActionError::Data)?;
+                let row = root
+                    .entry(typkey)
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or(MapActionError::Data)?
+                    .entry(bidkey)
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or(MapActionError::Data)?;
+                row.insert(key, json!(0));
+                temp.insert("privateLocalReward".into(), json!(local));
             }
             "receiveBmapAward" => {
                 let arg = |k: &str| {

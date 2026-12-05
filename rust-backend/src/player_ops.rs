@@ -297,7 +297,7 @@ fn add(p: &mut Value, k: &str, n: i64) -> Result<(), PlayerError> {
 fn spend(p: &mut Value, k: i64, n: i64, now: i64) -> Result<(), PlayerError> {
     inventory::consume(p, k, n, now).map_err(|_| PlayerError::Insufficient)
 }
-fn consume_boost(p: &mut Value, kind: i64, now: i64) -> Result<(), PlayerError> {
+pub(crate) fn consume_boost(p: &mut Value, kind: i64, now: i64) -> Result<(), PlayerError> {
     let day = p["privateDay"]
         .as_str()
         .ok_or(PlayerError::Data)?
