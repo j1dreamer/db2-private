@@ -238,6 +238,89 @@ impl BuffBattle {
         };
         Ok(status || numeric)
     }
+    pub fn matching(
+        &self,
+        owner: i64,
+        field: &str,
+        value: &Value,
+    ) -> Result<Vec<(u64, i64, String)>, BuffBattleError> {
+        let snapshot = self.snapshot(owner);
+        let mut result = Vec::new();
+        for (kind, ids) in [
+            (
+                1,
+                match self.status.get(&owner) {
+                    Some(e) => e
+                        .find_by(field, value)
+                        .map_err(|_| BuffBattleError::Effect)?,
+                    None => Vec::new(),
+                },
+            ),
+            (
+                2,
+                match self.numeric.get(&owner) {
+                    Some(e) => e
+                        .find_by(field, value)
+                        .map_err(|_| BuffBattleError::Effect)?,
+                    None => Vec::new(),
+                },
+            ),
+        ] {
+            for id in ids {
+                let item = snapshot
+                    .iter()
+                    .find(|e| e["id"].as_u64() == Some(id) && e["kind"] == kind)
+                    .ok_or(BuffBattleError::Invalid)?;
+                result.push((
+                    id,
+                    kind,
+                    item["effect"]
+                        .as_str()
+                        .ok_or(BuffBattleError::Invalid)?
+                        .to_owned(),
+                ));
+            }
+        }
+        Ok(result)
+    }
+    pub fn clear_exact(
+        &mut self,
+        entities: &mut Vec<Value>,
+        owner: i64,
+        kind: i64,
+        id: u64,
+    ) -> Result<Vec<Value>, BuffBattleError> {
+        let i = idx(entities, owner)?;
+        let mut state = self.clone();
+        let mut copy = entities.clone();
+        let mut actions = Vec::new();
+        match kind {
+            1 => state
+                .status
+                .get_mut(&owner)
+                .ok_or(BuffBattleError::Invalid)?
+                .clear(&mut copy[i], id, &mut actions)
+                .map_err(|_| BuffBattleError::Effect)?,
+            2 => {
+                actions = state
+                    .numeric
+                    .get_mut(&owner)
+                    .ok_or(BuffBattleError::Invalid)?
+                    .clear(&mut copy[i], id)
+                    .map_err(|_| BuffBattleError::Effect)?
+            }
+            _ => return Err(BuffBattleError::Invalid),
+        }
+        if actions.iter().any(|a| a[0] != "clearTimeout") {
+            return Err(BuffBattleError::Unsupported);
+        }
+        *self = state;
+        *entities = copy;
+        Ok(actions
+            .into_iter()
+            .map(|action| json!([owner, kind, id, action]))
+            .collect())
+    }
     /// Clear one live query in game order for one supported effect family.
     /// Mixed families require the future shared effect-group dispatcher.
     pub fn clear_query(

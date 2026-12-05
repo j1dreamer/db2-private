@@ -29,6 +29,23 @@ struct PeriodicEntry {
     data: Value,
     effect: PeriodicEnergy,
 }
+fn sync_group(
+    groups: &mut HashMap<i64, Vec<String>>,
+    battle: &BuffBattle,
+    periodic: &HashMap<u64, PeriodicEntry>,
+    owner: i64,
+    name: &str,
+) {
+    if !periodic
+        .values()
+        .any(|p| p.owner == owner && p.name == name)
+        && !battle.snapshot(owner).iter().any(|v| v["effect"] == name)
+    {
+        if let Some(order) = groups.get_mut(&owner) {
+            order.retain(|v| v != name);
+        }
+    }
+}
 #[derive(Clone, Default)]
 pub struct BuffRuntime {
     pub battle: BuffBattle,
@@ -37,6 +54,7 @@ pub struct BuffRuntime {
     local: HashMap<(i64, i64, u64), u64>,
     callbacks: HashMap<u64, Callback>,
     periodic: HashMap<u64, PeriodicEntry>,
+    groups: HashMap<i64, Vec<String>>,
 }
 impl BuffRuntime {
     pub fn new() -> Self {
@@ -45,9 +63,31 @@ impl BuffRuntime {
     pub fn set_auto(&mut self, enabled: bool) {
         self.auto = enabled;
     }
-    /// Execute only removeBuff's callback against ordinary active effects.
-    /// The caller owns the special buff's own lifecycle and ID. Cross-family
-    /// matches are rejected until their shared group ordering is connected.
+    fn group_exists(&self, owner: i64, name: &str) -> bool {
+        self.periodic
+            .values()
+            .any(|p| p.owner == owner && p.name == name)
+            || self
+                .battle
+                .snapshot(owner)
+                .iter()
+                .any(|b| b["effect"] == name)
+    }
+    fn drop_empty_group(&mut self, owner: i64, name: &str) {
+        if !self.group_exists(owner, name) {
+            if let Some(groups) = self.groups.get_mut(&owner) {
+                groups.retain(|v| v != name);
+            }
+        }
+    }
+    fn append_group(&mut self, owner: i64, name: &str) {
+        let groups = self.groups.entry(owner).or_default();
+        if !groups.iter().any(|v| v == name) {
+            groups.push(name.to_owned());
+        }
+    }
+    /// Execute removeBuff's callback for supported active effect families.
+    /// The caller owns the special buff's own lifecycle and ID.
     pub fn remove_effect_callback(
         &mut self,
         entities: &mut Vec<Value>,
@@ -61,46 +101,40 @@ impl BuffRuntime {
         let mut events = Vec::new();
         while let Some(query) = seq.next_query() {
             let field = query[0].as_str().ok_or(BuffRuntimeError::Invalid)?;
-            let mut periodic: Vec<(u64, String)> = state
-                .periodic
-                .iter()
-                .filter_map(|(id, p)| {
-                    if p.owner == owner
-                        && crate::combat_truth::loose_equal(&p.data[field], &query[1])
-                    {
-                        Some((*id, p.name.clone()))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            periodic.sort_by_key(|(id, _)| *id);
-            if !periodic.is_empty() {
-                if state
-                    .battle
-                    .has_matching(owner, field, &query[1])
-                    .map_err(|_| BuffRuntimeError::Battle)?
-                    || periodic.iter().any(|(_, name)| name != &periodic[0].1)
-                {
-                    return Err(BuffRuntimeError::Unsupported);
+            let mut matches = state
+                .battle
+                .matching(owner, field, &query[1])
+                .map_err(|_| BuffRuntimeError::Battle)?;
+            matches.extend(state.periodic.iter().filter_map(|(id, p)| {
+                if p.owner == owner && crate::combat_truth::loose_equal(&p.data[field], &query[1]) {
+                    Some((*id, 3, p.name.clone()))
+                } else {
+                    None
                 }
-                for (buff, _) in periodic {
-                    // A permanent periodic effect has no outer expiry and clear() is a no-op.
+            }));
+            let order = state.groups.get(&owner).cloned().unwrap_or_default();
+            if matches.iter().any(|(_, _, name)| !order.contains(name)) {
+                return Err(BuffRuntimeError::Invalid);
+            }
+            matches
+                .sort_by_key(|(id, _, name)| (order.iter().position(|v| v == name).unwrap(), *id));
+            for (id, kind, name) in matches {
+                if kind == 3 {
                     if state
                         .callbacks
                         .values()
-                        .any(|cb| matches!(cb,Callback::Expire(id) if *id==buff))
+                        .any(|cb| matches!(cb,Callback::Expire(v) if *v==id))
                     {
                         let timers: Vec<u64> = state
                             .callbacks
                             .iter()
-                            .filter_map(|(id, cb)| match cb {
+                            .filter_map(|(timer, cb)| match cb {
                                 Callback::Delay(v)
                                 | Callback::Periodic(v)
                                 | Callback::Expire(v)
-                                    if *v == buff =>
+                                    if *v == id =>
                                 {
-                                    Some(*id)
+                                    Some(*timer)
                                 }
                                 _ => None,
                             })
@@ -109,17 +143,18 @@ impl BuffRuntime {
                             state.scheduler.cancel(timer);
                             state.callbacks.remove(&timer);
                         }
-                        state.periodic.remove(&buff);
+                        state.periodic.remove(&id);
                     }
+                } else {
+                    let actions = state
+                        .battle
+                        .clear_exact(&mut copy, owner, kind, id)
+                        .map_err(|_| BuffRuntimeError::Battle)?;
+                    state.consume(&json!(actions))?;
+                    events.extend(actions);
                 }
-                continue;
+                state.drop_empty_group(owner, &name);
             }
-            let actions = state
-                .battle
-                .clear_query(&mut copy, owner, field, &query[1])
-                .map_err(|_| BuffRuntimeError::Battle)?;
-            state.consume(&json!(actions))?;
-            events.extend(actions);
         }
         *self = state;
         *entities = copy;
@@ -218,7 +253,7 @@ impl BuffRuntime {
                 }
                 output
             } else {
-                let output = state.activate(
+                let output = state.activate_one(
                     &mut copy,
                     recipient,
                     attacker,
@@ -313,17 +348,70 @@ impl BuffRuntime {
     ) -> Result<Value, BuffRuntimeError> {
         if defs
             .iter()
+            .any(|d| !matches!(d["type"].as_i64(), Some(1 | 2)))
+        {
+            return Err(BuffRuntimeError::Unsupported);
+        }
+        self.activate_mixed(entities, target, attacker, defs, skill, level, rolls)
+    }
+    fn activate_one(
+        &mut self,
+        entities: &mut Vec<Value>,
+        target: i64,
+        attacker: i64,
+        defs: Vec<Value>,
+        skill: Value,
+        level: Value,
+        rolls: &[f64],
+    ) -> Result<Value, BuffRuntimeError> {
+        if defs.len() != 1 {
+            return Err(BuffRuntimeError::Invalid);
+        }
+        if defs
+            .iter()
             .any(|d| self.periodic.values().any(|p| d["effect"] == p.name))
         {
             return Err(BuffRuntimeError::Unsupported);
         }
+        let name = defs[0]["effect"]
+            .as_str()
+            .ok_or(BuffRuntimeError::Invalid)?
+            .to_owned();
         let mut state = self.clone();
         let mut copy = entities.clone();
+        let previous = state.battle.clone();
         let result = state
             .battle
             .activate(&mut copy, target, attacker, defs, skill, level, rolls)
             .map_err(|_| BuffRuntimeError::Battle)?;
         state.consume(&result["events"])?;
+        let owner = result["recipient"]
+            .as_i64()
+            .ok_or(BuffRuntimeError::Invalid)?;
+        let added = result["buffInfos"].as_object().is_some_and(|groups| {
+            groups
+                .values()
+                .any(|v| v.as_array().is_some_and(|a| !a.is_empty()))
+        });
+        if added {
+            let before = previous
+                .snapshot(owner)
+                .iter()
+                .filter(|v| v["effect"] == name)
+                .count();
+            let replaced = before == 1
+                && result["events"].as_array().is_some_and(|events| {
+                    events
+                        .iter()
+                        .any(|e| e[0] == owner && e[3][0] == "clearTimeout")
+                });
+            if replaced {
+                if let Some(groups) = state.groups.get_mut(&owner) {
+                    groups.retain(|v| v != &name);
+                }
+            }
+            state.append_group(owner, &name);
+        }
         *self = state;
         *entities = copy;
         Ok(result)
@@ -417,6 +505,7 @@ impl BuffRuntime {
                     state.callbacks.remove(&timer);
                 }
                 state.periodic.remove(&old);
+                state.drop_empty_group(owner, &name);
             }
         }
         let buff = state.battle.next_id;
@@ -433,6 +522,7 @@ impl BuffRuntime {
                 .map_err(|_| BuffRuntimeError::Timer)?;
             state.callbacks.insert(expiry, Callback::Expire(buff));
         }
+        state.append_group(owner, &name);
         state.periodic.insert(
             buff,
             PeriodicEntry {
@@ -458,6 +548,7 @@ impl BuffRuntime {
         let local = &mut state.local;
         let callbacks = &mut state.callbacks;
         let periodic = &mut state.periodic;
+        let groups = &mut state.groups;
         let auto = state.auto;
         state
             .scheduler
@@ -466,9 +557,17 @@ impl BuffRuntime {
                     Callback::Normal(owner, kind, local_id, buff_id) => {
                         callbacks.remove(&id);
                         local.remove(&(owner, kind, local_id));
+                        let name = battle
+                            .snapshot(owner)
+                            .iter()
+                            .find(|v| v["id"].as_u64() == Some(buff_id) && v["kind"] == kind)
+                            .and_then(|v| v["effect"].as_str())
+                            .ok_or(SchedulerError::Invalid)?
+                            .to_owned();
                         battle
                             .expire(&mut copy, owner, kind, buff_id)
                             .map_err(|_| SchedulerError::Invalid)?;
+                        sync_group(groups, battle, periodic, owner, &name);
                         fired.push(json!([owner, kind, buff_id]));
                     }
                     Callback::Delay(buff) => {
@@ -504,6 +603,11 @@ impl BuffRuntime {
                                     battle.clear_auto_control(actors, owner).map_err(|_| {
                                         crate::combat_periodic_energy::PeriodicEnergyError::Invalid
                                     })?;
+                                if let Some(order) = groups.get_mut(&owner) {
+                                    order.retain(|name| {
+                                        !BuffBattle::AUTO_CLEAR_EFFECTS.contains(&name.as_str())
+                                    });
+                                }
                                 for cancellation in cancellations {
                                     let timer = cancellation[2][1].as_u64().ok_or(
                                         crate::combat_periodic_energy::PeriodicEnergyError::Invalid,
@@ -523,7 +627,8 @@ impl BuffRuntime {
                     }
                     Callback::Expire(buff) => {
                         callbacks.remove(&id);
-                        periodic.remove(&buff).ok_or(SchedulerError::Invalid)?;
+                        let expired = periodic.remove(&buff).ok_or(SchedulerError::Invalid)?;
+                        sync_group(groups, battle, periodic, expired.owner, &expired.name);
                         let cancel: Vec<u64> = callbacks
                             .iter()
                             .filter_map(|(id, cb)| match cb {
