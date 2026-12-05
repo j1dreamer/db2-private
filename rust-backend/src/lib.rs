@@ -23,6 +23,7 @@ pub mod state;
 pub mod storage;
 pub mod task_claim;
 pub mod tasks;
+pub mod training;
 use serde_json::{Map, Value};
 
 const MAX_BODY: usize = 0x00ff_ffff;

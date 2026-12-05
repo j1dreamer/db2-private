@@ -14,6 +14,7 @@ use db2_protocol::{
     soul::SoulProgress,
     task_claim::Claims,
     tasks::Tasks,
+    training::Training,
 };
 use futures_util::{SinkExt, StreamExt};
 use rusqlite::Connection;
@@ -48,6 +49,14 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let init = InitialProgress::load(&tables).unwrap();
     let mut role = init.create(&entities, &profile, 105501, 2, 20).unwrap();
     role["level"] = json!(50);
+    let skill_kind = role["skills"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .next()
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
     profile["team"]["roles"]["2"] = role;
     {
         let db = Connection::open(&path).unwrap();
@@ -81,6 +90,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let ships = Arc::new(ShipProgress::load(&tables).unwrap());
     let souls = Arc::new(SoulProgress::load(&tables).unwrap());
     let awakening = Arc::new(Awakening::load(&tables).unwrap());
+    let training = Arc::new(Training::load(&tables).unwrap());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let dbpath = path.clone();
@@ -99,6 +109,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
                 ships: Some(ships),
                 souls: Some(souls),
                 awakening: Some(awakening),
+                training: Some(training),
             }),
         )
         .await
@@ -427,12 +438,35 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let awake = recv(&mut ws).await;
     assert_eq!(awake["code"], 200);
     assert_eq!(awake["_temp"]["isSuccess"], true);
+    ws.send(Message::Binary(
+        request(
+            32,
+            "logic.teamHandler.upgradeRoleSkill",
+            json!({"teamIndex":2,"skillKindId":skill_kind}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let skill = recv(&mut ws).await;
+    assert_eq!(skill["code"], 200);
+    assert_eq!(skill["skillPoint"], 9);
     let db = Connection::open(&path).unwrap();
     let stored: String = db
         .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
         .unwrap();
     let stored: Value = serde_json::from_str(&stored).unwrap();
-    assert_eq!(stored["coin"], 1_365_338);
+    assert_eq!(stored["coin"], 1_365_238);
+    assert_eq!(stored["skillPoint"], 9);
+    assert_eq!(
+        db.query_row(
+            "SELECT value FROM task_counters WHERE name='dailyUpgradeSkillTimes'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
     assert_eq!(stored["bag"]["items"]["15"]["count"], 1);
     assert_eq!(stored["bag"]["items"]["10"]["skillInfo"], rolled);
     assert_eq!(stored["bag"]["items"]["11"]["count"], 80);
@@ -484,7 +518,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(
         db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        20
+        21
     );
     assert_eq!(
         db.query_row("SELECT value FROM task_counters", [], |r| r

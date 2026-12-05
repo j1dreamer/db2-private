@@ -17,6 +17,7 @@ use crate::{
     storage::{ProfileReader, ProfileStore, WriteError},
     task_claim::Claims,
     tasks::Tasks,
+    training::Training,
 };
 use axum::{
     extract::{
@@ -45,6 +46,7 @@ pub struct AppState {
     pub ships: Option<Arc<ShipProgress>>,
     pub souls: Option<Arc<SoulProgress>>,
     pub awakening: Option<Arc<Awakening>>,
+    pub training: Option<Arc<Training>>,
 }
 #[derive(Deserialize)]
 struct Credentials {
@@ -216,6 +218,34 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                                     &args,
                                     task_engine.as_deref(),
                                     drop_tables.as_deref(),
+                                )
+                            })
+                            .await
+                            .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý"}))
+                        }
+                        "logic.teamHandler.upgradeRoleSkill"
+                        | "logic.teamHandler.upgradeRoleAwakeSkill"
+                        | "logic.teamHandler.unlockRoleTrain"
+                        | "logic.teamHandler.trainRole"
+                        | "logic.teamHandler.resetRoleTrain"
+                            if uid.is_some()
+                                && selected.is_some()
+                                && state.rewards.is_some()
+                                && state.tasks.is_some()
+                                && state.training.is_some() =>
+                        {
+                            let db = state.database.clone();
+                            let rewards = state.rewards.as_ref().unwrap().clone();
+                            let tasks = state.tasks.as_ref().unwrap().clone();
+                            let training = state.training.as_ref().unwrap().clone();
+                            let account = uid.unwrap();
+                            let player_id = selected.unwrap();
+                            let route = req.route.clone();
+                            let args = req.body.clone();
+                            tokio::task::spawn_blocking(move || {
+                                experimental_training_rpc(
+                                    &db, &rewards, &tasks, &training, account, player_id, &route,
+                                    &args,
                                 )
                             })
                             .await
@@ -889,4 +919,32 @@ fn experimental_awake_rpc(
         state::delta(&before, p, route, temp).map_err(|_| WriteError::Rejected)
     });
     result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể thức tỉnh"}))
+}
+
+fn experimental_training_rpc(
+    path: &std::path::Path,
+    rewards: &Rewards,
+    tasks: &Tasks,
+    training: &Training,
+    account: i64,
+    player_id: i64,
+    route: &str,
+    args: &serde_json::Map<String, Value>,
+) -> Value {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(v) => v.as_millis() as i64,
+        Err(_) => return json!({"code":500,"msg":"Thời gian không hợp lệ"}),
+    };
+    let mut db = match ProfileStore::open(path) {
+        Ok(v) => v,
+        Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
+    };
+    let result=db.mutate(account,now/1000,|tx,p|{
+  if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
+  let before=p.clone();let action=route.rsplit('.').next().ok_or(WriteError::Rejected)?;let temp=training.apply(rewards,p,action,args,now).map_err(|_|WriteError::Rejected)?.as_object().cloned().ok_or(WriteError::Rejected)?;
+  let mut detail=json!({"player":player_id,"team":args.get("teamIndex")});if action=="upgradeRoleSkill"||action=="upgradeRoleAwakeSkill"{let count=before["skillPoint"].as_i64().ok_or(WriteError::Rejected)?-p["skillPoint"].as_i64().ok_or(WriteError::Rejected)?;detail["skillUpgrades"]=json!(count);let day=p["privateDay"].as_str().ok_or(WriteError::Rejected)?;for(key,scope) in [("skillLevel","*"),("dailyUpgradeSkillTimes",day)]{tx.execute("INSERT INTO task_counters VALUES(?1,?2,?3,?4) ON CONFLICT(player,name,period) DO UPDATE SET value=value+excluded.value",rusqlite::params![player_id,key,scope,count])?;}}
+  tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",rusqlite::params![now/1000,action,detail.to_string()])?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;state::delta(&before,p,route,temp).map_err(|_|WriteError::Rejected)
+ });
+    result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể nâng kỹ năng hoặc tu luyện"}))
 }
