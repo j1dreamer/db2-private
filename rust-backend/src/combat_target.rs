@@ -14,7 +14,7 @@ fn truthy(v: &Value) -> bool {
         _ => true,
     }
 }
-fn ordered(map: &serde_json::Map<String, Value>) -> Vec<&Value> {
+pub(crate) fn ordered(map: &serde_json::Map<String, Value>) -> Vec<&Value> {
     let mut indexed = Vec::new();
     let mut other = Vec::new();
     for (k, v) in map {
