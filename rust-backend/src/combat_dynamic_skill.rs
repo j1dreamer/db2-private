@@ -48,7 +48,7 @@ pub fn prepare(
         skill["targets"] = parent.get("targets").cloned().unwrap_or(Value::Null);
     }
     skill["isCallback"] = json!(true);
-    if typ == 2 && data["extra"]["targetOnce"] == true {
+    if typ == 2 && crate::combat_truth::truth(&data["extra"]["targetOnce"]) {
         let mut ids = Vec::new();
         for id in parent
             .get("usedTargetIds")

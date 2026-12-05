@@ -11,7 +11,7 @@ fn num(v: &Value, k: &str) -> Result<f64, CharacterError> {
         .ok_or(CharacterError::Invalid)
 }
 fn flag(v: &Value, k: &str) -> bool {
-    v[k].as_bool().unwrap_or(false)
+    crate::combat_truth::truth(&v[k])
 }
 fn hp_pct(c: &mut Value) -> Result<(), CharacterError> {
     let max = num(c, "maxHp")?;

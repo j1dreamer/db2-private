@@ -3,7 +3,7 @@ import json,math,random,subprocess,sys
 from pathlib import Path
 root=Path(sys.argv[1]).resolve();probe=sys.argv[2];here=Path(__file__).resolve().parent;r=random.Random(1201);cases=[]
 for i in range(1000):
- cases.append({'mode':'rebound','attacker':{'missReboundRate':r.choice([0,.2,1]),'invincible':r.choice([True,False])},'defender':{'reboundDmgRate':r.choice([0,.2,.5,1,1.5]),'reboundDmgHp':r.choice([0,1,30,100,999]),'invincible':r.choice([True,False])},'damage':r.choice([0,.5,1,2,35,100]),'source':r.choice([0,1,100]),'ignore':r.choice([True,False]),'random':r.choice([0,.1,.5,1]),'battle':r.choice(['TAIL','BOSS','GUILD_BOSS','SMAP','ARENA_PK','PRACTICE'])})
+ cases.append({'mode':'rebound','attacker':{'missReboundRate':r.choice([0,.2,1]),'invincible':r.choice([True,False,0,1])},'defender':{'reboundDmgRate':r.choice([0,.2,.5,1,1.5]),'reboundDmgHp':r.choice([0,1,30,100,999]),'invincible':r.choice([True,False,0,1])},'damage':r.choice([0,.5,1,2,35,100]),'source':r.choice([0,1,100]),'ignore':r.choice([True,False]),'random':r.choice([0,.1,.5,1]),'battle':r.choice(['TAIL','BOSS','GUILD_BOSS','SMAP','ARENA_PK','PRACTICE'])})
 for i in range(500):
  cases.append({'mode':'range','a':{'x':r.randrange(-10,11),'y':r.randrange(-10,11)},'b':{'x':r.randrange(-10,11),'y':r.randrange(-10,11)},'radius':r.randrange(0,12)})
 data=''.join(json.dumps(c)+'\n' for c in cases)

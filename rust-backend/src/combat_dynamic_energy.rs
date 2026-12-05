@@ -18,7 +18,7 @@ pub fn tick(target: &Value, team: &[Value], data: &Value) -> Result<Vec<Value>, 
         Some(4) => {
             if amount > 0.0 {
                 commands.push(json!(["recoverMp", target["entityId"], amount, true]));
-            } else if target["unReduceMp"] != true {
+            } else if !crate::combat_truth::truth(&target["unReduceMp"]) {
                 commands.push(json!(["reduceMp", target["entityId"], -amount, true]));
             }
         }

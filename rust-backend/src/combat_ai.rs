@@ -6,7 +6,7 @@ pub enum AiError {
     Invalid,
 }
 fn flag(v: &Value, k: &str) -> bool {
-    v[k].as_bool().unwrap_or(false)
+    crate::combat_truth::truth(&v[k])
 }
 fn number(v: &Value, k: &str) -> Result<f64, AiError> {
     v[k].as_f64().ok_or(AiError::Invalid)

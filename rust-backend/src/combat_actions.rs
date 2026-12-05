@@ -20,7 +20,7 @@ fn key(v: &Value) -> Result<String, ActionError> {
     }
 }
 fn flag(v: &Value, k: &str) -> bool {
-    v[k].as_bool().unwrap_or(false)
+    crate::combat_truth::truth(&v[k])
 }
 impl ActionManager {
     pub fn new(limit: usize) -> Self {

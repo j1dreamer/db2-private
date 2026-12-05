@@ -12,7 +12,7 @@ fn num(v: &Value, key: &str) -> Result<f64, FormulaError> {
         .ok_or(FormulaError::Invalid)
 }
 fn flag(v: &Value, key: &str) -> bool {
-    v[key].as_bool().unwrap_or(false)
+    crate::combat_truth::truth(&v[key])
 }
 /// Equivalent of calReboundDamage with an already drawn random value.
 pub fn rebound(

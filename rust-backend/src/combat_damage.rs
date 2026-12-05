@@ -22,7 +22,7 @@ pub fn apply(
     if !amount.is_finite() {
         return Err(DamageError::Invalid);
     }
-    if c["died"] == true || amount == 0.0 {
+    if crate::combat_truth::truth(&c["died"]) || amount == 0.0 {
         return Ok(Vec::new());
     }
     let max = n(c, "maxHp")?;
@@ -58,7 +58,7 @@ pub fn apply(
     if show {
         events.push(json!(["hpPct", amount, false, word, skill["kindId"]]));
     }
-    if skill["isNoIncHitMp"] != true {
+    if !crate::combat_truth::truth(&skill["isNoIncHitMp"]) {
         let gain = (amount / max * 1000.0).ceil();
         let result =
             crate::combat_character::apply(&mut copy, "recoverMp", gain, false, false, auto)
