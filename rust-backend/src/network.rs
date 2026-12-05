@@ -225,7 +225,9 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                             .await
                             .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý"}))
                         }
-                        "logic.teamHandler.upgradeRoleStar" | "logic.teamHandler.roleBreak"
+                        "logic.teamHandler.privateUpgradeAllToFive"
+                        | "logic.teamHandler.upgradeRoleStar"
+                        | "logic.teamHandler.roleBreak"
                             if uid.is_some()
                                 && selected.is_some()
                                 && state.rewards.is_some()
@@ -1004,17 +1006,44 @@ fn experimental_star_rpc(
             .map_err(|_| WriteError::Rejected)?;
         let before = p.clone();
         let action = route.rsplit('.').next().ok_or(WriteError::Rejected)?;
-        let temp = stars
-            .apply(&rewards.entities, p, action, args, now)
-            .map_err(|_| WriteError::Rejected)?
-            .as_object()
-            .cloned()
-            .ok_or(WriteError::Rejected)?;
-        let detail = json!({"player":player_id,"team":args.get("teamIndex")});
-        tx.execute(
-            "INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",
-            rusqlite::params![now / 1000, action, detail.to_string()],
-        )?;
+        let temp = if action == "privateUpgradeAllToFive" {
+            let preview = match args.get("preview") {
+                None => true,
+                Some(Value::Bool(v)) => *v,
+                _ => return Err(WriteError::Rejected),
+            };
+            let report = stars
+                .bulk_five(&rewards.entities, p, preview, now)
+                .map_err(|_| WriteError::Rejected)?;
+            let mut temp = report.as_object().cloned().ok_or(WriteError::Rejected)?;
+            temp.insert("preview".into(), json!(preview));
+            if preview {
+                temp.insert("route".into(), json!(route));
+                return Ok(json!({"code":200,"_temp":temp}));
+            }
+            if report["roleCount"].as_u64().unwrap_or(0) > 0 {
+                let mut detail = report.as_object().cloned().ok_or(WriteError::Rejected)?;
+                detail.insert("player".into(), json!(player_id));
+                tx.execute(
+                    "INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",
+                    rusqlite::params![now / 1000, action, Value::Object(detail).to_string()],
+                )?;
+            }
+            temp
+        } else {
+            let temp = stars
+                .apply(&rewards.entities, p, action, args, now)
+                .map_err(|_| WriteError::Rejected)?
+                .as_object()
+                .cloned()
+                .ok_or(WriteError::Rejected)?;
+            let detail = json!({"player":player_id,"team":args.get("teamIndex")});
+            tx.execute(
+                "INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",
+                rusqlite::params![now / 1000, action, detail.to_string()],
+            )?;
+            temp
+        };
         tasks
             .refresh_from_db(tx, &rewards.entities, p, now)
             .map_err(|_| WriteError::Rejected)?;

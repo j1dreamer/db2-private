@@ -41,7 +41,7 @@ async fn recv(
 async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("game.sqlite3");
-    let mut profile = json!({"id":1,"serverId":1,"guildId":0,"honourPoint":20,"honourReceivedMap":{},"extra":{},"level":1,"power":0,"vip":{"level":0},"smapStarMap":{},"task":{"daily":{},"main":{},"achievement":{},"dailyActivePoint":40,"weeklyActivePoint":0,"achievementPoint":0,"receivedPointMap":{"daily":{},"weekly":{}}},"actionPoint":60,"skillPoint":10,"timesMaxMap":{"actionPoint":60,"skillPoint":10},"nextRecoverTimeMap":{"actionPoint":0,"skillPoint":0},"coin":5000010,"gem":5000,"costGem":0,"friendshipUnlockMap":{},"bag":{"lastIdx":18,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"},"2":{"idx":2,"kindId":21003,"count":1},"3":{"idx":3,"kindId":351,"count":1,"dropListDesc":"101x3"},"4":{"idx":4,"kindId":351,"count":1,"dropListDesc":"121x1","selectCount":1},"5":{"idx":5,"kindId":70101,"count":1,"star":1,"increaseTimes":0},"6":{"idx":6,"kindId":80101,"count":100},"7":{"idx":7,"kindId":50010,"count":80},"8":{"idx":8,"kindId":902,"count":1,"level":1,"star":1,"skillLevel":1,"experience":0,"nextLevelExp":100,"attr":{"hp":40,"atk":0,"def":0,"mdef":0},"power":34},"9":{"idx":9,"kindId":108,"count":200},"10":{"idx":10,"kindId":60001,"count":1,"skillInfo":{"critRate":{"level":1}},"cacheSkillInfo":{}},"11":{"idx":11,"kindId":60007,"count":100},"12":{"idx":12,"kindId":61011,"count":1,"level":1,"attrValue":0.001},"13":{"idx":13,"kindId":61201,"count":20},"14":{"idx":14,"kindId":61001,"count":20},"15":{"idx":15,"kindId":20001,"count":3},"16":{"idx":16,"kindId":31,"count":100},"17":{"idx":17,"kindId":39,"count":100},"18":{"idx":18,"kindId":50550,"count":100}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
+    let mut profile = json!({"id":1,"serverId":1,"guildId":0,"honourPoint":20,"honourReceivedMap":{},"extra":{},"level":1,"power":0,"vip":{"level":0},"smapStarMap":{},"task":{"daily":{},"main":{},"achievement":{},"dailyActivePoint":40,"weeklyActivePoint":0,"achievementPoint":0,"receivedPointMap":{"daily":{},"weekly":{}}},"actionPoint":60,"skillPoint":10,"timesMaxMap":{"actionPoint":60,"skillPoint":10},"nextRecoverTimeMap":{"actionPoint":0,"skillPoint":0},"coin":5000010,"gem":5000,"costGem":0,"friendshipUnlockMap":{},"bag":{"lastIdx":18,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"},"2":{"idx":2,"kindId":21003,"count":1},"3":{"idx":3,"kindId":351,"count":1,"dropListDesc":"101x3"},"4":{"idx":4,"kindId":351,"count":1,"dropListDesc":"121x1","selectCount":1},"5":{"idx":5,"kindId":70101,"count":1,"star":1,"increaseTimes":0},"6":{"idx":6,"kindId":80101,"count":100},"7":{"idx":7,"kindId":50010,"count":130},"8":{"idx":8,"kindId":902,"count":1,"level":1,"star":1,"skillLevel":1,"experience":0,"nextLevelExp":100,"attr":{"hp":40,"atk":0,"def":0,"mdef":0},"power":34},"9":{"idx":9,"kindId":108,"count":200},"10":{"idx":10,"kindId":60001,"count":1,"skillInfo":{"critRate":{"level":1}},"cacheSkillInfo":{}},"11":{"idx":11,"kindId":60007,"count":100},"12":{"idx":12,"kindId":61011,"count":1,"level":1,"attrValue":0.001},"13":{"idx":13,"kindId":61201,"count":20},"14":{"idx":14,"kindId":61001,"count":20},"15":{"idx":15,"kindId":20001,"count":3},"16":{"idx":16,"kindId":31,"count":100},"17":{"idx":17,"kindId":39,"count":100},"18":{"idx":18,"kindId":50550,"count":100}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
     let tables = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -468,13 +468,32 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(upgraded_role["code"], 200);
     assert_eq!(upgraded_role["_temp"]["preRole"]["star"], 2);
     assert_eq!(upgraded_role["team"]["roles"]["3"]["star"], 3);
+    let bulk_route = "logic.teamHandler.privateUpgradeAllToFive";
+    ws.send(Message::Binary(
+        request(34, bulk_route, json!({"preview":true})).into(),
+    ))
+    .await
+    .unwrap();
+    let preview = recv(&mut ws).await;
+    assert_eq!(preview["code"], 200);
+    assert_eq!(preview["_temp"]["preview"], true);
+    assert_eq!(preview["_temp"]["starsGained"], 1);
+    ws.send(Message::Binary(
+        request(35, bulk_route, json!({"preview":false})).into(),
+    ))
+    .await
+    .unwrap();
+    let applied = recv(&mut ws).await;
+    assert_eq!(applied["code"], 200);
+    assert_eq!(applied["_temp"]["starsGained"], 1);
+    assert_eq!(applied["team"]["roles"]["3"]["star"], 4);
     let db = Connection::open(&path).unwrap();
     let stored: String = db
         .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
         .unwrap();
     let stored: Value = serde_json::from_str(&stored).unwrap();
-    assert_eq!(stored["coin"], 1_245_238);
-    assert_eq!(stored["team"]["roles"]["3"]["star"], 3);
+    assert_eq!(stored["coin"], 945_238);
+    assert_eq!(stored["team"]["roles"]["3"]["star"], 4);
     assert_eq!(stored["skillPoint"], 9);
     assert_eq!(
         db.query_row(
@@ -489,7 +508,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(stored["bag"]["items"]["10"]["skillInfo"], rolled);
     assert_eq!(stored["bag"]["items"]["11"]["count"], 80);
     assert_eq!(stored["team"]["roles"]["3"]["kindId"], 100102);
-    assert_eq!(stored["bag"]["items"]["7"]["count"], 20);
+    assert_eq!(stored["bag"]["items"]["7"]["count"], 30);
     assert_eq!(stored["bag"]["items"]["8"]["level"], 2);
     assert_eq!(stored["bag"]["items"]["9"]["count"], 100);
     assert_eq!(
@@ -536,7 +555,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(
         db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        22
+        23
     );
     assert_eq!(
         db.query_row("SELECT value FROM task_counters", [], |r| r

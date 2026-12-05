@@ -4,7 +4,9 @@ use crate::{
     inventory_grant::Entities,
     role_recalc::{learn_skills, Recalculator},
 };
-use serde_json::{json, Map, Value};
+use num_bigint::BigInt;
+use serde_json::{json, Map, Number, Value};
+use std::str::FromStr;
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
@@ -38,6 +40,104 @@ impl RoleStar {
             souls,
             calc: Recalculator::load(root).map_err(|_| StarError::Data)?,
         })
+    }
+    /// Preview on a clone or atomically upgrade as many existing heroes as possible to five stars.
+    pub fn bulk_five(
+        &self,
+        entities: &Entities,
+        player: &mut Value,
+        preview: bool,
+        now: i64,
+    ) -> Result<Value, StarError> {
+        let mut p = player.clone();
+        let original_coin = big(&p["coin"])?;
+        let original_gem = big(&p["gem"])?;
+        let mut keys: Vec<(i64, String)> = p
+            .pointer("/team/roles")
+            .and_then(Value::as_object)
+            .ok_or(StarError::Data)?
+            .keys()
+            .map(|k| Ok((k.parse::<i64>().map_err(|_| StarError::Data)?, k.clone())))
+            .collect::<Result<_, StarError>>()?;
+        keys.sort_by_key(|v| v.0);
+        let mut changed = Vec::new();
+        let mut total = 0i64;
+        let mut fragments = 0i64;
+        for (index, key) in keys {
+            let mut role = p["team"]["roles"]
+                .get(&key)
+                .cloned()
+                .ok_or(StarError::Data)?;
+            let initial = num(&role, "star")?;
+            let info = entities
+                .get(num(&role, "kindId")?)
+                .map_err(|_| StarError::Data)?;
+            let Some(&soul) = self.souls.get(&num(info, "classId")?) else {
+                continue;
+            };
+            while num(&role, "star")? < 5 {
+                let star = num(&role, "star")?;
+                if star < 1 {
+                    return Err(StarError::Data);
+                }
+                let cost = self.rules["starCosts"]
+                    .get(star as usize)
+                    .ok_or(StarError::Data)?;
+                let soul_cost = num(cost, "soul")?;
+                let coin_cost = num(cost, "coin")?;
+                let gem_cost = num(cost, "gem")?;
+                if inventory::stack_count(&p, soul, now).map_err(|_| StarError::Data)?
+                    < BigInt::from(soul_cost)
+                    || big(&p["coin"])? < BigInt::from(coin_cost)
+                    || big(&p["gem"])? < BigInt::from(gem_cost)
+                {
+                    break;
+                }
+                let basis = num(&role, "idx")?.to_string();
+                if p.get("privateRoleBases").is_none() {
+                    p["privateRoleBases"] = json!({})
+                }
+                if p.get("privateRoleInvestments").is_none() {
+                    p["privateRoleInvestments"] = json!({})
+                }
+                if p["privateRoleBases"].get(&basis).is_none() {
+                    let mut base = role.clone();
+                    base["equipments"]
+                        .as_object_mut()
+                        .ok_or(StarError::Data)?
+                        .retain(|k, _| k.starts_with("evlItem_"));
+                    p["privateRoleBases"][&basis] = base;
+                }
+                if p["privateRoleInvestments"].get(&basis).is_none() {
+                    p["privateRoleInvestments"][&basis] = json!([])
+                }
+                for (kind, count) in [(soul, soul_cost), (101, coin_cost), (102, gem_cost)] {
+                    spend(&mut p, &basis, kind, count, now)?;
+                }
+                role["star"] = json!(star + 1);
+                p["team"]["roles"][&key] = role.clone();
+                total += 1;
+                fragments += soul_cost;
+            }
+            if num(&role, "star")? != initial {
+                learn_skills(entities, &mut p["team"]["roles"][&key])
+                    .map_err(|_| StarError::Data)?;
+                changed.push(json!({"idx":index,"fromStar":initial,"toStar":p["team"]["roles"][&key]["star"]}));
+            }
+        }
+        if !changed.is_empty() {
+            self.calc
+                .friendships(entities, &mut p)
+                .map_err(|_| StarError::Data)?;
+        }
+        let coin_spent = original_coin - big(&p["coin"])?;
+        let gem_spent = original_gem - big(&p["gem"])?;
+        let role_count = changed.len();
+        let result = json!({"roles":changed,"roleCount":role_count,"starsGained":total,"soulSpent":fragments,"coinSpent":Number::from_str(&coin_spent.to_string()).map_err(|_|StarError::Data)?,"gemSpent":Number::from_str(&gem_spent.to_string()).map_err(|_|StarError::Data)?});
+        if !preview {
+            *player = p
+        }
+        Ok(result)
     }
     pub fn apply(
         &self,
@@ -209,4 +309,9 @@ fn spend(p: &mut Value, key: &str, kind: i64, count: i64, now: i64) -> Result<()
             .push(json!({"kindId":kind,"count":count,"group":"progression"}));
     }
     Ok(())
+}
+
+fn big(v: &Value) -> Result<BigInt, StarError> {
+    BigInt::from_str(&v.as_number().ok_or(StarError::Data)?.to_string())
+        .map_err(|_| StarError::Data)
 }
