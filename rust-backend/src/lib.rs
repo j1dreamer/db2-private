@@ -306,3 +306,5 @@ pub mod offer_catalog;
 pub mod custom_event_rules;
 
 pub mod custom_events;
+
+pub mod activity_icons;

@@ -2202,7 +2202,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
-    let event = json!({"id":"custom-test","name":"Quà thử","enabled":true,"start":0,"end":4102444800i64,"repeat":"none","minLevel":1,"requirement":{"metric":"player_level","target":1},"rewards":[{"entityId":102,"count":7,"extra":{}}],"extraTiers":[{"target":1,"rewards":[{"entityId":121,"count":2,"extra":{}}]}]});
+    let mut event = json!({"id":"custom-test","name":"Quà thử","enabled":true,"showIcon":true,"showLobby":true,"iconOrder":4,"iconImage":"132","start":0,"end":4102444800i64,"repeat":"none","minLevel":1,"requirement":{"metric":"player_level","target":1},"rewards":[{"entityId":102,"count":7,"extra":{}}],"extraTiers":[{"target":1,"rewards":[{"entityId":121,"count":2,"extra":{}}]}]});
     db.execute(
         "INSERT INTO events VALUES(?1,?2)",
         ["custom-test", &event.to_string()],
@@ -2222,6 +2222,11 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(
         shown["activity"]["map"]["custom-test"]["rewards"][0]["status"],
         2
+    );
+    assert_eq!(shown["activity"]["privateIcon"]["custom-test"], 1);
+    assert_eq!(
+        shown["activity"]["privateLobbyEvents"]["custom-test"],
+        json!({"name":"Quà thử","image":"132","order":5})
     );
     ws.send(Message::Binary(
         request(
@@ -2269,6 +2274,31 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
+    event["showIcon"] = json!(false);
+    db.execute(
+        "UPDATE events SET data=?1 WHERE id='custom-test'",
+        [event.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            134,
+            "logic.playerHandler.updateRepeatReceiveActivityTime",
+            json!({}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let hidden = recv(&mut ws).await;
+    assert_eq!(hidden["activity"]["privateIcon"]["custom-test"], 2);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let saved: Value = serde_json::from_str(&raw).unwrap();
+    assert!(saved["activity"]["privateLobbyEvents"]
+        .get("custom-test")
+        .is_none());
     ws.close(None).await.unwrap();
     task.abort();
 }

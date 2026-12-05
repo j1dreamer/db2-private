@@ -1620,7 +1620,7 @@ fn experimental_player_ops_rpc(
   if action=="useGiftCode" || action=="receiveActivityAward" {response["gem"]=p["gem"].clone();}
   if action=="rename" {for key in ["name","gem","costGem"] {response[key]=p[key].clone();}}
   if matches!(action,"exchange2Buy" | "buyGemGoods" | "costTopUpPoint" | "costTopUpPoint2") && p["extra"]["goodsList"].is_object() {response["extra"]["goodsList"]=p["extra"]["goodsList"].clone();}
-  if action=="updateRepeatReceiveActivityTime" || action=="updateFreeActivity" {response["activity"]=json!({"map":p["activity"]["map"]});}
+  if action=="updateRepeatReceiveActivityTime" || action=="updateFreeActivity" {response["activity"]=json!({"map":p["activity"]["map"],"privateIcon":p["activity"]["privateIcon"],"privateIconOrder":p["activity"]["privateIconOrder"],"privateIconImage":p["activity"]["privateIconImage"],"privateLobbyEvents":p["activity"]["privateLobbyEvents"]});}
   Ok(response)
  });
     result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể thực hiện thao tác"}))

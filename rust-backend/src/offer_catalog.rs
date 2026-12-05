@@ -328,6 +328,7 @@ pub fn refresh_all(
     crate::goods_catalog::refresh(player, &offers, now).map_err(|_| WriteError::Rejected)?;
     crate::activity_task_claim::refresh(tx, player, now)?;
     crate::custom_events::refresh(tx, player, now)?;
+    crate::activity_icons::refresh(tx, player, now)?;
     let shops = load(tx, now).map_err(|_| WriteError::Rejected)?;
     refresh(player, &shops, rewards, now).map_err(|_| WriteError::Rejected)
 }
