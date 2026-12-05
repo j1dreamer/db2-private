@@ -21,7 +21,7 @@ fn n(v: &Value, k: &str) -> Result<i64, StageError> {
 fn num(v: &Value, k: &str) -> i64 {
     v.get(k).and_then(Value::as_i64).unwrap_or(0)
 }
-fn stars(p: &Value, typ: i64, bid: i64, sid: i64) -> i64 {
+pub(crate) fn stars(p: &Value, typ: i64, bid: i64, sid: i64) -> i64 {
     p["smapStarMap"][typ.to_string()][bid.to_string()][sid.to_string()]
         .as_i64()
         .unwrap_or(0)

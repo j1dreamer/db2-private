@@ -13,6 +13,7 @@ pub struct MapActions {
     small: Vec<Value>,
     vip: HashMap<i64, Value>,
     stage: crate::stage_rules::StageRules,
+    plans: crate::map_rewards::MapRewards,
 }
 fn n(v: &Value, k: &str) -> Result<i64, MapActionError> {
     v[k].as_i64().ok_or(MapActionError::Data)
@@ -32,11 +33,13 @@ impl MapActions {
             .map(|r| Ok((n(&r, "level")?, r)))
             .collect::<Result<_, MapActionError>>()?;
         let stage = crate::stage_rules::StageRules::load(root).map_err(|_| MapActionError::Data)?;
+        let plans = crate::map_rewards::MapRewards::load(root).map_err(|_| MapActionError::Data)?;
         Ok(Self {
             big,
             small,
             vip,
             stage,
+            plans,
         })
     }
     pub fn apply(
@@ -249,5 +252,143 @@ impl MapActions {
         }
         *p = copy;
         Ok(Value::Object(temp))
+    }
+}
+
+impl MapActions {
+    pub fn skip_with(
+        &self,
+        rewards: &Rewards,
+        p: &mut Value,
+        args: &Map<String, Value>,
+        now: i64,
+        below: &mut impl FnMut(u64) -> u64,
+    ) -> Result<Value, MapActionError> {
+        let count = args
+            .get("times")
+            .and_then(Value::as_i64)
+            .filter(|v| (1..=100).contains(v))
+            .ok_or(MapActionError::Invalid)?;
+        let sid = args
+            .get("smapId")
+            .and_then(Value::as_i64)
+            .filter(|v| (1..=1_000_000_000).contains(v))
+            .ok_or(MapActionError::Invalid)?;
+        let mut copy = p.clone();
+        self.stage
+            .check(&rewards.entities, &copy, sid, now)
+            .map_err(|_| MapActionError::Invalid)?;
+        let (b, s) = self.stage.maps(sid).map_err(|_| MapActionError::Invalid)?;
+        let typ = n(b, "type")?;
+        let bid = n(b, "kindId")?;
+        if crate::stage_rules::stars(&copy, typ, bid, sid) < 3 {
+            return Err(MapActionError::Invalid);
+        }
+        let (maximum, current) = self
+            .stage
+            .limit(&copy, sid)
+            .map_err(|_| MapActionError::Data)?;
+        if maximum.is_some_and(|m| current + count > m) {
+            return Err(MapActionError::Invalid);
+        }
+        let ap = s["actionPoint"].as_i64().unwrap_or(0);
+        let cost = ap.checked_mul(count).ok_or(MapActionError::Data)?;
+        let points = n(&copy, "actionPoint")?;
+        if points < cost {
+            return Err(MapActionError::Insufficient);
+        }
+        copy["actionPoint"] = json!(points - cost);
+        let map = copy["smapTimesMap"]
+            .as_object_mut()
+            .ok_or(MapActionError::Data)?;
+        let chapter = map
+            .entry(typ.to_string())
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or(MapActionError::Data)?
+            .entry(bid.to_string())
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or(MapActionError::Data)?;
+        let used = chapter
+            .get(&sid.to_string())
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        chapter.insert(sid.to_string(), json!(used + count));
+        crate::state::refresh_time(&mut copy, now).map_err(|_| MapActionError::Data)?;
+        inventory::consume(&mut copy, 102, count, now).map_err(|_| MapActionError::Insufficient)?;
+        let mut results = Vec::new();
+        for _ in 0..count {
+            let plan = self
+                .plans
+                .plan_with(s, below)
+                .map_err(|_| MapActionError::Data)?;
+            results.push(
+                rewards
+                    .grant(&mut copy, &plan, now)
+                    .map_err(|_| MapActionError::Data)?,
+            );
+        }
+        let multiplier = if typ == 1 || typ == 2 { 3 } else { 10 };
+        let coin = s["coin"]
+            .as_i64()
+            .unwrap_or(0)
+            .checked_mul(count * multiplier)
+            .ok_or(MapActionError::Data)?;
+        if coin > 0 {
+            rewards
+                .grant(
+                    &mut copy,
+                    &[json!({"entityId":101,"count":coin,"extra":{}})],
+                    now,
+                )
+                .map_err(|_| MapActionError::Data)?;
+        }
+        let xp = ap
+            .checked_mul(count * multiplier)
+            .ok_or(MapActionError::Data)?;
+        rewards
+            .experience(&mut copy, xp)
+            .map_err(|_| MapActionError::Data)?;
+        let mut remaining = xp.checked_mul(5).ok_or(MapActionError::Data)?;
+        let mut extra = Vec::new();
+        for kind in [20004, 20003, 20002, 20001] {
+            let entity = rewards
+                .entities
+                .get(kind)
+                .map_err(|_| MapActionError::Data)?;
+            let value = n(&entity["extra"], "roleExp")?;
+            if value <= 0 {
+                return Err(MapActionError::Data);
+            }
+            let mut amount = remaining / value;
+            if kind == 20001 && remaining % value != 0 {
+                amount += 1
+            }
+            if amount > 0 {
+                extra.push(json!({"entityId":kind,"count":amount,"extra":{}}));
+                remaining = (remaining - amount * value).max(0);
+            }
+        }
+        let earned = rewards
+            .grant(&mut copy, &extra, now)
+            .map_err(|_| MapActionError::Data)?;
+        *p = copy;
+        Ok(json!({"entityCountMapList":results,"extraEntityCountMap":earned}))
+    }
+    pub fn skip(
+        &self,
+        rewards: &Rewards,
+        p: &mut Value,
+        args: &Map<String, Value>,
+        now: i64,
+    ) -> Result<Value, MapActionError> {
+        use rand::Rng;
+        let mut rng = rand::rngs::OsRng;
+        self.skip_with(rewards, p, args, now, &mut |n| rng.gen_range(0..n))
+    }
+    pub fn stage_type(&self, sid: i64) -> Result<i64, MapActionError> {
+        let (b, _) = self.stage.maps(sid).map_err(|_| MapActionError::Invalid)?;
+        n(b, "type")
     }
 }

@@ -48,6 +48,8 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     profile["endless"] = json!({"topPassId":3,"otherTopPassIdMap":{},"fruitMapBuyTimes":0,"setPursuitTeamTimesMap":{},"pursuitTeamMap":{}});
     profile["smapStarMap"] = json!({"1":{"101":{"10101":3,"10102":3,"10104":3,"10106":3,"10108":3,"10110":3,"10112":3,"10114":3}}});
     profile["bmapBoxReceivedMap"] = json!({});
+    profile["experience"] = json!(0);
+    profile["nextLevelExp"] = json!(1);
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -802,6 +804,49 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let saved: Value = serde_json::from_str(&saved).unwrap();
     assert_eq!(saved["smapTimesMap"]["1"]["101"]["10102"], 0);
     assert!(saved["privateLocalBoosts"].get("1").is_none());
+    ws.send(Message::Binary(
+        request(
+            51,
+            "logic.smapHandler.skip",
+            json!({"smapId":10102,"times":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let skip = recv(&mut ws).await;
+    assert_eq!(skip["code"], 200);
+    assert_eq!(
+        skip["_temp"]["entityCountMapList"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let saved: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["smapTimesMap"]["1"]["101"]["10102"], 1);
+    assert_eq!(saved["gem"], 1749);
+    assert_eq!(
+        db.query_row(
+            "SELECT value FROM task_counters WHERE name='dailyMapType1Times'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT sum(amount) FROM event_metrics WHERE metric='adventure_wins'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
     ws.close(None).await.unwrap();
     task.abort();
 }

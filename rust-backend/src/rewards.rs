@@ -325,7 +325,7 @@ impl Rewards {
         }
         Ok(Some((key, count)))
     }
-    fn experience(&self, p: &mut Value, amount: i64) -> Result<(), RewardError> {
+    pub(crate) fn experience(&self, p: &mut Value, amount: i64) -> Result<(), RewardError> {
         let mut level = p["level"].as_i64().ok_or(RewardError::InvalidProfile)?;
         let mut exp = p["experience"]
             .as_i64()

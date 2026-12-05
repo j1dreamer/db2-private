@@ -307,6 +307,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                         "logic.smapHandler.receiveBmapAward"
                         | "logic.smapHandler.buyMapType5Times"
                         | "logic.smapHandler.resetSmapTimes"
+                        | "logic.smapHandler.skip"
                             if uid.is_some()
                                 && selected.is_some()
                                 && state.rewards.is_some()
@@ -1570,12 +1571,17 @@ fn experimental_map_actions_rpc(
         } else {
             json!({})
         };
-        let temp = actions
-            .apply(rewards, p, action, args, &settings, now)
-            .map_err(|_| WriteError::Rejected)?
-            .as_object()
-            .cloned()
-            .ok_or(WriteError::Rejected)?;
+        let response=if action=="skip" {actions.skip(rewards,p,args,now)}else{actions.apply(rewards,p,action,args,&settings,now)}.map_err(|_|WriteError::Rejected)?;
+        let temp=response.as_object().cloned().ok_or(WriteError::Rejected)?;
+        if action=="skip" {
+            let sid=args.get("smapId").and_then(Value::as_i64).ok_or(WriteError::Rejected)?;
+            let count=args.get("times").and_then(Value::as_i64).ok_or(WriteError::Rejected)?;
+            let typ=actions.stage_type(sid).map_err(|_|WriteError::Rejected)?;
+            tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,'skip_smap',?2)",rusqlite::params![now/1000,json!({"player":player_id,"smap":sid,"count":count}).to_string()])?;
+            tx.execute("INSERT INTO event_metrics(player,metric,amount,created) VALUES(?1,'adventure_wins',?2,?3)",rusqlite::params![player_id,count,now/1000])?;
+            let day=p["privateDay"].as_str().ok_or(WriteError::Rejected)?;let counter=format!("dailyMapType{typ}Times");
+            tx.execute("INSERT INTO task_counters VALUES(?1,?2,?3,?4) ON CONFLICT(player,name,period) DO UPDATE SET value=value+excluded.value",rusqlite::params![player_id,counter,day,count])?;
+        }
         if action == "receiveBmapAward" {
             tx.execute(
                 "INSERT INTO audit(created,action,detail) VALUES(?1,'bmap_box',?2)",
