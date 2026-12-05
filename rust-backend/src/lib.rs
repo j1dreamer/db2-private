@@ -236,3 +236,5 @@ pub mod combat_special;
 pub mod combat_dynamic_schedule;
 
 pub mod combat_dynamic_energy;
+
+pub mod combat_periodic_energy;

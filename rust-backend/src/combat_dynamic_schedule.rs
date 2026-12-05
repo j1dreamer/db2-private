@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 pub enum ScheduleError {
     Invalid,
 }
+#[derive(Clone)]
 pub struct DynamicSchedule {
     pub attacker_id: Value,
     pub interval_ms: f64,
