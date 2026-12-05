@@ -13,6 +13,8 @@ The reward-grant component supports currencies, player experience, VIP,
 inventory items, new heroes with initial progression, and conversion of
 duplicate heroes into fragments. Recalculation of previously upgraded heroes
 is not yet ported. Mixed batches roll back if any reward cannot be handled.
+Ordinary and selectable box operations have been ported as library components;
+their gameplay RPCs and audit/task integration are not connected yet.
 
 A complete port must retain the current client protocol, all 342 route
 contracts, SQLite transactions and migrations, scheduler, item and economy

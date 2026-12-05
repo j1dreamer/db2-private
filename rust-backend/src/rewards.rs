@@ -78,6 +78,85 @@ impl Rewards {
         *player = copy;
         Ok(Value::Object(total))
     }
+    /// Applies box rewards atomically, including batches of the same hero.
+    pub fn grant_box(
+        &self,
+        player: &mut Value,
+        rewards: &[Value],
+        now: i64,
+    ) -> Result<Value, RewardError> {
+        let mut copy = player.clone();
+        let mut totals = Map::new();
+        for reward in rewards {
+            let id = reward["entityId"]
+                .as_i64()
+                .ok_or(RewardError::InvalidReward)?;
+            let row = self.entities.get(id)?;
+            let count = reward["count"]
+                .as_i64()
+                .filter(|n| {
+                    *n >= 1
+                        && *n
+                            <= if row["type"] == "money" {
+                                1_000_000_000_000
+                            } else {
+                                1_000_000
+                            }
+                })
+                .ok_or(RewardError::InvalidReward)?;
+            if row["type"] != "role" {
+                merge(
+                    &mut totals,
+                    self.grant(&mut copy, std::slice::from_ref(reward), now)?,
+                )?;
+                continue;
+            }
+            let star = reward
+                .get("extra")
+                .and_then(|v| v.get("star"))
+                .map_or(Some(1), Value::as_i64)
+                .filter(|n| (1..=20).contains(n))
+                .ok_or(RewardError::InvalidReward)?;
+            let mut first = reward.clone();
+            first["count"] = json!(1);
+            let mut out = self.grant(&mut copy, &[first], now)?;
+            if let Some(v) = out
+                .as_object_mut()
+                .ok_or(RewardError::InvalidProfile)?
+                .shift_remove(&id.to_string())
+            {
+                out[format!("{id}_star_{star}")] = v;
+            }
+            merge(&mut totals, out)?;
+            if count > 1 {
+                let equivalents = self
+                    .entities
+                    .constants()
+                    .pointer("/server/ROLE/CONSTS/EQUIVALENT_SOULS")
+                    .and_then(Value::as_array)
+                    .ok_or(RewardError::InvalidProfile)?;
+                let n = equivalents
+                    .get(star as usize)
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
+                if n > 0 {
+                    let class = row["classId"].as_i64().ok_or(RewardError::InvalidProfile)?;
+                    let soul = *self.souls.get(&class).ok_or(RewardError::InvalidProfile)?;
+                    let amount = n.checked_mul(count - 1).ok_or(RewardError::Overflow)?;
+                    merge(
+                        &mut totals,
+                        self.grant(
+                            &mut copy,
+                            &[json!({"entityId":soul,"count":amount,"extra":{}})],
+                            now,
+                        )?,
+                    )?;
+                }
+            }
+        }
+        *player = copy;
+        Ok(Value::Object(totals))
+    }
     fn add_one(
         &self,
         p: &mut Value,
@@ -308,5 +387,17 @@ fn add_field(p: &mut Value, key: &str, amount: i64) -> Result<(), RewardError> {
     let next = BigInt::from_str(&old.to_string()).map_err(|_| RewardError::InvalidProfile)?
         + BigInt::from(amount);
     p[key] = Value::Number(Number::from_str(&next.to_string()).map_err(|_| RewardError::Overflow)?);
+    Ok(())
+}
+
+fn merge(out: &mut Map<String, Value>, source: Value) -> Result<(), RewardError> {
+    for (key, value) in source.as_object().ok_or(RewardError::InvalidProfile)? {
+        let v = value.as_i64().ok_or(RewardError::InvalidProfile)?;
+        let old = out.get(key).and_then(Value::as_i64).unwrap_or(0);
+        out.insert(
+            key.clone(),
+            json!(old.checked_add(v).ok_or(RewardError::Overflow)?),
+        );
+    }
     Ok(())
 }
