@@ -248,3 +248,5 @@ pub mod combat_dynamic_skill;
 pub mod combat_activate;
 
 pub mod combat_truth;
+
+pub mod combat_health_trigger;
