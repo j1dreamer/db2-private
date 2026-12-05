@@ -1,32 +1,27 @@
 //! Restricted scheduler integration for status and numeric buffs. It is not a
 //! full battle replay and rejects callbacks that need other combat subsystems.
-use crate::{combat_buff_battle::BuffBattle, combat_timer::ScheduledTimer};
+use crate::{
+    combat_buff_battle::BuffBattle,
+    combat_scheduler::{CombatScheduler, SchedulerError},
+};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 #[derive(Debug)]
 pub enum BuffRuntimeError {
     Invalid,
     Battle,
     Timer,
 }
-#[derive(Clone)]
-struct Timer {
-    owner: i64,
-    kind: i64,
-    local: u64,
-    buff_id: u64,
-    clock: ScheduledTimer,
-}
 #[derive(Clone, Default)]
 pub struct BuffRuntime {
     pub battle: BuffBattle,
-    timers: Vec<Timer>,
+    scheduler: CombatScheduler,
+    local: HashMap<(i64, i64, u64), u64>,
+    callbacks: HashMap<u64, (i64, i64, u64, u64)>,
 }
 impl BuffRuntime {
     pub fn new() -> Self {
-        Self {
-            battle: BuffBattle::new(),
-            timers: Vec::new(),
-        }
+        Self::default()
     }
     fn consume(&mut self, events: &Value) -> Result<(), BuffRuntimeError> {
         for e in events.as_array().ok_or(BuffRuntimeError::Invalid)? {
@@ -35,29 +30,26 @@ impl BuffRuntime {
             let buff = e[2].as_u64().ok_or(BuffRuntimeError::Invalid)?;
             let action = &e[3];
             let local = action[1].as_u64().ok_or(BuffRuntimeError::Invalid)?;
+            let key = (owner, kind, local);
             match action[0].as_str() {
                 Some("setTimeout") => {
                     let ms = action[2].as_f64().ok_or(BuffRuntimeError::Invalid)?;
-                    if self
-                        .timers
-                        .iter()
-                        .any(|t| t.owner == owner && t.kind == kind && t.local == local)
-                    {
+                    if self.local.contains_key(&key) {
                         return Err(BuffRuntimeError::Invalid);
                     }
-                    let clock = ScheduledTimer::new(ms / 1000.0, Some(0), 0.0)
+                    let id = self
+                        .scheduler
+                        .schedule(ms / 1000.0, false)
                         .map_err(|_| BuffRuntimeError::Timer)?;
-                    self.timers.push(Timer {
-                        owner,
-                        kind,
-                        local,
-                        buff_id: buff,
-                        clock,
-                    });
+                    self.local.insert(key, id);
+                    self.callbacks.insert(id, (owner, kind, local, buff));
                 }
-                Some("clearTimeout") => self
-                    .timers
-                    .retain(|t| !(t.owner == owner && t.kind == kind && t.local == local)),
+                Some("clearTimeout") => {
+                    if let Some(id) = self.local.remove(&key) {
+                        self.scheduler.cancel(id);
+                        self.callbacks.remove(&id);
+                    }
+                }
                 _ => return Err(BuffRuntimeError::Invalid),
             }
         }
@@ -93,27 +85,28 @@ impl BuffRuntime {
         let mut state = self.clone();
         let mut copy = entities.clone();
         let mut fired = Vec::new();
-        for timer in &mut state.timers {
-            if timer
-                .clock
-                .update(dt)
-                .map_err(|_| BuffRuntimeError::Timer)?
-                .is_some()
-            {
-                state
-                    .battle
-                    .expire(&mut copy, timer.owner, timer.kind, timer.buff_id)
-                    .map_err(|_| BuffRuntimeError::Battle)?;
-                fired.push(json!([timer.owner, timer.kind, timer.buff_id]));
-            }
-        }
-        state.timers.retain(|t| t.clock.running);
+        let battle = &mut state.battle;
+        let local = &mut state.local;
+        let callbacks = &mut state.callbacks;
+        state
+            .scheduler
+            .update(dt, |_, id| {
+                let (owner, kind, local_id, buff_id) =
+                    callbacks.remove(&id).ok_or(SchedulerError::Invalid)?;
+                local.remove(&(owner, kind, local_id));
+                battle
+                    .expire(&mut copy, owner, kind, buff_id)
+                    .map_err(|_| SchedulerError::Invalid)?;
+                fired.push(json!([owner, kind, buff_id]));
+                Ok(())
+            })
+            .map_err(|_| BuffRuntimeError::Timer)?;
         *self = state;
         *entities = copy;
         Ok(fired)
     }
     pub fn timer_count(&self) -> usize {
-        self.timers.len()
+        self.local.len()
     }
 }
 #[cfg(test)]

@@ -1,7 +1,11 @@
-//! Limited one-effect runtime for periodic MP. The complete battle engine still
-//! owns effect overlap, target resolution, other callbacks, and replay ordering.
-use crate::{combat_periodic_energy::PeriodicEnergy, combat_timer::ScheduledTimer};
+//! Limited one-effect runtime for periodic MP using the shared battle scheduler.
+//! Full replay still owns overlap, target resolution and other callbacks.
+use crate::{
+    combat_periodic_energy::PeriodicEnergy,
+    combat_scheduler::{CombatScheduler, SchedulerError},
+};
 use serde_json::Value;
+use std::collections::HashMap;
 #[derive(Debug)]
 pub enum RuntimeError {
     Invalid,
@@ -15,14 +19,10 @@ enum Kind {
     Interval,
 }
 #[derive(Clone)]
-struct Timer {
-    kind: Kind,
-    clock: ScheduledTimer,
-}
-#[derive(Clone)]
 pub struct PeriodicEnergyRuntime {
     effect: PeriodicEnergy,
-    timers: Vec<Timer>,
+    scheduler: CombatScheduler,
+    kinds: HashMap<u64, Kind>,
 }
 impl PeriodicEnergyRuntime {
     pub fn new(data: Value, target: Value, attacker: &Value) -> Result<Self, RuntimeError> {
@@ -32,19 +32,23 @@ impl PeriodicEnergyRuntime {
             .ok_or(RuntimeError::Invalid)?;
         let effect =
             PeriodicEnergy::new(data, target, attacker).map_err(|_| RuntimeError::Effect)?;
-        let delay = effect.schedule.delay_ms / 1000.0;
-        let mut timers = vec![Timer {
-            kind: Kind::Delay,
-            clock: ScheduledTimer::new(delay, Some(0), 0.0).map_err(|_| RuntimeError::Timer)?,
-        }];
+        let mut scheduler = CombatScheduler::new();
+        let mut kinds = HashMap::new();
+        let delay = scheduler
+            .schedule(effect.schedule.delay_ms / 1000.0, false)
+            .map_err(|_| RuntimeError::Timer)?;
+        kinds.insert(delay, Kind::Delay);
         if timeout > 0.0 {
-            timers.push(Timer {
-                kind: Kind::Expire,
-                clock: ScheduledTimer::new(timeout + 0.5, Some(0), 0.0)
-                    .map_err(|_| RuntimeError::Timer)?,
-            });
+            let expiry = scheduler
+                .schedule(timeout + 0.5, false)
+                .map_err(|_| RuntimeError::Timer)?;
+            kinds.insert(expiry, Kind::Expire);
         }
-        Ok(Self { effect, timers })
+        Ok(Self {
+            effect,
+            scheduler,
+            kinds,
+        })
     }
     /// Advance in seconds, retaining original scheduler insertion/removal order.
     pub fn advance(
@@ -56,50 +60,46 @@ impl PeriodicEnergyRuntime {
         let mut state = self.clone();
         let mut copy = entities.clone();
         let mut events = Vec::new();
-        let limit = state.timers.len();
-        let mut i = 0;
-        while i < limit && i < state.timers.len() {
-            let fired = state.timers[i]
-                .clock
-                .update(dt)
-                .map_err(|_| RuntimeError::Timer)?
-                .is_some();
-            if !fired {
-                i += 1;
-                continue;
-            }
-            match state.timers[i].kind {
-                Kind::Delay => {
-                    let interval = state
-                        .effect
-                        .activate_interval()
-                        .ok_or(RuntimeError::Effect)?
-                        / 1000.0;
-                    state.timers.push(Timer {
-                        kind: Kind::Interval,
-                        clock: ScheduledTimer::new(interval, None, 0.0)
-                            .map_err(|_| RuntimeError::Timer)?,
-                    });
-                    state.timers.remove(i);
-                }
-                Kind::Expire => {
-                    state.effect.schedule.phase = 0;
-                    state.timers.remove(i);
-                    state
-                        .timers
-                        .retain(|t| t.kind != Kind::Interval && t.kind != Kind::Delay);
-                }
-                Kind::Interval => {
-                    events.extend(
-                        state
-                            .effect
+        let effect = &mut state.effect;
+        let kinds = &mut state.kinds;
+        state
+            .scheduler
+            .update(dt, |scheduler, id| {
+                match *kinds.get(&id).ok_or(SchedulerError::Invalid)? {
+                    Kind::Delay => {
+                        kinds.remove(&id);
+                        let interval =
+                            effect.activate_interval().ok_or(SchedulerError::Invalid)? / 1000.0;
+                        let timer = scheduler.schedule(interval, true)?;
+                        kinds.insert(timer, Kind::Interval);
+                    }
+                    Kind::Expire => {
+                        kinds.remove(&id);
+                        effect.schedule.phase = 0;
+                        let cancel: Vec<u64> = kinds
+                            .iter()
+                            .filter_map(|(id, kind)| {
+                                if *kind == Kind::Interval || *kind == Kind::Delay {
+                                    Some(*id)
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        for id in cancel {
+                            scheduler.cancel(id);
+                            kinds.remove(&id);
+                        }
+                    }
+                    Kind::Interval => events.extend(
+                        effect
                             .tick(&mut copy, auto)
-                            .map_err(|_| RuntimeError::Effect)?,
-                    );
-                    i += 1;
+                            .map_err(|_| SchedulerError::Invalid)?,
+                    ),
                 }
-            }
-        }
+                Ok(())
+            })
+            .map_err(|_| RuntimeError::Timer)?;
         *self = state;
         *entities = copy;
         Ok(events)
