@@ -263,7 +263,7 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
                         elif route in item_actions.ROUTES:
                             try:result=item_actions.handle(store,uid,route,args)
                             except ValueError as exc:result={'code':500,'msg':str(exc)}
-                        elif route in team_actions.ROUTES:
+                        elif route in team_actions.ROUTES or route in team_actions.PRIVATE_ROUTES:
                             try:result=team_actions.handle(store,uid,route,args)
                             except ValueError as exc:result={'code':500,'msg':str(exc)}
                         elif route in bag_actions.ROUTES:

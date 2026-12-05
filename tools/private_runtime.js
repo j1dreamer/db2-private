@@ -105,7 +105,24 @@
             U.text(box,window.DB2PrivateI18n.t('tools.title'),20,-16,92,172,34);
             U.button(box,'×',44,96,92,function(){U.destroy(box);},true);
             U.button(box,window.DB2PrivateI18n.t('tools.speed'),208,0,37,function(){U.destroy(box);api.openSpeed();});
+            U.button(box,'Nâng tất cả lên 5★',208,0,-20,function(){U.destroy(box);api.upgradeAllToFive();});
             U.button(box,window.DB2PrivateNext&&window.DB2PrivateNext.isRunning()?'Dừng tự bấm ải':'Tự bấm ải tiếp',208,0,-77,function(){U.destroy(box);if(window.DB2PrivateNext)window.DB2PrivateNext.toggle();},true);
+        },
+        upgradeAllToFive: function () {
+            var R=window.__require,view=R('baseView'),socket=R('socket');
+            if(!R('serverMain').player||!socket.isConnected){view.addHintPanel('Hãy vào nhân vật trước khi nâng sao.');return;}
+            var route='logic.teamHandler.privateUpgradeAllToFive';
+            view.addLoading();socket.request(route,{preview:true},function(result){
+                view.removeLoading();var data=result&&result._temp;
+                if(!data||!data.roleCount){view.addHintPanel('Không có tướng đủ mảnh và vàng để nâng thêm sao.');return;}
+                var message='Dự kiến nâng '+data.roleCount+' tướng, tăng '+data.starsGained+' sao.\nDùng '+data.soulSpent+' mảnh tướng và '+data.coinSpent+' vàng'+(data.gemSpent?' và '+data.gemSpent+' kim cương':'')+'.\nTướng thiếu nguyên liệu sẽ dừng ở mức hiện có. Tiếp tục?';
+                view.addMessageBox(message,function(){
+                    view.addLoading();socket.request(route,{preview:false},function(done){
+                        view.removeLoading();var applied=done&&done._temp||{};
+                        view.addHintPanel(applied.roleCount?'Đã nâng '+applied.roleCount+' tướng, tăng '+applied.starsGained+' sao.':'Không còn tướng đủ nguyên liệu để nâng.');
+                    });
+                });
+            });
         },
         openSpeed: function () {
             var U=window.DB2PrivateUI;if(!U)return;
