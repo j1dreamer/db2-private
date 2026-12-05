@@ -123,6 +123,9 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
                 team_equipment: Some(team_equipment),
                 evolution: Some(evolution),
                 gear: Some(gear),
+                endless_sweep: Some(Arc::new(
+                    db2_protocol::endless::EndlessSweep::load(&tables).unwrap(),
+                )),
                 combat_inputs: Some(Arc::new(
                     db2_protocol::combat_input::CombatInputs::load(&tables).unwrap(),
                 )),
@@ -712,6 +715,29 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         db.query_row("SELECT value FROM task_counters", [], |r| r
             .get::<_, i64>(0))
             .unwrap(),
+        1
+    );
+    ws.send(Message::Binary(
+        request(47, "logic.endlessHandler.skip", json!({})).into(),
+    ))
+    .await
+    .unwrap();
+    let swept = recv(&mut ws).await;
+    assert_eq!(swept["code"], 200);
+    assert_eq!(swept["_temp"]["entityCountMap"]["102"], 150);
+    let updated: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let updated: Value = serde_json::from_str(&updated).unwrap();
+    assert_eq!(updated["vip"]["endlessSkipTimes"], 1);
+    assert_eq!(updated["gem"], 1750);
+    assert_eq!(
+        db.query_row(
+            "SELECT value FROM task_counters WHERE name='dailyEndlessSkipTimes'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
         1
     );
     ws.close(None).await.unwrap();

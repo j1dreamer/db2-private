@@ -62,6 +62,7 @@ pub struct AppState {
     pub gear: Option<Arc<Gear>>,
     pub player_ops: Option<Arc<PlayerOps>>,
     pub combat_inputs: Option<Arc<CombatInputs>>,
+    pub endless_sweep: Option<Arc<endless::EndlessSweep>>,
     pub friendships: Option<Arc<Friendships>>,
 }
 #[derive(Deserialize)]
@@ -303,24 +304,27 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                         "logic.endlessHandler.buyFruitMapTimes"
                         | "logic.endlessHandler.resetSetPursuitTeamTimes"
                         | "logic.endlessHandler.setPursuitTeamIndexs"
+                        | "logic.endlessHandler.skip"
                             if uid.is_some()
                                 && selected.is_some()
                                 && state.rewards.is_some()
                                 && state.tasks.is_some()
-                                && state.combat_inputs.is_some() =>
+                                && state.combat_inputs.is_some()
+                                && state.endless_sweep.is_some() =>
                         {
                             let db = state.database.clone();
                             let rewards = state.rewards.as_ref().unwrap().clone();
                             let tasks = state.tasks.as_ref().unwrap().clone();
                             let combat = state.combat_inputs.as_ref().unwrap().clone();
+                            let sweep = state.endless_sweep.as_ref().unwrap().clone();
                             let account = uid.unwrap();
                             let player_id = selected.unwrap();
                             let route = req.route.clone();
                             let args = req.body.clone();
                             tokio::task::spawn_blocking(move || {
                                 experimental_endless_ops_rpc(
-                                    &db, &rewards, &tasks, &combat, account, player_id, &route,
-                                    &args,
+                                    &db, &rewards, &tasks, &combat, &sweep, account, player_id,
+                                    &route, &args,
                                 )
                             })
                             .await
@@ -1450,6 +1454,7 @@ fn experimental_endless_ops_rpc(
     rewards: &Rewards,
     tasks: &Tasks,
     combat: &CombatInputs,
+    sweep: &endless::EndlessSweep,
     account: i64,
     player_id: i64,
     route: &str,
@@ -1475,11 +1480,18 @@ fn experimental_endless_ops_rpc(
             .map_err(|_| WriteError::Rejected)?;
         let before = p.clone();
         let action = route.rsplit('.').next().ok_or(WriteError::Rejected)?;
-        endless::apply(rewards, combat, p, action, args, now).map_err(|_| WriteError::Rejected)?;
+        let mut temp=serde_json::Map::new();
+        if action=="skip" {
+            let result=sweep.skip(rewards,p,now).map_err(|_|WriteError::Rejected)?;
+            temp.insert("entityCountMap".into(),result);
+            tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,'endless_skip',?2)",rusqlite::params![now/1000,json!({"player":player_id}).to_string()])?;
+            let day=p["privateDay"].as_str().ok_or(WriteError::Rejected)?;
+            tx.execute("INSERT INTO task_counters VALUES(?1,'dailyEndlessSkipTimes',?2,1) ON CONFLICT(player,name,period) DO UPDATE SET value=value+excluded.value",rusqlite::params![player_id,day])?;
+        } else { endless::apply(rewards, combat, p, action, args, now).map_err(|_| WriteError::Rejected)?; }
         tasks
             .refresh_from_db(tx, &rewards.entities, p, now)
             .map_err(|_| WriteError::Rejected)?;
-        state::delta(&before, p, route, serde_json::Map::new()).map_err(|_| WriteError::Rejected)
+        state::delta(&before, p, route, temp).map_err(|_| WriteError::Rejected)
     });
     result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể thực hiện thao tác Xà Đạo"}))
 }

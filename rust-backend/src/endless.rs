@@ -157,3 +157,79 @@ pub fn apply(
     *p = copy;
     Ok(())
 }
+
+/// Xà Đạo sweep rewards, assembled from the same ordered floor data as the server.
+pub struct EndlessSweep {
+    maps: Vec<Value>,
+    vip: std::collections::HashMap<i64, Value>,
+    plans: crate::map_rewards::MapRewards,
+}
+impl EndlessSweep {
+    pub fn load(root: &std::path::Path) -> Result<Self, EndlessError> {
+        let maps = crate::catalog::table(root, "smap")
+            .map_err(|_| EndlessError::Data)?
+            .into_iter()
+            .filter(|r| r["bmapId"] == 401)
+            .collect();
+        let vip = crate::catalog::table(root, "vip")
+            .map_err(|_| EndlessError::Data)?
+            .into_iter()
+            .map(|r| Ok((number(&r, "level")?, r)))
+            .collect::<Result<_, EndlessError>>()?;
+        let plans = crate::map_rewards::MapRewards::load(root).map_err(|_| EndlessError::Data)?;
+        Ok(Self { maps, vip, plans })
+    }
+    pub fn skip_with(
+        &self,
+        rewards: &Rewards,
+        p: &mut Value,
+        now: i64,
+        below: &mut impl FnMut(u64) -> u64,
+    ) -> Result<Value, EndlessError> {
+        let mut copy = p.clone();
+        let top = number(&copy["endless"], "topPassId")?;
+        if number(&copy, "level")? < 20 || top == 0 {
+            return Err(EndlessError::Invalid);
+        }
+        let vip = &copy["vip"];
+        let vip_level = number(vip, "level")?;
+        let used = number(vip, "endlessSkipTimes")?;
+        let limit = number(
+            self.vip.get(&vip_level).ok_or(EndlessError::Data)?,
+            "endlessSkipTimes",
+        )?;
+        if used >= limit {
+            return Err(EndlessError::Invalid);
+        }
+        let gem = number(
+            &rewards.entities.constants()["server"]["MAP"]["CONSTS"],
+            "PASS_GET_GEM",
+        )?;
+        let mut plan = Vec::new();
+        for map in &self.maps {
+            if number(map, "no")? <= top {
+                plan.extend(
+                    self.plans
+                        .plan_with(map, below)
+                        .map_err(|_| EndlessError::Data)?,
+                );
+                let coin = map["coin"].as_i64().unwrap_or(0);
+                if coin != 0 {
+                    plan.push(json!({"entityId":101,"count":coin,"extra":{}}));
+                }
+                plan.push(json!({"entityId":102,"count":gem,"extra":{}}));
+            }
+        }
+        let result = rewards
+            .grant(&mut copy, &plan, now)
+            .map_err(|_| EndlessError::Data)?;
+        copy["vip"]["endlessSkipTimes"] = json!(used + 1);
+        *p = copy;
+        Ok(result)
+    }
+    pub fn skip(&self, rewards: &Rewards, p: &mut Value, now: i64) -> Result<Value, EndlessError> {
+        use rand::Rng;
+        let mut rng = rand::rngs::OsRng;
+        self.skip_with(rewards, p, now, &mut |n| rng.gen_range(0..n))
+    }
+}

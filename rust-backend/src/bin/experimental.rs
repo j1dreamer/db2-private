@@ -34,6 +34,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     db2_protocol::friendship::Friendships::load(std::path::Path::new(&p)).ok()
                 })
                 .map(std::sync::Arc::new),
+            endless_sweep: std::env::var("DB2_RUST_TEST_TABLES")
+                .ok()
+                .and_then(|p| {
+                    db2_protocol::endless::EndlessSweep::load(std::path::Path::new(&p)).ok()
+                })
+                .map(std::sync::Arc::new),
             combat_inputs: std::env::var("DB2_RUST_TEST_TABLES")
                 .ok()
                 .and_then(|p| {
