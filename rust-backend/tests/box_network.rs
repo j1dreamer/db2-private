@@ -1895,6 +1895,65 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         recv(&mut ws).await["activity"]["map"]["saveGemUpgradeLevelFree"]["rewards"][0]["status"],
         3
     );
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    p["gem"] = json!(500);
+    p["task"]["dailyActivePoint"] = json!(40);
+    p["privateActivities"]["daily"]["filled"] = json!(0);
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    cfg["enabled"] = json!(true);
+    db.execute(
+        "UPDATE ops_records SET data=?1 WHERE key='activity:task_active'",
+        [cfg.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            74,
+            "logic.playerHandler.fillTaskActive",
+            json!({"activityName":"task_active","oneCostGem":3}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            75,
+            "logic.playerHandler.fillTaskActive",
+            json!({"activityName":"task_active","oneCostGem":2}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let filled = recv(&mut ws).await;
+    assert_eq!(filled["code"], 200);
+    assert_eq!(filled["gem"], 380);
+    assert_eq!(
+        filled["activity"]["map"]["task_active"]["reachMap"]["taskActivePoint"],
+        100
+    );
+    ws.send(Message::Binary(
+        request(
+            76,
+            "logic.playerHandler.fillTaskActive",
+            json!({"activityName":"task_active"}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 200);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let p: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(p["gem"], 380);
     ws.close(None).await.unwrap();
     task.abort();
 }

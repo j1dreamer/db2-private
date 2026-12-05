@@ -32,6 +32,8 @@ pub fn control(
         "activitySaveGem" => "saveGemUpgradeLevel",
         "activitySelectDropList" => "privateSelect",
         "updateFreeActivity" => "saveGemUpgradeLevelFree",
+        "fillTaskActive" => "task_active",
+        "fillLoginTopUp" => "privateLogin",
         _ => return Err(WriteError::Rejected),
     };
     if args.get("activityName").and_then(Value::as_str) != Some(target)
@@ -61,6 +63,81 @@ pub fn control(
                 return Err(WriteError::Rejected);
             }
             player["privateActivities"]["selected"] = json!(index);
+        }
+        "fillTaskActive" => {
+            let cost = args
+                .get("oneCostGem")
+                .map_or(Some(2), Value::as_i64)
+                .ok_or(WriteError::Rejected)?;
+            if cost != 2 {
+                return Err(WriteError::Rejected);
+            }
+            let current = player["task"]["dailyActivePoint"]
+                .as_i64()
+                .ok_or(WriteError::Rejected)?;
+            let filled = player["privateActivities"]["daily"]["filled"]
+                .as_i64()
+                .ok_or(WriteError::Rejected)?;
+            let missing = 100i64
+                .checked_sub(current)
+                .and_then(|v| v.checked_sub(filled))
+                .ok_or(WriteError::Rejected)?
+                .max(0);
+            if missing > 0 {
+                crate::inventory::consume(
+                    player,
+                    102,
+                    missing.checked_mul(2).ok_or(WriteError::Rejected)?,
+                    now,
+                )
+                .map_err(|_| WriteError::Rejected)?;
+                player["privateActivities"]["daily"]["filled"] =
+                    json!(filled.checked_add(missing).ok_or(WriteError::Rejected)?);
+            }
+        }
+        "fillLoginTopUp" => {
+            use chrono::{Datelike, TimeZone, Utc};
+            let local = Utc
+                .timestamp_millis_opt(now)
+                .single()
+                .ok_or(WriteError::Rejected)?
+                .checked_add_signed(chrono::Duration::hours(7))
+                .ok_or(WriteError::Rejected)?;
+            let day_start = now
+                .checked_add(25_200_000)
+                .ok_or(WriteError::Rejected)?
+                .div_euclid(86_400_000)
+                .checked_mul(86_400_000)
+                .and_then(|v| v.checked_sub(25_200_000))
+                .ok_or(WriteError::Rejected)?;
+            let week_end = day_start
+                .checked_add((7 - local.weekday().num_days_from_monday() as i64) * 86_400_000)
+                .ok_or(WriteError::Rejected)?;
+            if week_end.checked_sub(now).ok_or(WriteError::Rejected)? > 2 * 86_400_000 {
+                return Err(WriteError::Rejected);
+            }
+            let weekly = &player["privateActivities"]["weekly"];
+            let days = weekly["loginDays"]
+                .as_array()
+                .ok_or(WriteError::Rejected)?
+                .len() as i64;
+            let filled = weekly["filled"].as_i64().ok_or(WriteError::Rejected)?;
+            let missing = 7i64
+                .checked_sub(days)
+                .and_then(|v| v.checked_sub(filled))
+                .ok_or(WriteError::Rejected)?
+                .max(0);
+            if missing > 0 {
+                crate::inventory::consume(
+                    player,
+                    102,
+                    missing.checked_mul(50).ok_or(WriteError::Rejected)?,
+                    now,
+                )
+                .map_err(|_| WriteError::Rejected)?;
+                player["privateActivities"]["weekly"]["filled"] =
+                    json!(filled.checked_add(missing).ok_or(WriteError::Rejected)?);
+            }
         }
         _ => {}
     }
