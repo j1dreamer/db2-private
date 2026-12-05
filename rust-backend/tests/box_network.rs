@@ -122,6 +122,9 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
                 team_equipment: Some(team_equipment),
                 evolution: Some(evolution),
                 gear: Some(gear),
+                player_ops: Some(Arc::new(
+                    db2_protocol::player_ops::PlayerOps::load(&tables).unwrap(),
+                )),
             }),
         )
         .await
@@ -568,6 +571,23 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .unwrap();
     let unequip = recv(&mut ws).await;
     assert_eq!(unequip["code"], 200);
+    ws.send(Message::Binary(
+        request(
+            42,
+            "logic.playerHandler.setHideEqpt",
+            json!({"isHideEqpt":true}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 200);
+    ws.send(Message::Binary(
+        request(43, "logic.playerHandler.buyActionPoint", json!({})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 200);
     let db = Connection::open(&path).unwrap();
     let stored: String = db
         .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
@@ -608,7 +628,8 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     );
     assert_eq!(stored["honourReceivedMap"]["1"], true);
     assert!(stored["bag"]["items"].get("4").is_some());
-    assert_eq!(stored["actionPoint"], 120);
+    assert_eq!(stored["actionPoint"], 240);
+    assert_eq!(stored["isHideEqpt"], true);
     assert_eq!(stored["team"]["roles"]["2"]["soulLevelMap"]["1"], 1);
     assert!(!stored["privateRoleInvestments"]["2"]
         .as_array()
@@ -617,8 +638,8 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert!(stored["bag"]["items"].get("12").is_none());
     assert_eq!(stored["bag"]["items"]["13"]["count"], 20);
     assert_eq!(stored["bag"]["items"]["14"]["count"], 18);
-    assert_eq!(stored["gem"], 1700);
-    assert_eq!(stored["costGem"], 3300);
+    assert_eq!(stored["gem"], 1650);
+    assert_eq!(stored["costGem"], 3350);
     assert_eq!(stored["team"]["roles"]["2"]["awakeLevel"], 1);
     assert_eq!(stored["bag"]["items"]["18"]["count"], 10);
     assert!(stored["bag"]["items"]
@@ -634,7 +655,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
             |r| r.get::<_, i64>(0)
         )
         .unwrap(),
-        3300
+        3350
     );
     assert!(stored["bag"]["items"].get("2").is_none());
     assert_eq!(stored["task"]["receivedPointMap"]["daily"]["30"], true);
@@ -645,7 +666,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(
         db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        28
+        30
     );
     assert_eq!(
         db.query_row("SELECT value FROM task_counters", [], |r| r

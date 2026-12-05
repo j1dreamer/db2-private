@@ -9,7 +9,9 @@ use crate::{
     crafting::Crafting,
     drops::DropTables,
     gear::Gear,
-    item_use, package, packages, request, response,
+    item_use, package, packages,
+    player_ops::PlayerOps,
+    request, response,
     rewards::Rewards,
     role_evolution::Evolution,
     role_star::RoleStar,
@@ -55,6 +57,7 @@ pub struct AppState {
     pub team_equipment: Option<Arc<TeamEquipment>>,
     pub evolution: Option<Arc<Evolution>>,
     pub gear: Option<Arc<Gear>>,
+    pub player_ops: Option<Arc<PlayerOps>>,
 }
 #[derive(Deserialize)]
 struct Credentials {
@@ -256,6 +259,37 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                             tokio::task::spawn_blocking(move || {
                                 experimental_gear_rpc(
                                     &db, &rewards, &tasks, &gear, account, player_id, &route, &args,
+                                )
+                            })
+                            .await
+                            .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý"}))
+                        }
+                        "logic.playerHandler.setPhotoImg"
+                        | "logic.playerHandler.setShipImg"
+                        | "logic.playerHandler.setTitleImg"
+                        | "logic.playerHandler.setChatSkin"
+                        | "logic.playerHandler.setHideEqpt"
+                        | "logic.playerHandler.buyActionPoint"
+                        | "logic.playerHandler.buySkillPoint"
+                        | "logic.playerHandler.buyCoin"
+                        | "logic.playerHandler.signIn"
+                            if uid.is_some()
+                                && selected.is_some()
+                                && state.rewards.is_some()
+                                && state.tasks.is_some()
+                                && state.player_ops.is_some() =>
+                        {
+                            let db = state.database.clone();
+                            let rewards = state.rewards.as_ref().unwrap().clone();
+                            let tasks = state.tasks.as_ref().unwrap().clone();
+                            let ops = state.player_ops.as_ref().unwrap().clone();
+                            let account = uid.unwrap();
+                            let player_id = selected.unwrap();
+                            let route = req.route.clone();
+                            let args = req.body.clone();
+                            tokio::task::spawn_blocking(move || {
+                                experimental_player_ops_rpc(
+                                    &db, &rewards, &tasks, &ops, account, player_id, &route, &args,
                                 )
                             })
                             .await
@@ -1266,4 +1300,39 @@ fn experimental_gear_rpc(
         state::delta(&before, p, route, serde_json::Map::new()).map_err(|_| WriteError::Rejected)
     });
     result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể thay trang bị"}))
+}
+
+fn experimental_player_ops_rpc(
+    path: &std::path::Path,
+    rewards: &Rewards,
+    tasks: &Tasks,
+    ops: &PlayerOps,
+    account: i64,
+    player_id: i64,
+    route: &str,
+    args: &serde_json::Map<String, Value>,
+) -> Value {
+    use rusqlite::OptionalExtension;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(v) => v.as_millis() as i64,
+        Err(_) => return json!({"code":500,"msg":"Thời gian không hợp lệ"}),
+    };
+    let mut db = match ProfileStore::open(path) {
+        Ok(v) => v,
+        Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
+    };
+    let result=db.mutate(account,now/1000,|tx,p|{
+  if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}
+  state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;
+  tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
+  let before=p.clone(); let action=route.rsplit('.').next().ok_or(WriteError::Rejected)?;
+  let config=if action=="signIn" {let data:Option<String>=tx.query_row("SELECT data FROM ops_records WHERE key='activity:signIn'",[],|r|r.get(0)).optional()?;match data {Some(s)=>serde_json::from_str(&s).map_err(|_|WriteError::Rejected)?,None=>json!({})}}else{json!({})};
+  let temp=ops.apply(rewards,p,action,args,&config,now).map_err(|_|WriteError::Rejected)?.as_object().cloned().ok_or(WriteError::Rejected)?;
+  if let Some(key)=match action {"buyCoin"=>Some("dailyBuyCoinTimes"),"buyActionPoint"=>Some("dailyBuyActionPointTimes"),_=>None}{let day=p["privateDay"].as_str().ok_or(WriteError::Rejected)?;tx.execute("INSERT INTO task_counters VALUES(?1,?2,?3,1) ON CONFLICT(player,name,period) DO UPDATE SET value=value+excluded.value",rusqlite::params![player_id,key,day])?;}
+  tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",rusqlite::params![now/1000,action,json!({"player":player_id}).to_string()])?;
+  tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
+  state::delta(&before,p,route,temp).map_err(|_|WriteError::Rejected)
+ });
+    result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể thực hiện thao tác"}))
 }

@@ -13,6 +13,7 @@ pub mod inventory;
 pub mod inventory_grant;
 pub mod item_use;
 pub mod network;
+pub mod player_ops;
 pub mod progression;
 pub mod rewards;
 pub mod role_evolution;
