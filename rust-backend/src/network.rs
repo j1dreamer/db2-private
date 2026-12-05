@@ -10,6 +10,7 @@ use crate::{
     drops::DropTables,
     item_use, package, packages, request, response,
     rewards::Rewards,
+    role_star::RoleStar,
     sell,
     ship_upgrade::ShipProgress,
     soul::SoulProgress,
@@ -47,6 +48,7 @@ pub struct AppState {
     pub souls: Option<Arc<SoulProgress>>,
     pub awakening: Option<Arc<Awakening>>,
     pub training: Option<Arc<Training>>,
+    pub stars: Option<Arc<RoleStar>>,
 }
 #[derive(Deserialize)]
 struct Credentials {
@@ -218,6 +220,30 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                                     &args,
                                     task_engine.as_deref(),
                                     drop_tables.as_deref(),
+                                )
+                            })
+                            .await
+                            .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý"}))
+                        }
+                        "logic.teamHandler.upgradeRoleStar" | "logic.teamHandler.roleBreak"
+                            if uid.is_some()
+                                && selected.is_some()
+                                && state.rewards.is_some()
+                                && state.tasks.is_some()
+                                && state.stars.is_some() =>
+                        {
+                            let db = state.database.clone();
+                            let rewards = state.rewards.as_ref().unwrap().clone();
+                            let tasks = state.tasks.as_ref().unwrap().clone();
+                            let stars = state.stars.as_ref().unwrap().clone();
+                            let account = uid.unwrap();
+                            let player_id = selected.unwrap();
+                            let route = req.route.clone();
+                            let args = req.body.clone();
+                            tokio::task::spawn_blocking(move || {
+                                experimental_star_rpc(
+                                    &db, &rewards, &tasks, &stars, account, player_id, &route,
+                                    &args,
                                 )
                             })
                             .await
@@ -947,4 +973,52 @@ fn experimental_training_rpc(
   tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",rusqlite::params![now/1000,action,detail.to_string()])?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;state::delta(&before,p,route,temp).map_err(|_|WriteError::Rejected)
  });
     result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể nâng kỹ năng hoặc tu luyện"}))
+}
+
+fn experimental_star_rpc(
+    path: &std::path::Path,
+    rewards: &Rewards,
+    tasks: &Tasks,
+    stars: &RoleStar,
+    account: i64,
+    player_id: i64,
+    route: &str,
+    args: &serde_json::Map<String, Value>,
+) -> Value {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(v) => v.as_millis() as i64,
+        Err(_) => return json!({"code":500,"msg":"Thời gian không hợp lệ"}),
+    };
+    let mut db = match ProfileStore::open(path) {
+        Ok(v) => v,
+        Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
+    };
+    let result = db.mutate(account, now / 1000, |tx, p| {
+        if p["id"].as_i64() != Some(player_id) {
+            return Err(WriteError::Rejected);
+        }
+        state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        tasks
+            .refresh_from_db(tx, &rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
+        let before = p.clone();
+        let action = route.rsplit('.').next().ok_or(WriteError::Rejected)?;
+        let temp = stars
+            .apply(&rewards.entities, p, action, args, now)
+            .map_err(|_| WriteError::Rejected)?
+            .as_object()
+            .cloned()
+            .ok_or(WriteError::Rejected)?;
+        let detail = json!({"player":player_id,"team":args.get("teamIndex")});
+        tx.execute(
+            "INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",
+            rusqlite::params![now / 1000, action, detail.to_string()],
+        )?;
+        tasks
+            .refresh_from_db(tx, &rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
+        state::delta(&before, p, route, temp).map_err(|_| WriteError::Rejected)
+    });
+    result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể nâng sao tướng"}))
 }
