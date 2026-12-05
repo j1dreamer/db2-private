@@ -46,6 +46,64 @@ pub fn apply_vip(player: &mut Value, config: &Value, now_ms: i64) -> Result<(), 
     apply_panel(player, config, now_ms, "upgradeVip")
 }
 
+pub fn apply_dream_quest(
+    player: &mut Value,
+    config: &Value,
+    now_ms: i64,
+) -> Result<(), ConfigError> {
+    apply_panel(player, config, now_ms, "dreamRollQuest")
+}
+
+pub fn apply_card(player: &mut Value, config: &Value, now_ms: i64) -> Result<(), ConfigError> {
+    apply_panel(player, config, now_ms, "buyCard7day")
+}
+
+pub fn is_open(config: &Value, now_ms: i64) -> Result<bool, ConfigError> {
+    if config.get("enabled").is_some_and(|v| v != true) {
+        return Ok(false);
+    }
+    let Some(start) = config.get("start") else {
+        return Ok(true);
+    };
+    let start = start.as_i64().ok_or(ConfigError::Invalid)?;
+    let end = config["end"].as_i64().ok_or(ConfigError::Invalid)?;
+    let until = config
+        .get("until")
+        .map_or(Some(0), Value::as_i64)
+        .ok_or(ConfigError::Invalid)?;
+    let step = match config["repeat"].as_str().unwrap_or("none") {
+        "daily" => 86_400,
+        "weekly" => 604_800,
+        "none" => 0,
+        _ => return Err(ConfigError::Invalid),
+    };
+    let offset = if step == 0 {
+        0
+    } else {
+        now_ms
+            .div_euclid(1000)
+            .checked_sub(start)
+            .ok_or(ConfigError::Overflow)?
+            .div_euclid(step)
+            .max(0)
+            .checked_mul(step)
+            .ok_or(ConfigError::Overflow)?
+    };
+    let begin = start
+        .checked_add(offset)
+        .and_then(|v| v.checked_mul(1000))
+        .ok_or(ConfigError::Overflow)?;
+    let finish = end
+        .checked_add(offset)
+        .and_then(|v| v.checked_mul(1000))
+        .ok_or(ConfigError::Overflow)?;
+    let until = until.checked_mul(1000).ok_or(ConfigError::Overflow)?;
+    Ok(config["deleted"] != true
+        && begin <= now_ms
+        && now_ms < finish
+        && (until == 0 || now_ms < until))
+}
+
 pub fn apply_repeat(player: &mut Value, config: &Value, now_ms: i64) -> Result<(), ConfigError> {
     apply_panel(player, config, now_ms, "endless_reward")
 }
@@ -143,10 +201,12 @@ fn apply_panel(
             }
         }
     }
-    if let Some(needs) = config
-        .get("tierNeeds")
-        .filter(|_| name == "task_active" || name == "privateLogin" || name == "upgradeVip")
-    {
+    if let Some(needs) = config.get("tierNeeds").filter(|_| {
+        name == "task_active"
+            || name == "privateLogin"
+            || name == "upgradeVip"
+            || name == "dreamRollQuest"
+    }) {
         for (i, need) in needs
             .as_array()
             .ok_or(ConfigError::Invalid)?
@@ -170,7 +230,7 @@ fn apply_panel(
             }
         }
     }
-    if name == "upgradeVip" {
+    if name == "upgradeVip" || name == "dreamRollQuest" {
         if let Some(tiers) = config.get("extraTiers") {
             for tier in tiers.as_array().ok_or(ConfigError::Invalid)? {
                 let need = tier["needMap"].as_object().ok_or(ConfigError::Invalid)?;

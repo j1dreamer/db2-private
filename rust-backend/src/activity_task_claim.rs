@@ -1,7 +1,7 @@
 //! Restricted activity reward claims: activity points, weekly login, recurring rewards.
 use crate::{
-    activity_config, activity_daily, activity_login, activity_repeat, activity_vip, drops,
-    rewards::Rewards, storage::WriteError,
+    activity_config, activity_daily, activity_dream_card, activity_login, activity_repeat,
+    activity_vip, drops, rewards::Rewards, storage::WriteError,
 };
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::{json, Map, Value};
@@ -64,6 +64,40 @@ pub fn refresh(tx: &Transaction<'_>, player: &mut Value, now: i64) -> Result<(),
     activity_vip::refresh(player).map_err(|_| WriteError::Rejected)?;
     activity_config::apply_vip(player, &config(tx, "upgradeVip")?, now)
         .map_err(|_| WriteError::Rejected)?;
+    activity_dream_card::refresh(player, now).map_err(|_| WriteError::Rejected)?;
+    let dream_cfg = config(tx, "dream")?;
+    let quest_cfg = config(tx, "dreamRollQuest")?;
+    activity_config::apply_dream_quest(player, &quest_cfg, now)
+        .map_err(|_| WriteError::Rejected)?;
+    if !activity_config::is_open(&dream_cfg, now).map_err(|_| WriteError::Rejected)?
+        || !activity_config::is_open(&quest_cfg, now).map_err(|_| WriteError::Rejected)?
+    {
+        player["activity"]["map"]
+            .as_object_mut()
+            .ok_or(WriteError::Rejected)?
+            .shift_remove("dreamRollQuest");
+    }
+    activity_config::apply_card(player, &config(tx, "buyCard7day")?, now)
+        .map_err(|_| WriteError::Rejected)?;
+    for (i, id) in [902, 903, 904, 901].into_iter().enumerate() {
+        let key = id.to_string();
+        if player["extra"]["goodsList"]
+            .get(&key)
+            .is_some_and(|v| v.is_object() && !v.as_object().unwrap().is_empty())
+        {
+            let desc =
+                player["activity"]["map"]["buyCard7day"]["rewards"][i]["dropListDesc"].clone();
+            let mut amount = 0i64;
+            for item in drops::description(&desc).map_err(|_| WriteError::Rejected)? {
+                if item["entityId"] == 102 {
+                    amount = amount
+                        .checked_add(item["count"].as_i64().ok_or(WriteError::Rejected)?)
+                        .ok_or(WriteError::Rejected)?;
+                }
+            }
+            player["extra"]["goodsList"][&key]["dailyGem"] = json!(amount);
+        }
+    }
     activity_repeat::refresh(player, now).map_err(|_| WriteError::Rejected)?;
     activity_config::apply_repeat(player, &config(tx, "endless_reward")?, now)
         .map_err(|_| WriteError::Rejected)
@@ -100,7 +134,12 @@ pub fn claim(
             .filter(|n| {
                 matches!(
                     *n,
-                    "task_active" | "privateLogin" | "upgradeVip" | "endless_reward"
+                    "task_active"
+                        | "privateLogin"
+                        | "upgradeVip"
+                        | "dreamRollQuest"
+                        | "buyCard7day"
+                        | "endless_reward"
                 )
             })
             .ok_or(WriteError::Rejected)?;

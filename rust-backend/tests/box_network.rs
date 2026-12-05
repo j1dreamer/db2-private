@@ -1725,6 +1725,73 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         .unwrap(),
         2
     );
+    // Dreamland milestones and card rewards honor configured items and windows.
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    p["privateActivities"]["weekly"]["dreamTimes"] = json!(5);
+    p["monthCardExpire"] = json!(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64
+            + 86_400_000
+    );
+    p["extra"]["goodsList"] = json!({"902":{"kindId":902}});
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    let quest_cfg = json!({"enabled":true,"extraTiers":[{"needMap":{"dreamRollTimes":5},"items":[{"entityId":121,"count":3,"extra":{}}]}]});
+    let card_cfg = json!({"enabled":true,"rewards":[[{"entityId":102,"count":77,"extra":{}}]]});
+    db.execute(
+        "INSERT INTO ops_records VALUES('activity:dreamRollQuest',?1,1,0)",
+        [quest_cfg.to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO ops_records VALUES('activity:buyCard7day',?1,1,0)",
+        [card_cfg.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(request(63,"logic.playerHandler.receiveActivityAward",json!({"activityNames":["dreamRollQuest","dreamRollQuest","buyCard7day"],"rewardIdxs":[0,3,0]})).into())).await.unwrap();
+    let awards = recv(&mut ws).await;
+    assert_eq!(awards["code"], 200);
+    assert_eq!(awards["_temp"]["entityCountMap"]["93"], 50);
+    assert_eq!(awards["_temp"]["entityCountMap"]["121"], 3);
+    assert_eq!(awards["_temp"]["entityCountMap"]["102"], 77);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let p: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(p["extra"]["goodsList"]["902"]["dailyGem"], 77);
+    ws.send(Message::Binary(
+        request(
+            64,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["buyCard7day"],"rewardIdxs":[0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    db.execute(
+        "INSERT INTO ops_records VALUES('activity:dream',?1,1,0)",
+        [json!({"enabled":false}).to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            65,
+            "logic.playerHandler.updateRepeatReceiveActivityTime",
+            json!({}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let closed = recv(&mut ws).await;
+    assert!(closed["activity"]["map"].get("dreamRollQuest").is_none());
     ws.close(None).await.unwrap();
     task.abort();
 }
