@@ -45,6 +45,10 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("game.sqlite3");
     let mut profile = json!({"id":1,"serverId":1,"guildId":0,"honourPoint":20,"honourReceivedMap":{},"extra":{},"level":100,"power":0,"vip":{"level":0},"smapStarMap":{},"task":{"daily":{},"main":{},"achievement":{},"dailyActivePoint":40,"weeklyActivePoint":0,"achievementPoint":0,"receivedPointMap":{"daily":{},"weekly":{}}},"actionPoint":60,"skillPoint":10,"timesMaxMap":{"actionPoint":60,"skillPoint":10},"nextRecoverTimeMap":{"actionPoint":0,"skillPoint":0},"coin":5000010,"gem":5000,"costGem":0,"friendshipUnlockMap":{},"bag":{"lastIdx":18,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"},"2":{"idx":2,"kindId":21003,"count":1},"3":{"idx":3,"kindId":351,"count":1,"dropListDesc":"101x3"},"4":{"idx":4,"kindId":351,"count":1,"dropListDesc":"121x1","selectCount":1},"5":{"idx":5,"kindId":70101,"count":1,"star":1,"increaseTimes":0},"6":{"idx":6,"kindId":80101,"count":100},"7":{"idx":7,"kindId":50010,"count":130},"8":{"idx":8,"kindId":902,"count":1,"level":1,"star":1,"skillLevel":1,"experience":0,"nextLevelExp":100,"attr":{"hp":40,"atk":0,"def":0,"mdef":0},"power":34},"9":{"idx":9,"kindId":108,"count":200},"10":{"idx":10,"kindId":60001,"count":1,"skillInfo":{"critRate":{"level":1}},"cacheSkillInfo":{}},"11":{"idx":11,"kindId":60007,"count":100},"12":{"idx":12,"kindId":61011,"count":1,"level":1,"attrValue":0.001},"13":{"idx":13,"kindId":61201,"count":20},"14":{"idx":14,"kindId":61001,"count":20},"15":{"idx":15,"kindId":20001,"count":3},"16":{"idx":16,"kindId":31,"count":100},"17":{"idx":17,"kindId":39,"count":100},"18":{"idx":18,"kindId":50550,"count":100}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
+    profile["extra"]["mails"] = json!([
+        {"_id":"reward","status":1,"isSys":true,"dropList":[{"entityId":121,"count":1,"extra":{}}]},
+        {"_id":"plain","status":1,"isSys":false,"dropList":[]}
+    ]);
     profile["endless"] = json!({"topPassId":3,"otherTopPassIdMap":{},"fruitMapBuyTimes":0,"setPursuitTeamTimesMap":{},"pursuitTeamMap":{}});
     profile["smapStarMap"] = json!({"1":{"101":{"10101":3,"10102":3,"10104":3,"10106":3,"10108":3,"10110":3,"10112":3,"10114":3}}});
     profile["bmapBoxReceivedMap"] = json!({});
@@ -204,6 +208,42 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .unwrap();
     let entry = recv(&mut ws).await;
     assert_eq!(entry["code"], 200);
+    ws.send(Message::Binary(
+        request(
+            96,
+            "logic.mailHandler.receive",
+            json!({"mailId":"reward","isSys":true}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let mail_reward = recv(&mut ws).await;
+    assert_eq!(mail_reward["code"], 200);
+    assert_eq!(mail_reward["_temp"]["entityCountMap"]["121"], 1);
+    ws.send(Message::Binary(
+        request(
+            97,
+            "logic.mailHandler.receive",
+            json!({"mailId":"reward","isSys":true}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(98, "logic.mailHandler.read", json!({"mailId":"plain"})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 200);
+    ws.send(Message::Binary(
+        request(99, "logic.mailHandler.removeAllRead", json!({})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 200);
     use base64::{engine::general_purpose::STANDARD, Engine};
     use std::io::Read;
     let raw = STANDARD.decode(entry["player"].as_str().unwrap()).unwrap();
@@ -796,8 +836,9 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(
         db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        33
+        36
     );
+    assert_eq!(stored["extra"]["mails"], json!([]));
     assert_eq!(stored["privateOnlineSeconds"], 10);
     assert!(stored["privateLocalBoosts"].get("4").is_none());
     assert_eq!(stored["adViewTimeMap"]["4"].as_array().unwrap().len(), 1);

@@ -285,6 +285,10 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                         | "logic.playerHandler.viewAd"
                         | "logic.playerHandler.incOnlineTime"
                         | "logic.pointHandler.adReward"
+                        | "logic.mailHandler.read"
+                        | "logic.mailHandler.receive"
+                        | "logic.mailHandler.receiveAll"
+                        | "logic.mailHandler.removeAllRead"
                             if uid.is_some()
                                 && selected.is_some()
                                 && state.rewards.is_some()

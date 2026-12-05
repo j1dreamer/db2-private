@@ -40,6 +40,64 @@ impl PlayerOps {
         let mut p = player.clone();
         let mut temp = Map::new();
         match action {
+            "read" | "receive" | "receiveAll" | "removeAllRead" => {
+                let mails = p["extra"]["mails"]
+                    .as_array_mut()
+                    .ok_or(PlayerError::Data)?;
+                if action == "removeAllRead" {
+                    mails.retain(|m| m["status"] != 2);
+                } else {
+                    let id = if action == "receiveAll" {
+                        None
+                    } else {
+                        Some(match args.get("mailId") {
+                            Some(Value::String(v)) => v.clone(),
+                            Some(Value::Number(v)) if v.is_i64() || v.is_u64() => v.to_string(),
+                            _ => return Err(PlayerError::Invalid),
+                        })
+                    };
+                    let mut found = false;
+                    let mut entries = Vec::new();
+                    for mail in mails.iter_mut() {
+                        let drop_list = mail["dropList"].as_array().ok_or(PlayerError::Data)?;
+                        let selected = if let Some(ref id) = id {
+                            match &mail["_id"] {
+                                Value::String(v) => v == id,
+                                Value::Number(v) => v.to_string() == *id,
+                                _ => false,
+                            }
+                        } else {
+                            mail["status"] == 1 && !drop_list.is_empty()
+                        };
+                        if !selected {
+                            continue;
+                        }
+                        found = true;
+                        if mail["status"] != 1 || (action == "read" && !drop_list.is_empty()) {
+                            return Err(PlayerError::Locked);
+                        }
+                        if action != "read" {
+                            if args
+                                .get("isSys")
+                                .is_some_and(|v| truth(v) != truth(&mail["isSys"]))
+                            {
+                                return Err(PlayerError::Invalid);
+                            }
+                            entries.extend(drop_list.iter().cloned());
+                        }
+                        mail["status"] = json!(2);
+                    }
+                    if !found {
+                        return Err(PlayerError::Locked);
+                    }
+                    if !entries.is_empty() {
+                        let awarded = rewards
+                            .grant(&mut p, &entries, now)
+                            .map_err(|_| PlayerError::Data)?;
+                        temp.insert("entityCountMap".into(), awarded);
+                    }
+                }
+            }
             "incOnlineTime" => {
                 let seconds = args
                     .get("seconds")
@@ -368,6 +426,16 @@ fn add(p: &mut Value, k: &str, n: i64) -> Result<(), PlayerError> {
         + BigInt::from(n);
     p[k] = Value::Number(Number::from_str(&value.to_string()).map_err(|_| PlayerError::Data)?);
     Ok(())
+}
+fn truth(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(v) => *v,
+        Value::Number(v) => v.as_f64().is_some_and(|v| v != 0.0),
+        Value::String(v) => !v.is_empty(),
+        Value::Array(v) => !v.is_empty(),
+        Value::Object(v) => !v.is_empty(),
+    }
 }
 fn spend(p: &mut Value, k: i64, n: i64, now: i64) -> Result<(), PlayerError> {
     inventory::consume(p, k, n, now).map_err(|_| PlayerError::Insufficient)
