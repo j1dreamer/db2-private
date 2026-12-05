@@ -337,7 +337,8 @@ impl BuffRuntime {
             let buff = e[2].as_u64().ok_or(BuffRuntimeError::Invalid)?;
             let action = &e[3];
             // Presentation-only MP notification remains in the returned events.
-            if action[0] == "setMp" || action[0] == "setCurSkill" {
+            if action[0] == "setMp" || action[0] == "setCurSkill" || action[0] == "setTargetNearest"
+            {
                 continue;
             }
             let local = action[1].as_u64().ok_or(BuffRuntimeError::Invalid)?;

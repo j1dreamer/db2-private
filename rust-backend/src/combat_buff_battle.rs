@@ -31,6 +31,48 @@ fn idx(entities: &[Value], id: i64) -> Result<usize, BuffBattleError> {
         .position(|v| v["entityId"].as_i64() == Some(id))
         .ok_or(BuffBattleError::Invalid)
 }
+/// Apply status callbacks whose state changes are fully represented here.
+fn run_status_actions(
+    entities: &mut [Value],
+    owner: i64,
+    actions: &[Value],
+) -> Result<(), BuffBattleError> {
+    for action in actions {
+        if action[0] == "setTargetNearest" {
+            let i = idx(entities, owner)?;
+            let origin = entities[i].clone();
+            let team = if origin["teamId"] == 1 { 2 } else { 1 };
+            let team = if crate::combat_truth::truth(&origin["confused"]) {
+                if team == 1 {
+                    2
+                } else {
+                    1
+                }
+            } else {
+                team
+            };
+            let mut by_id = serde_json::Map::new();
+            for entity in entities.iter() {
+                let id = entity["entityId"]
+                    .as_i64()
+                    .ok_or(BuffBattleError::Invalid)?;
+                by_id.insert(id.to_string(), entity.clone());
+            }
+            let mut skipped = serde_json::Map::new();
+            skipped.insert(owner.to_string(), json!(true));
+            let selected = crate::combat_target::distance_estimate(
+                &Value::Object(by_id),
+                &json!(team),
+                &origin,
+                &Value::Object(skipped),
+                "min",
+            )
+            .map_err(|_| BuffBattleError::Effect)?;
+            entities[i]["targetId"] = selected.map_or(Value::Null, |e| e["entityId"].clone());
+        }
+    }
+    Ok(())
+}
 fn contains(snapshot: Option<Value>, effect: &Value) -> bool {
     snapshot
         .and_then(|v| v.as_array().cloned())
@@ -141,12 +183,15 @@ impl BuffBattle {
                         .apply(&mut copy[i], &source, &cmd[4], id)
                         .map_err(|_| BuffBattleError::Effect)?;
                 }
-                if actions
-                    .iter()
-                    .any(|a| a[0] != "setTimeout" && a[0] != "clearTimeout" && a[0] != "setMp")
-                {
+                if actions.iter().any(|a| {
+                    a[0] != "setTimeout"
+                        && a[0] != "clearTimeout"
+                        && a[0] != "setMp"
+                        && a[0] != "setTargetNearest"
+                }) {
                     return Err(BuffBattleError::Unsupported);
                 }
+                run_status_actions(&mut copy, owner, &actions)?;
                 for action in actions {
                     events.push(json!([owner, kind, id, action]));
                 }
@@ -188,12 +233,15 @@ impl BuffBattle {
             }
             _ => return Err(BuffBattleError::Invalid),
         }
-        if actions
-            .iter()
-            .any(|a| a[0] != "setTimeout" && a[0] != "clearTimeout")
-        {
+        if actions.iter().any(|a| {
+            a[0] != "setTimeout"
+                && a[0] != "clearTimeout"
+                && a[0] != "setTargetNearest"
+                && a[0] != "setCurSkill"
+        }) {
             return Err(BuffBattleError::Unsupported);
         }
+        run_status_actions(&mut copy, owner, &actions)?;
         *self = state;
         *entities = copy;
         Ok(actions)
@@ -311,9 +359,13 @@ impl BuffBattle {
             }
             _ => return Err(BuffBattleError::Invalid),
         }
-        if actions.iter().any(|a| a[0] != "clearTimeout") {
+        if actions
+            .iter()
+            .any(|a| a[0] != "clearTimeout" && a[0] != "setTargetNearest" && a[0] != "setCurSkill")
+        {
             return Err(BuffBattleError::Unsupported);
         }
+        run_status_actions(&mut copy, owner, &actions)?;
         *self = state;
         *entities = copy;
         Ok(actions
@@ -439,12 +491,17 @@ impl BuffBattle {
             e.clear_group(&mut copy[i], name, &mut actions)
                 .map_err(|_| BuffBattleError::Effect)?;
             for action in actions {
-                if action[0] != "clearTimeout" && action[0] != "setCurSkill" {
+                if action[0] != "clearTimeout"
+                    && action[0] != "setCurSkill"
+                    && action[0] != "setTargetNearest"
+                {
                     return Err(BuffBattleError::Unsupported);
                 }
                 out.push(json!([owner, 1, 0, action]));
             }
         }
+        let callbacks: Vec<Value> = out.iter().map(|event| event[3].clone()).collect();
+        run_status_actions(&mut copy, owner, &callbacks)?;
         *self = state;
         *entities = copy;
         Ok(out)
