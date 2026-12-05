@@ -2,7 +2,7 @@
 import contextlib,copy,datetime,json,random,sqlite3,subprocess,sys,time
 from pathlib import Path
 root=Path(sys.argv[1]).resolve();probe=sys.argv[2];sys.path.insert(0,str(root))
-from server import inventory,player_actions
+from server import inventory,player_actions,local_boosts
 from server.profile import character
 now=int(time.time()*1000);inventory.time.time=lambda:now/1000;local=datetime.datetime.fromtimestamp(now/1000,datetime.timezone(datetime.timedelta(hours=7)));day=local.date().isoformat();y,w,_=local.date().isocalendar();week=f'{y}-{w}';rng=random.Random(317)
 class Store:
@@ -22,10 +22,19 @@ for action in ('buyActionPoint','buySkillPoint','buyCoin','signIn'):
  for n in range(30):
   q=copy.deepcopy(p);q['level']=rng.randint(1,100);q['vip']['level']=rng.randint(0,16);q['vip']['buyActionPointTimes']=rng.randint(0,4);q['vip']['buySkillPointTimes']=rng.randint(0,20);q['vip']['buyCoinTimes']=rng.randint(0,20);q['signInDays']=rng.randint(0,7);config={'enabled':n%4!=0}
   cases.append({'player':q,'action':action,'args':{'isAd':rng.choice([True,False])},'config':config,'now':now,'draw':rng.choice([0,1000,1001,11000,11001,61000,61001,211000,211001,999999])})
+for kind in range(1,9):
+ for variant in range(5):
+  q=copy.deepcopy(p);q['privateLocalBoosts']={};q['adViewTimeMap']={}
+  if variant==1:q['privateLocalBoosts'][str(kind)]={'day':day,'expires':now+1000}
+  if variant==2:q['adViewTimeMap'][str(kind)]=[now-1000]
+  if variant==3:q['adViewTimeMap'][str(kind)]=[now-90000000]
+  if variant==4:q['adViewTimeMap'][str(kind)]=[now-1000]*5
+  cases.append({'player':q,'action':'viewAd','args':{'type':kind},'config':{},'now':now,'draw':0})
+local_boosts.time.time=lambda:now/1000
 r=subprocess.run([probe,str(root/'tables')],input=''.join(json.dumps(c)+'\n' for c in cases),text=True,capture_output=True,check=True);lines=r.stdout.splitlines();assert len(lines)==len(cases),(len(lines),len(cases),r.stderr)
 for c,line in zip(cases,lines):
  inventory.secrets.randbelow=lambda n:min(c['draw'],n-1);st=Store(c['player'],c['config']);got=json.loads(line)
  try:
-  route='logic.playerHandler.'+c['action'];result=player_actions.handle(st,1,route,c['args']);out={k:v for k,v in result['_temp'].items() if k!='route'};want={'player':st.p,'result':out};assert got==want,(c,got,want)
+  route='logic.playerHandler.'+c['action'];result=(local_boosts if c['action']=='viewAd' else player_actions).handle(st,1,route,c['args']);out={k:v for k,v in result['_temp'].items() if k!='route'};want={'player':st.p,'result':out};assert got==want,(c,got,want)
  except ValueError:assert got['player']==c['player'] and 'error' in got,(c,got)
 print('Matched',len(cases),'profile, purchase and sign-in cases')

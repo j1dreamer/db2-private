@@ -282,6 +282,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                         | "logic.playerHandler.buySkillPoint"
                         | "logic.playerHandler.buyCoin"
                         | "logic.playerHandler.signIn"
+                        | "logic.playerHandler.viewAd"
                             if uid.is_some()
                                 && selected.is_some()
                                 && state.rewards.is_some()

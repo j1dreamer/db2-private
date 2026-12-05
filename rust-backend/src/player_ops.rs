@@ -40,6 +40,15 @@ impl PlayerOps {
         let mut p = player.clone();
         let mut temp = Map::new();
         match action {
+            "viewAd" => {
+                let kind = args
+                    .get("type")
+                    .and_then(Value::as_i64)
+                    .ok_or(PlayerError::Invalid)?;
+                create_boost(&mut p, kind, now)?;
+                temp.insert("privateLocalReward".into(), json!(true));
+                temp.insert("type".into(), json!(kind));
+            }
             "setHideEqpt" => {
                 p["isHideEqpt"] = json!(args
                     .get("isHideEqpt")
@@ -297,6 +306,61 @@ fn add(p: &mut Value, k: &str, n: i64) -> Result<(), PlayerError> {
 fn spend(p: &mut Value, k: i64, n: i64, now: i64) -> Result<(), PlayerError> {
     inventory::consume(p, k, n, now).map_err(|_| PlayerError::Insufficient)
 }
+/// Issue the same single-use local boost as the existing server.
+fn create_boost(p: &mut Value, kind: i64, now: i64) -> Result<(), PlayerError> {
+    let cap = match kind {
+        1 => 3,
+        2 | 3 | 5 | 7 | 8 => 1,
+        4 => 4,
+        6 => 3,
+        _ => return Err(PlayerError::Invalid),
+    };
+    let day = p["privateDay"]
+        .as_str()
+        .ok_or(PlayerError::Data)?
+        .to_owned();
+    let day_number = |timestamp: i64| -> i64 { (timestamp + 25_200_000).div_euclid(86_400_000) };
+    let key = kind.to_string();
+    if p.get("adViewTimeMap").is_none() {
+        p["adViewTimeMap"] = json!({});
+    }
+    if p.get("privateLocalBoosts").is_none() {
+        p["privateLocalBoosts"] = json!({});
+    }
+    let pending = &p["privateLocalBoosts"][&key];
+    if pending["day"].as_str() == Some(&day)
+        && pending["expires"].as_i64().is_some_and(|v| v >= now)
+    {
+        return Err(PlayerError::Locked);
+    }
+    let history_map = p["adViewTimeMap"]
+        .as_object_mut()
+        .ok_or(PlayerError::Data)?;
+    let history = history_map
+        .entry(key.clone())
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .ok_or(PlayerError::Data)?;
+    if history.iter().any(|v| v.as_i64().is_none()) {
+        return Err(PlayerError::Data);
+    }
+    history.retain(|v| day_number(v.as_i64().unwrap()) == day_number(now));
+    if history.len() >= cap
+        || (kind == 4
+            && history
+                .last()
+                .and_then(Value::as_i64)
+                .is_some_and(|last| now - last < 21_600_000))
+    {
+        return Err(PlayerError::Locked);
+    }
+    history.push(json!(now));
+    let boosts = p["privateLocalBoosts"]
+        .as_object_mut()
+        .ok_or(PlayerError::Data)?;
+    boosts.insert(key, json!({"day":day,"expires":now + 3_600_000}));
+    Ok(())
+}
 pub(crate) fn consume_boost(p: &mut Value, kind: i64, now: i64) -> Result<(), PlayerError> {
     let day = p["privateDay"]
         .as_str()
@@ -340,4 +404,30 @@ fn event_open(cfg: &Value, now: i64) -> Result<bool, PlayerError> {
         && start + offset <= now
         && now < end + offset
         && (until == 0 || now < until))
+}
+
+#[cfg(test)]
+mod boost_tests {
+    use super::*;
+    #[test]
+    fn local_boost_is_single_use_and_daily_limited() {
+        let now = 1_700_000_000_000;
+        let mut p = json!({"privateDay":"2023-11-15"});
+        create_boost(&mut p, 7, now).unwrap();
+        assert!(create_boost(&mut p, 7, now).is_err());
+        consume_boost(&mut p, 7, now).unwrap();
+        assert!(consume_boost(&mut p, 7, now).is_err());
+        assert!(create_boost(&mut p, 7, now).is_err());
+        p["privateDay"] = json!("2023-11-16");
+        create_boost(&mut p, 7, now + 86_400_000).unwrap();
+    }
+    #[test]
+    fn point_boost_has_six_hour_cooldown() {
+        let now = 1_700_000_000_000;
+        let mut p = json!({"privateDay":"2023-11-15"});
+        create_boost(&mut p, 4, now).unwrap();
+        consume_boost(&mut p, 4, now).unwrap();
+        assert!(create_boost(&mut p, 4, now + 1000).is_err());
+        create_boost(&mut p, 4, now + 21_600_000).unwrap();
+    }
 }
