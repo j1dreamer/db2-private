@@ -122,6 +122,9 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
                 team_equipment: Some(team_equipment),
                 evolution: Some(evolution),
                 gear: Some(gear),
+                friendships: Some(Arc::new(
+                    db2_protocol::friendship::Friendships::load(&tables).unwrap(),
+                )),
                 player_ops: Some(Arc::new(
                     db2_protocol::player_ops::PlayerOps::load(&tables).unwrap(),
                 )),
@@ -588,6 +591,17 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 200);
+    ws.send(Message::Binary(
+        request(
+            44,
+            "logic.teamHandler.unlockFriendship",
+            json!({"friendShipId":999999999,"classId":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     let db = Connection::open(&path).unwrap();
     let stored: String = db
         .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
