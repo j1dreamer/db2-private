@@ -46,8 +46,8 @@ impl BuffRuntime {
         self.auto = enabled;
     }
     /// Execute only removeBuff's callback against ordinary active effects.
-    /// The caller owns the special buff's own lifecycle and ID. Periodic or
-    /// cross-family matches are rejected until their dispatcher is connected.
+    /// The caller owns the special buff's own lifecycle and ID. Cross-family
+    /// matches are rejected until their shared group ordering is connected.
     pub fn remove_effect_callback(
         &mut self,
         entities: &mut Vec<Value>,
@@ -61,10 +61,58 @@ impl BuffRuntime {
         let mut events = Vec::new();
         while let Some(query) = seq.next_query() {
             let field = query[0].as_str().ok_or(BuffRuntimeError::Invalid)?;
-            if state.periodic.values().any(|p| {
-                p.owner == owner && crate::combat_truth::loose_equal(&p.data[field], &query[1])
-            }) {
-                return Err(BuffRuntimeError::Unsupported);
+            let mut periodic: Vec<(u64, String)> = state
+                .periodic
+                .iter()
+                .filter_map(|(id, p)| {
+                    if p.owner == owner
+                        && crate::combat_truth::loose_equal(&p.data[field], &query[1])
+                    {
+                        Some((*id, p.name.clone()))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            periodic.sort_by_key(|(id, _)| *id);
+            if !periodic.is_empty() {
+                if state
+                    .battle
+                    .has_matching(owner, field, &query[1])
+                    .map_err(|_| BuffRuntimeError::Battle)?
+                    || periodic.iter().any(|(_, name)| name != &periodic[0].1)
+                {
+                    return Err(BuffRuntimeError::Unsupported);
+                }
+                for (buff, _) in periodic {
+                    // A permanent periodic effect has no outer expiry and clear() is a no-op.
+                    if state
+                        .callbacks
+                        .values()
+                        .any(|cb| matches!(cb,Callback::Expire(id) if *id==buff))
+                    {
+                        let timers: Vec<u64> = state
+                            .callbacks
+                            .iter()
+                            .filter_map(|(id, cb)| match cb {
+                                Callback::Delay(v)
+                                | Callback::Periodic(v)
+                                | Callback::Expire(v)
+                                    if *v == buff =>
+                                {
+                                    Some(*id)
+                                }
+                                _ => None,
+                            })
+                            .collect();
+                        for timer in timers {
+                            state.scheduler.cancel(timer);
+                            state.callbacks.remove(&timer);
+                        }
+                        state.periodic.remove(&buff);
+                    }
+                }
+                continue;
             }
             let actions = state
                 .battle

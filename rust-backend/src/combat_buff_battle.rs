@@ -216,6 +216,28 @@ impl BuffBattle {
         entries.sort_by_key(|entry| entry["id"].as_u64().unwrap_or(0));
         entries
     }
+    pub fn has_matching(
+        &self,
+        owner: i64,
+        field: &str,
+        value: &Value,
+    ) -> Result<bool, BuffBattleError> {
+        let status = match self.status.get(&owner) {
+            Some(e) => !e
+                .find_by(field, value)
+                .map_err(|_| BuffBattleError::Effect)?
+                .is_empty(),
+            None => false,
+        };
+        let numeric = match self.numeric.get(&owner) {
+            Some(e) => !e
+                .find_by(field, value)
+                .map_err(|_| BuffBattleError::Effect)?
+                .is_empty(),
+            None => false,
+        };
+        Ok(status || numeric)
+    }
     /// Clear one live query in game order for one supported effect family.
     /// Mixed families require the future shared effect-group dispatcher.
     pub fn clear_query(
