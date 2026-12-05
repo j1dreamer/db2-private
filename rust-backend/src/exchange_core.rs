@@ -23,7 +23,8 @@ pub fn buy(
 ) -> Result<Value, ExchangeError> {
     if !matches!(
         name,
-        "exchange2"
+        "exchange"
+            | "exchange2"
             | "exchange4"
             | "privateTicketExchange"
             | "privateResourceExchange"

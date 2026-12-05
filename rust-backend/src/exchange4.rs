@@ -18,9 +18,21 @@ fn read(tx: &Transaction<'_>) -> Result<Value, WriteError> {
 }
 
 pub fn load(tx: &Transaction<'_>) -> Result<Value, WriteError> {
+    load_named(tx, "exchange4")
+}
+
+pub fn load_named(tx: &Transaction<'_>, name: &str) -> Result<Value, WriteError> {
+    let mut cfg = match name {
+        "exchange4" => {
+            json!({"moneyId":105,"list":[{"id":1,"entityId":23001,"count":10,"price":100,"maxBuyTimes":5,"extra":{}}]})
+        }
+        "exchange" => {
+            json!({"enabled":false,"moneyId":113,"list":[{"id":1,"entityId":20001,"count":5,"price":1,"maxBuyTimes":10,"extra":{}}]})
+        }
+        _ => return Err(WriteError::Rejected),
+    };
     let edits = read(tx)?;
-    let mut cfg = json!({"moneyId":105,"list":[{"id":1,"entityId":23001,"count":10,"price":100,"maxBuyTimes":5,"extra":{}}]});
-    if let Some(edit) = edits.get("exchange4") {
+    if let Some(edit) = edits.get(name) {
         cfg.as_object_mut()
             .ok_or(WriteError::Rejected)?
             .extend(edit.as_object().ok_or(WriteError::Rejected)?.clone());
@@ -29,6 +41,10 @@ pub fn load(tx: &Transaction<'_>) -> Result<Value, WriteError> {
 }
 
 pub fn refresh(p: &mut Value, cfg: &Value, now: i64) -> Result<(), WriteError> {
+    refresh_named(p, cfg, "exchange4", now)
+}
+
+pub fn refresh_named(p: &mut Value, cfg: &Value, name: &str, now: i64) -> Result<(), WriteError> {
     let mut value = cfg.clone();
     let mut window = cfg.clone();
     let object = window.as_object_mut().ok_or(WriteError::Rejected)?;
@@ -66,6 +82,14 @@ pub fn refresh(p: &mut Value, cfg: &Value, now: i64) -> Result<(), WriteError> {
         end = 1;
     }
 
+    if name == "exchange" && !active {
+        p["activity"]
+            .as_object_mut()
+            .ok_or(WriteError::Rejected)?
+            .insert(name.into(), Value::Null);
+        return Ok(());
+    }
+
     let commerce = p
         .get_mut("privateCommerce")
         .and_then(Value::as_object_mut)
@@ -101,7 +125,7 @@ pub fn refresh(p: &mut Value, cfg: &Value, now: i64) -> Result<(), WriteError> {
         }
         "event" => {
             let scope = format!(
-                "exchange4:{}",
+                "{name}:{}",
                 crate::custom_event_rules::window(&window, now.div_euclid(1000))
                     .map_err(|_| WriteError::Rejected)?
                     .start
@@ -127,7 +151,7 @@ pub fn refresh(p: &mut Value, cfg: &Value, now: i64) -> Result<(), WriteError> {
         let key = if prefix.is_some() {
             id.to_string()
         } else {
-            format!("exchange4:{id}")
+            format!("{name}:{id}")
         };
         row["buyTimes"] = json!(bucket
             .get(&key)
@@ -137,7 +161,7 @@ pub fn refresh(p: &mut Value, cfg: &Value, now: i64) -> Result<(), WriteError> {
     let object = value.as_object_mut().ok_or(WriteError::Rejected)?;
     object.insert("start_time".into(), json!(start));
     object.insert("end_time".into(), json!(end));
-    object.entry("name").or_insert(json!("exchange4"));
+    object.entry("name").or_insert(json!(name));
     object
         .entry("desc")
         .or_insert(json!("Vật phẩm đổi trong server riêng"));
@@ -146,7 +170,7 @@ pub fn refresh(p: &mut Value, cfg: &Value, now: i64) -> Result<(), WriteError> {
     p["activity"]
         .as_object_mut()
         .ok_or(WriteError::Rejected)?
-        .insert("exchange4".into(), value);
+        .insert(name.into(), value);
     Ok(())
 }
 
@@ -157,12 +181,32 @@ pub fn buy(
     args: &Map<String, Value>,
     now: i64,
 ) -> Result<Value, WriteError> {
+    buy_named(
+        tx,
+        p,
+        rewards,
+        args,
+        "exchange4",
+        "logic.playerHandler.exchange4Buy",
+        now,
+    )
+}
+
+pub fn buy_named(
+    tx: &Transaction<'_>,
+    p: &mut Value,
+    rewards: &Rewards,
+    args: &Map<String, Value>,
+    name: &str,
+    route: &str,
+    now: i64,
+) -> Result<Value, WriteError> {
     let id = args
         .get("id")
         .and_then(Value::as_i64)
         .filter(|id| *id > 0)
         .ok_or(WriteError::Rejected)?;
-    let cfg = load(tx)?;
+    let cfg = load_named(tx, name)?;
     let money = cfg["moneyId"].as_i64().ok_or(WriteError::Rejected)?;
     let mut resolved = cfg.clone();
     for row in resolved["list"]
@@ -174,16 +218,16 @@ pub fn buy(
         row["needDesc"] = json!(format!("{money}x{price}"));
         row["getDesc"] = json!(description(&grant).map_err(|_| WriteError::Rejected)?);
     }
-    let counts = crate::exchange_core::buy(rewards, p, "exchange4", &resolved, id, now)
+    let counts = crate::exchange_core::buy(rewards, p, name, &resolved, id, now)
         .map_err(|_| WriteError::Rejected)?;
-    refresh(p, &cfg, now)?;
+    refresh_named(p, &cfg, name, now)?;
     crate::offer_catalog::refresh_all(tx, p, rewards, now)?;
     let player = p["id"].as_i64().ok_or(WriteError::Rejected)?;
     tx.execute(
         "INSERT INTO audit(created,action,detail) VALUES(?1,'private_exchange',?2)",
         rusqlite::params![
             now / 1000,
-            json!({"player":player,"route":"logic.playerHandler.exchange4Buy","id":id}).to_string()
+            json!({"player":player,"route":route,"id":id}).to_string()
         ],
     )?;
     Ok(counts)
