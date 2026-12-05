@@ -2488,7 +2488,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         .unwrap();
     db.execute(
         "INSERT INTO ops_records VALUES('wheel-prizes',?1,1,0)",
-        [json!([[61001, 2, 1]]).to_string()],
+        [json!(vec![vec![61001, 2, 1]; 8]).to_string()],
     )
     .unwrap();
     ws.send(Message::Binary(
@@ -2507,7 +2507,10 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let panel = &draw["activity"]["scorePointInfoMap"]["scorePoint1"];
     assert_eq!(panel["score"], 10);
     assert_eq!(panel["activityItem"]["costMoneyId"], 90);
-    assert_eq!(panel["activityItem"]["rdDropListDesc"], "61001x2_W1");
+    assert_eq!(
+        panel["activityItem"]["rdDropListDesc"],
+        vec!["61001x2_W1"; 8].join(",")
+    );
     assert_eq!(
         db.query_row(
             "SELECT score FROM recruit_scores WHERE name='scorePoint1' AND player=1",
@@ -2679,6 +2682,84 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    let idx = p["bag"]["lastIdx"].as_i64().unwrap() + 1;
+    p["bag"]["lastIdx"] = json!(idx);
+    p["bag"]["items"][idx.to_string()] = json!({"idx":idx,"kindId":88,"count":10});
+    p["privateLocalBoosts"]["3"] = json!({"day":today,"expires":now_ms+3600000});
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    ws.send(Message::Binary(
+        request(
+            169,
+            "logic.playerHandler.rollDial",
+            json!({"type":"pay","times":10}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            170,
+            "logic.playerHandler.rollDial",
+            json!({"type":"luck","times":1,"isAd":true}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 200);
+    ws.send(Message::Binary(
+        request(
+            171,
+            "logic.playerHandler.rollDial",
+            json!({"type":"luck","times":1,"isAd":true}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    let mut seen = std::collections::HashSet::new();
+    for id in 160..168 {
+        ws.send(Message::Binary(
+            request(
+                id,
+                "logic.playerHandler.rollDial",
+                json!({"type":"pay","times":1}),
+            )
+            .into(),
+        ))
+        .await
+        .unwrap();
+        let spun = recv(&mut ws).await;
+        assert_eq!(spun["code"], 200);
+        assert_eq!(spun["_temp"]["entityCountMap"]["61001"], 2);
+        assert!(seen.insert(spun["_temp"]["idx"].as_u64().unwrap()));
+    }
+    assert_eq!(seen.len(), 8);
+    ws.send(Message::Binary(
+        request(
+            168,
+            "logic.playerHandler.rollDial",
+            json!({"type":"pay","times":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let p: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(p["bag"]["items"][idx.to_string()]["count"], 2);
+    assert_eq!(p["activity"]["dial"]["payData"]["todayGetFull"], true);
     ws.close(None).await.unwrap();
     task.abort();
 }

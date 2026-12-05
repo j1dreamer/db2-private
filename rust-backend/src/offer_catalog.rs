@@ -327,6 +327,7 @@ pub fn refresh_all(
     let offers = crate::goods_catalog::load(tx, now).map_err(|_| WriteError::Rejected)?;
     crate::goods_catalog::refresh(player, &offers, now).map_err(|_| WriteError::Rejected)?;
     crate::activity_task_claim::refresh(tx, player, now)?;
+    crate::activity_wheel::refresh(tx, player, now)?;
     crate::dream_board::refresh(tx, player, rewards, &offers, now)?;
     crate::star_score::refresh(tx, player, now)?;
     crate::custom_events::refresh(tx, player, now)?;
