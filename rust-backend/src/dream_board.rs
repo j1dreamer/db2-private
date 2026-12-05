@@ -23,6 +23,7 @@ pub fn refresh(
     tx: &Transaction<'_>,
     p: &mut Value,
     rewards: &Rewards,
+    offers: &Value,
     now: i64,
 ) -> Result<(), WriteError> {
     let config = cfg(tx, "dream")?;
@@ -56,6 +57,7 @@ pub fn refresh(
         end = 1;
     }
     let options = &config["options"];
+    refresh_shop(p, offers, &config, now)?;
     let tiles = options["tiles"].as_array();
     let mut defaults = true;
     if let Some(tiles) = tiles {
@@ -167,6 +169,48 @@ pub fn refresh(
     }
     Ok(())
 }
+
+fn refresh_shop(p: &mut Value, offers: &Value, config: &Value, now: i64) -> Result<(), WriteError> {
+    let mut rows = Vec::new();
+    let mut reach = Map::new();
+    let mut bounds = None;
+    if config["options"]["linkDiceShop"] == true
+        && activity_config::is_open(config, now).map_err(|_| WriteError::Rejected)?
+    {
+        for id in [5, 6] {
+            let offer = &offers[id.to_string()];
+            if offer.is_null()
+                || offer["allowGem"] == false
+                || !activity_config::is_open(offer, now).map_err(|_| WriteError::Rejected)?
+            {
+                continue;
+            }
+            let start = offer["start"].as_i64().ok_or(WriteError::Rejected)?;
+            let end = offer["end"].as_i64().ok_or(WriteError::Rejected)?;
+            bounds = Some((start, end));
+            let used = p["privateCommerce"]["counts"][format!("goods:{id}")]
+                .as_i64()
+                .unwrap_or(0);
+            let limit = offer["limit"]
+                .as_i64()
+                .filter(|v| *v >= 0)
+                .ok_or(WriteError::Rejected)?;
+            let next = used.checked_add(1).ok_or(WriteError::Rejected)?;
+            let key = format!("buyGoods_{id}");
+            reach.insert(key.clone(), json!(used));
+            rows.push(json!({"dropListDesc":offer["rewards"],"needMap":{key:next},"status":if used<limit{1}else{3},"desc":format!("Đã mua {used}/{limit} · Còn {}",(limit-used).max(0)),"buyMaxTimes":limit,"buyTimes":used}));
+        }
+    }
+    let maps = p["activity"]["map"]
+        .as_object_mut()
+        .ok_or(WriteError::Rejected)?;
+    if let Some((start, end)) = bounds.filter(|_| !rows.is_empty()) {
+        maps.insert("privateDreamDiceShop".into(),json!({"name":"privateDreamDiceShop","type":"buyGoods","desc":"Shop xúc xắc · Gem","resId":126,"priority":100,"start_time":start.checked_mul(1000).ok_or(WriteError::Rejected)?,"end_time":end.checked_mul(1000).ok_or(WriteError::Rejected)?,"reachMap":reach,"rewards":rows,"isDream":true}));
+    } else {
+        maps.shift_remove("privateDreamDiceShop");
+    }
+    Ok(())
+}
 pub fn roll(
     tx: &Transaction<'_>,
     p: &mut Value,
@@ -207,4 +251,24 @@ pub fn roll(
         temp.insert("entityCountMap".into(), counts);
     }
     Ok(temp)
+}
+#[cfg(test)]
+mod shop_tests {
+    use super::*;
+    #[test]
+    fn dice_shop_filters_offers_and_shows_limit() {
+        let mut player = json!({"privateCommerce":{"counts":{"goods:5":2}},"activity":{"map":{}}});
+        let config = json!({"options":{"linkDiceShop":true}});
+        let offers = json!({"5":{"enabled":true,"start":1,"end":1000,"limit":2,"rewards":"94x1"},"6":{"enabled":true,"start":1,"end":1000,"limit":5,"rewards":"95x1","allowGem":false}});
+        refresh_shop(&mut player, &offers, &config, 100_000).unwrap();
+        let shop = &player["activity"]["map"]["privateDreamDiceShop"];
+        assert_eq!(shop["rewards"].as_array().unwrap().len(), 1);
+        assert_eq!(shop["rewards"][0]["status"], 3);
+        assert_eq!(shop["rewards"][0]["buyTimes"], 2);
+        assert_eq!(shop["reachMap"]["buyGoods_5"], 2);
+        refresh_shop(&mut player, &offers, &config, 1_000_000).unwrap();
+        assert!(player["activity"]["map"]
+            .get("privateDreamDiceShop")
+            .is_none());
+    }
 }

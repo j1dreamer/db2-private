@@ -2541,7 +2541,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
-    let cfg = json!({"enabled":true,"start":now_ms/1000-100,"end":now_ms/1000+3600,"repeat":"none","options":{"rotation":{"enabled":false},"tiles":[[{"entityId":61001,"count":2,"extra":{}}],[{"entityId":61001,"count":2,"extra":{}}],[{"entityId":61001,"count":2,"extra":{}}],[{"entityId":61001,"count":2,"extra":{}}]],"lap":[{"entityId":93,"count":100,"extra":{}}],"board":{}}});
+    let mut cfg = json!({"enabled":true,"start":now_ms/1000-100,"end":now_ms/1000+3600,"repeat":"none","options":{"linkDiceShop":true,"rotation":{"enabled":false},"tiles":[[{"entityId":61001,"count":2,"extra":{}}],[{"entityId":61001,"count":2,"extra":{}}],[{"entityId":61001,"count":2,"extra":{}}],[{"entityId":61001,"count":2,"extra":{}}]],"lap":[{"entityId":93,"count":100,"extra":{}}],"board":{}}});
     db.execute(
         "INSERT INTO ops_records VALUES('activity:dream',?1,1,0) ON CONFLICT(key) DO UPDATE SET data=excluded.data",
         [cfg.to_string()],
@@ -2625,6 +2625,60 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         refreshed["privateActivities"]["weekly"]["dream"]["curPos"],
         1
     );
+    let shop = &refreshed["activity"]["map"]["privateDreamDiceShop"];
+    assert_eq!(shop["isDream"], true);
+    assert_eq!(shop["start_time"], (now_ms / 1000 - 100) * 1000);
+    assert_eq!(shop["rewards"][0]["dropListDesc"], "94x1");
+    assert_eq!(shop["rewards"][0]["needMap"]["buyGoods_5"], 1);
+    ws.send(Message::Binary(
+        request(
+            152,
+            "logic.playerHandler.buyGemGoods",
+            json!({"id":5,"costGem":50}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let bought = recv(&mut ws).await;
+    assert_eq!(bought["code"], 200);
+    assert_eq!(bought["_temp"]["entityCountMap"]["94"], 1);
+    assert_eq!(
+        bought["activity"]["map"]["privateDreamDiceShop"]["rewards"][0]["buyTimes"],
+        1
+    );
+    cfg["enabled"] = json!(false);
+    db.execute(
+        "UPDATE ops_records SET data=?1 WHERE key='activity:dream'",
+        [cfg.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            153,
+            "logic.playerHandler.updateRepeatReceiveActivityTime",
+            json!({}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let closed = recv(&mut ws).await;
+    assert_eq!(closed["code"], 200);
+    assert!(closed["activity"]["map"]
+        .get("privateDreamDiceShop")
+        .is_none());
+    ws.send(Message::Binary(
+        request(
+            154,
+            "logic.playerHandler.buyGemGoods",
+            json!({"id":5,"costGem":50}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     ws.close(None).await.unwrap();
     task.abort();
 }
