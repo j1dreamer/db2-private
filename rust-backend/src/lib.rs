@@ -6,6 +6,7 @@ pub mod drops;
 pub mod inventory;
 pub mod inventory_grant;
 pub mod network;
+pub mod rewards;
 pub mod state;
 pub mod storage;
 use serde_json::{Map, Value};

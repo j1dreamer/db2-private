@@ -1,0 +1,215 @@
+//! Atomic, partial reward grants. Hero acquisition requires the progression port
+//! and is rejected; no result is committed when any grant is unsupported.
+use crate::{
+    catalog::{self, CatalogError},
+    inventory,
+    inventory_grant::{self, Entities, GrantError},
+};
+use num_bigint::BigInt;
+use serde_json::{json, Map, Number, Value};
+use std::{collections::HashMap, path::Path, str::FromStr};
+#[derive(Debug)]
+pub enum RewardError {
+    Catalog(CatalogError),
+    Inventory(GrantError),
+    InvalidProfile,
+    InvalidReward,
+    UnsupportedRole,
+    Overflow,
+}
+impl From<CatalogError> for RewardError {
+    fn from(e: CatalogError) -> Self {
+        Self::Catalog(e)
+    }
+}
+impl From<GrantError> for RewardError {
+    fn from(e: GrantError) -> Self {
+        Self::Inventory(e)
+    }
+}
+pub struct Rewards {
+    pub entities: Entities,
+    experience: HashMap<i64, Value>,
+    vip: HashMap<i64, Value>,
+}
+impl Rewards {
+    pub fn load(root: &Path) -> Result<Self, RewardError> {
+        fn by_level(rows: Vec<Value>) -> Result<HashMap<i64, Value>, RewardError> {
+            rows.into_iter()
+                .map(|v| Ok((v["level"].as_i64().ok_or(RewardError::InvalidProfile)?, v)))
+                .collect()
+        }
+        Ok(Self {
+            entities: Entities::load(root)?,
+            experience: by_level(catalog::table(root, "experience")?)?,
+            vip: by_level(catalog::table(root, "vip")?)?,
+        })
+    }
+    /// All rewards either succeed together or leave the input unchanged.
+    pub fn grant(
+        &self,
+        player: &mut Value,
+        rewards: &[Value],
+        now_ms: i64,
+    ) -> Result<Value, RewardError> {
+        let mut copy = player.clone();
+        let mut total = Map::new();
+        for reward in rewards {
+            let (key, count) = self.add_one(&mut copy, reward, now_ms)?;
+            let old = total.get(&key).and_then(Value::as_i64).unwrap_or(0);
+            total.insert(
+                key,
+                json!(old.checked_add(count).ok_or(RewardError::Overflow)?),
+            );
+        }
+        *player = copy;
+        Ok(Value::Object(total))
+    }
+    fn add_one(
+        &self,
+        p: &mut Value,
+        reward: &Value,
+        now: i64,
+    ) -> Result<(String, i64), RewardError> {
+        let id = reward["entityId"]
+            .as_i64()
+            .ok_or(RewardError::InvalidReward)?;
+        let count = reward["count"]
+            .as_i64()
+            .filter(|n| *n > 0)
+            .ok_or(RewardError::InvalidReward)?;
+        let extra = reward.get("extra").cloned().unwrap_or_else(|| json!({}));
+        let mut key = id.to_string();
+        match id {
+            100 => self.experience(p, count)?,
+            99 => add_field(p, "actionPoint", count)?,
+            101 => add_field(p, "coin", count)?,
+            102 => add_field(p, "gem", count)?,
+            98 => {
+                let vip = p
+                    .get_mut("vip")
+                    .and_then(Value::as_object_mut)
+                    .ok_or(RewardError::InvalidProfile)?;
+                let top = vip
+                    .get("topUpGem")
+                    .map_or(Some(0), Value::as_i64)
+                    .ok_or(RewardError::InvalidProfile)?
+                    .checked_add(count)
+                    .ok_or(RewardError::Overflow)?;
+                let mut level = vip
+                    .get("level")
+                    .and_then(Value::as_i64)
+                    .ok_or(RewardError::InvalidProfile)?;
+                let max = *self.vip.keys().max().ok_or(RewardError::InvalidProfile)?;
+                while level < max {
+                    let threshold = self
+                        .vip
+                        .get(&level)
+                        .and_then(|v| v["nextLevelTopUpGem"].as_i64())
+                        .ok_or(RewardError::InvalidProfile)?;
+                    if top < threshold {
+                        break;
+                    }
+                    level += 1;
+                }
+                vip.insert("level".into(), json!(level));
+                vip.insert("topUpGem".into(), json!(top));
+                let skill = self
+                    .vip
+                    .get(&level)
+                    .and_then(|v| v["increaseSkillPointMax"].as_i64())
+                    .ok_or(RewardError::InvalidProfile)?;
+                p.get_mut("timesMaxMap")
+                    .and_then(Value::as_object_mut)
+                    .ok_or(RewardError::InvalidProfile)?
+                    .insert("skillPoint".into(), json!(5 + skill));
+            }
+            _ => {
+                if self.entities.get(id)?["type"] == "role" {
+                    return Err(RewardError::UnsupportedRole);
+                }
+                inventory_grant::insert(&self.entities, p, id, count, &extra, now)?;
+                if id == 1 || id == 2 {
+                    let n = inventory::stack_count(p, 2, now)
+                        .map_err(|_| RewardError::InvalidProfile)?;
+                    p["topUpPoint"] = Value::Number(
+                        Number::from_str(&n.to_string()).map_err(|_| RewardError::Overflow)?,
+                    );
+                }
+                if id == 351 {
+                    if let Some(n) = extra
+                        .get("id")
+                        .and_then(Value::as_i64)
+                        .filter(|n| [90000010, 90000020, 90000030].contains(n))
+                    {
+                        key = format!("351_id_{n}");
+                    }
+                }
+            }
+        }
+        Ok((key, count))
+    }
+    fn experience(&self, p: &mut Value, amount: i64) -> Result<(), RewardError> {
+        let mut level = p["level"].as_i64().ok_or(RewardError::InvalidProfile)?;
+        let mut exp = p["experience"]
+            .as_i64()
+            .ok_or(RewardError::InvalidProfile)?
+            .checked_add(amount)
+            .ok_or(RewardError::Overflow)?;
+        while level < 100 {
+            let needed = self
+                .experience
+                .get(&level)
+                .and_then(|v| v["playerExp"].as_i64())
+                .filter(|v| *v > 0)
+                .ok_or(RewardError::InvalidProfile)?;
+            if exp < needed {
+                break;
+            }
+            exp -= needed;
+            level += 1;
+            p.get_mut("timesMaxMap")
+                .and_then(Value::as_object_mut)
+                .ok_or(RewardError::InvalidProfile)?
+                .insert("actionPoint".into(), json!(60 + level));
+            add_field(
+                p,
+                "actionPoint",
+                if level <= 7 {
+                    20
+                } else if level <= 11 {
+                    30
+                } else if level <= 20 {
+                    40
+                } else if level <= 30 {
+                    60
+                } else if level <= 40 {
+                    80
+                } else if level <= 50 {
+                    100
+                } else {
+                    120
+                },
+            )?;
+        }
+        p["experience"] = json!(exp);
+        p["level"] = json!(level);
+        p["nextLevelExp"] = self
+            .experience
+            .get(&level)
+            .and_then(|v| v.get("playerExp"))
+            .ok_or(RewardError::InvalidProfile)?
+            .clone();
+        Ok(())
+    }
+}
+fn add_field(p: &mut Value, key: &str, amount: i64) -> Result<(), RewardError> {
+    let old = p
+        .get(key)
+        .and_then(Value::as_number)
+        .ok_or(RewardError::InvalidProfile)?;
+    let next = BigInt::from_str(&old.to_string()).map_err(|_| RewardError::InvalidProfile)?
+        + BigInt::from(amount);
+    p[key] = Value::Number(Number::from_str(&next.to_string()).map_err(|_| RewardError::Overflow)?);
+    Ok(())
+}

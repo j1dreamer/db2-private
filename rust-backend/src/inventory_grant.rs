@@ -346,7 +346,7 @@ pub fn insert_with_random(
     now_ms: i64,
     below: &mut impl FnMut(u64) -> u64,
 ) -> Result<(), GrantError> {
-    if !(0..=1_000_000_000).contains(&count) {
+    if !(0..=1_000_000_000_000).contains(&count) {
         return Err(GrantError::InvalidAmount);
     }
     let row = entities.get(kind)?;
