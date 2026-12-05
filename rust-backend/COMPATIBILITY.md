@@ -25,7 +25,7 @@ Hero, stone, artifact, fruit, and ship fragment composition are also available
 in the harness with the corresponding task counters. Ship level, star and skill
 upgrades are supported in the harness.
 Capsule reset, save and composition, and star-sign upgrade and decomposition,
-are supported in the harness.
+are supported in the harness, along with validated inventory sales.
 Other profile refreshes, offline automation, and other inventory operations are
 not ported, so these test RPCs are not production-ready.
 

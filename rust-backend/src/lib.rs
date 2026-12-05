@@ -13,6 +13,7 @@ pub mod item_use;
 pub mod network;
 pub mod progression;
 pub mod rewards;
+pub mod sell;
 pub mod ship_upgrade;
 pub mod star_sign;
 pub mod state;

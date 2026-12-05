@@ -9,6 +9,7 @@ use crate::{
     drops::DropTables,
     item_use, package, packages, request, response,
     rewards::Rewards,
+    sell,
     ship_upgrade::ShipProgress,
     star_sign, state,
     storage::{ProfileReader, ProfileStore, WriteError},
@@ -216,7 +217,8 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                             .await
                             .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý"}))
                         }
-                        "logic.bagHandler.upgradeStarSign"
+                        "logic.bagHandler.sell"
+                        | "logic.bagHandler.upgradeStarSign"
                         | "logic.bagHandler.decomposeStarSign"
                         | "logic.bagHandler.resetCapsule"
                         | "logic.bagHandler.saveResetCapsule"
@@ -719,13 +721,14 @@ fn experimental_capsule_rpc(
             .map_err(|_| WriteError::Rejected)?;
         let before = p.clone();
         let action = route.rsplit('.').next().ok_or(WriteError::Rejected)?;
-        let granted = if action.contains("StarSign") {
-            star_sign::apply(rewards, p, action, args, now)
+        let granted = if action == "sell" {
+            sell::sell(&rewards.entities, p, args, now).map_err(|_| WriteError::Rejected)?
+        } else if action.contains("StarSign") {
+            star_sign::apply(rewards, p, action, args, now).map_err(|_| WriteError::Rejected)?
         } else {
             capsule::apply(&rewards.entities, p, action, args, now)
-                .map_err(|_| star_sign::SignError::Data)
-        }
-        .map_err(|_| WriteError::Rejected)?;
+                .map_err(|_| WriteError::Rejected)?
+        };
         let detail = json!({"player":player_id,"count":1});
         tx.execute(
             "INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",
