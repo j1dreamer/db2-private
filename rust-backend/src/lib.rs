@@ -8,6 +8,7 @@ pub mod capsule;
 pub mod catalog;
 pub mod crafting;
 pub mod drops;
+pub mod gear;
 pub mod inventory;
 pub mod inventory_grant;
 pub mod item_use;

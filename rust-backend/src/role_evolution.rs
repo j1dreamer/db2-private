@@ -302,7 +302,7 @@ fn spend(p: &mut Value, key: &str, kind: i64, count: i64, now: i64) -> Result<()
     }
     Ok(())
 }
-fn put_item(
+pub(crate) fn put_item(
     rewards: &Rewards,
     p: &mut Value,
     item: &Value,

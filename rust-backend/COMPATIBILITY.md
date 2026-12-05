@@ -16,6 +16,8 @@ the soul upgrade, awakening, star/breakthrough, skill upgrade and training RPCs 
 the harness, as are hero experience and evolution-equipment actions. Bulk five-star
 preview and execution, hero reset, and role/skill evolution are also available. Mixed batches roll back if
 any reward cannot be handled.
+Equip, unequip, equip-all and unequip-all actions for supported gear types are
+available in the harness.
 Ordinary and selectable box operations are exposed through the local-only
 harness after the standard player entry request. Entry includes timestamps,
 chat history, daily counters and task-chain refresh. Task and activity-point

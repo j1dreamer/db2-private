@@ -47,6 +47,7 @@ async fn authenticated_connector_and_unported_route_fail_closed() {
                 stars: None,
                 team_equipment: None,
                 evolution: None,
+                gear: None,
             }),
         )
         .await
