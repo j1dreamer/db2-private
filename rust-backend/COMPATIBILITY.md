@@ -5,17 +5,17 @@ Pomelo framing, account/session compatibility, SQLite profile reads and transact
 response deltas, day/week reset logic, resource deductions, inventory insertion
 including capsule and star-sign rolls, reward descriptions and nested drop pools, static table loading
 (excluding the dynamic smap extension), level-one character construction, and a local-only network harness. The
-harness can authenticate and list existing characters. It does not create or
-modify characters, execute gameplay, run combat, serve admin APIs or process
+harness can authenticate, list and enter existing characters, and exercise box
+RPCs. It does not create player profiles, run combat, serve admin APIs or process
 background jobs. Do not deploy it as a replacement.
 
 The reward-grant component supports currencies, player experience, VIP,
 inventory items, new heroes with initial progression, and conversion of
 duplicate heroes into fragments. Recalculation of previously upgraded heroes
 is not yet ported. Mixed batches roll back if any reward cannot be handled.
-Ordinary and selectable box operations are also exposed through the local-only
-harness after its artificial `migration.test.selectPlayer` step. This is not
-the game's real player entry flow. Full profile/task refresh and other item
+Ordinary and selectable box operations are exposed through the local-only
+harness after the standard player entry request. Entry includes timestamps and
+chat history but full profile/task refresh, offline automation, and other item
 operations are not ported, so these test RPCs are not production-ready.
 
 A complete port must retain the current client protocol, all 342 route

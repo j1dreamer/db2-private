@@ -29,10 +29,20 @@ async fn recv(
 async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("game.sqlite3");
-    let profile = json!({"id":1,"coin":10,"costGem":0,"bag":{"lastIdx":1,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
+    let profile = json!({"id":1,"serverId":1,"guildId":0,"extra":{},"coin":10,"costGem":0,"bag":{"lastIdx":1,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
     {
         let db = Connection::open(&path).unwrap();
-        db.execute_batch("CREATE TABLE accounts(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password TEXT NOT NULL);CREATE TABLE sessions(token TEXT PRIMARY KEY,account INTEGER,expires INTEGER NOT NULL);CREATE TABLE players(id INTEGER PRIMARY KEY,account INTEGER UNIQUE,data TEXT NOT NULL);CREATE TABLE event_metrics(player INTEGER,metric TEXT,amount INTEGER,created INTEGER);CREATE TABLE audit(id INTEGER PRIMARY KEY,created INTEGER,action TEXT,detail TEXT);CREATE TABLE task_counters(player INTEGER,name TEXT,period TEXT,value INTEGER,PRIMARY KEY(player,name,period));").unwrap();
+        db.execute_batch("CREATE TABLE accounts(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password TEXT NOT NULL);CREATE TABLE sessions(token TEXT PRIMARY KEY,account INTEGER,expires INTEGER NOT NULL);CREATE TABLE players(id INTEGER PRIMARY KEY,account INTEGER UNIQUE,data TEXT NOT NULL);CREATE TABLE event_metrics(player INTEGER,metric TEXT,amount INTEGER,created INTEGER);CREATE TABLE audit(id INTEGER PRIMARY KEY,created INTEGER,action TEXT,detail TEXT);CREATE TABLE task_counters(player INTEGER,name TEXT,period TEXT,value INTEGER,PRIMARY KEY(player,name,period));CREATE TABLE chat_messages(id INTEGER PRIMARY KEY,kind INTEGER,scope INTEGER,data TEXT);").unwrap();
+        db.execute(
+            "INSERT INTO chat_messages(kind,scope,data) VALUES(1,1,?1)",
+            [r#"{"words":"xin chào"}"#],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO chat_messages(kind,scope,data) VALUES(1,2,?1)",
+            [r#"{"words":"khác server"}"#],
+        )
+        .unwrap();
         db.execute("INSERT INTO players VALUES(1,1,?1)", [profile.to_string()])
             .unwrap();
     }
@@ -95,11 +105,31 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
     ws.send(Message::Binary(
-        request(3, "migration.test.selectPlayer", json!({"playerId":1})).into(),
+        request(6, "connector.playerHandler.entry", json!({"playerId":2})).into(),
     ))
     .await
     .unwrap();
-    assert_eq!(recv(&mut ws).await["code"], 200);
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(3, "connector.playerHandler.entry", json!({"playerId":1})).into(),
+    ))
+    .await
+    .unwrap();
+    let entry = recv(&mut ws).await;
+    assert_eq!(entry["code"], 200);
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use std::io::Read;
+    let raw = STANDARD.decode(entry["player"].as_str().unwrap()).unwrap();
+    let mut decoder = flate2::read::GzDecoder::new(raw.as_slice());
+    let mut contents = String::new();
+    decoder.read_to_string(&mut contents).unwrap();
+    let decoded: Value = serde_json::from_str(&contents).unwrap();
+    assert_eq!(decoded["id"], 1);
+    assert_eq!(
+        decoded["extra"]["chat"]["worldList"],
+        json!([{"words":"xin chào"}])
+    );
+    assert!(decoded["atime"].as_i64().unwrap() > 0);
     let action = request(
         4,
         "logic.playerHandler.useItem",
@@ -131,6 +161,8 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         .unwrap();
     let stored: Value = serde_json::from_str(&stored).unwrap();
     assert_eq!(stored["coin"], 15);
+    assert!(stored["atime"].as_i64().unwrap() > 0);
+    assert!(stored["extra"].get("chat").is_none());
     assert!(stored["bag"]["items"].as_object().unwrap().is_empty());
     assert_eq!(
         db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))

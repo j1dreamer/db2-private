@@ -152,21 +152,20 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                                 Err(_) => json!({"code":500,"msg":"Không thể đọc nhân vật"}),
                             }
                         }
-                        "migration.test.selectPlayer" if uid.is_some() => {
+                        "connector.playerHandler.entry" if uid.is_some() => {
+                            let db = state.database.clone();
+                            let account = uid.unwrap();
                             let expected = req.body.get("playerId").and_then(Value::as_i64);
-                            let actual = ProfileReader::open(&state.database)
-                                .ok()
-                                .and_then(|db| db.player(uid.unwrap()).ok().flatten())
-                                .and_then(|p| p.get("id").and_then(Value::as_i64));
-                            selected = if actual.is_some() && actual == expected {
-                                actual
-                            } else {
-                                None
-                            };
-                            if selected.is_some() {
-                                json!({"code":200})
-                            } else {
-                                json!({"code":500,"msg":"Không tìm thấy nhân vật"})
+                            let result = tokio::task::spawn_blocking(move || {
+                                experimental_player_entry(&db, account, expected)
+                            })
+                            .await;
+                            match result {
+                                Ok(Ok((id, packed))) => {
+                                    selected = Some(id);
+                                    json!({"code":200,"player":packed})
+                                }
+                                _ => json!({"code":500,"msg":"Không tìm thấy nhân vật"}),
                             }
                         }
                         "logic.playerHandler.useItem"
@@ -264,4 +263,45 @@ fn experimental_box_rpc(
         state::delta(&before,player,route,temp).map_err(|_|WriteError::Rejected)
     });
     result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể mở rương"}))
+}
+
+/// Partial player entry for the loopback harness; pending all profile refreshes and offline automation.
+fn experimental_player_entry(
+    path: &std::path::Path,
+    account: i64,
+    expected: Option<i64>,
+) -> Result<(i64, String), WriteError> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use chrono::{TimeZone, Utc};
+    use flate2::{write::GzEncoder, Compression};
+    use std::{
+        io::Write,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| WriteError::Rejected)?
+        .as_millis() as i64;
+    let formatted = Utc
+        .timestamp_millis_opt(now)
+        .single()
+        .ok_or(WriteError::Rejected)?
+        .checked_add_signed(chrono::Duration::hours(7))
+        .ok_or(WriteError::Rejected)?
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+    let mut store = ProfileStore::open(path)?;
+    let (id,data)=store.mutate(account,now/1000,|tx,p|{
+        let id=p["id"].as_i64().ok_or(WriteError::Rejected)?;if Some(id)!=expected{return Err(WriteError::Rejected)}
+        p["atime"]=json!(now);p["privateOnlineClock"]=json!(now);
+        let extra=p.get_mut("extra").and_then(Value::as_object_mut).ok_or(WriteError::InvalidProfile)?;extra.insert("serverTime".into(),json!(now));extra.insert("serverTimeStr".into(),json!(formatted));
+        let mut view=p.clone();let server=p.get("serverId").and_then(Value::as_i64).ok_or(WriteError::InvalidProfile)?;let guild=p.get("guildId").and_then(Value::as_i64).ok_or(WriteError::InvalidProfile)?;
+        let mut history=serde_json::Map::new();
+        for (kind,name,scope) in [(1,"worldList",server),(2,"guildList",guild),(3,"allServerList",0)]{
+            let mut messages=Vec::new();if kind!=2||scope!=0 {let mut stmt=tx.prepare("SELECT data FROM chat_messages WHERE kind=?1 AND scope=?2 ORDER BY id DESC LIMIT 100")?;let rows=stmt.query_map(rusqlite::params![kind,scope],|r|r.get::<_,String>(0))?;for raw in rows{messages.push(serde_json::from_str::<Value>(&raw?)?);}messages.reverse();}history.insert(name.into(),Value::Array(messages));
+        }
+        view["extra"]["chat"]=Value::Object(history);
+        let bytes=serde_json::to_vec(&view)?;let mut zipped=GzEncoder::new(Vec::new(),Compression::default());zipped.write_all(&bytes).map_err(|_|WriteError::Rejected)?;let data=zipped.finish().map_err(|_|WriteError::Rejected)?;Ok((id,STANDARD.encode(data)))
+    })?;
+    Ok((id, data))
 }
