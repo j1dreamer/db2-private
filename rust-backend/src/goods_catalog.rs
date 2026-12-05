@@ -260,16 +260,16 @@ pub fn buy(
     .ok_or(WriteError::Rejected)?;
     let key = id.to_string();
     let displayed = &player["extra"]["goodsList"][&key];
-    if displayed.get("spBannerId").is_some() {
-        return Err(WriteError::Rejected);
-    }
+    let is_sp = displayed.get("spBannerId").is_some();
     let is_offer = displayed.get("privateOfferShopId").is_some();
     let voucher_cost = if action == "costTopUpPoint" {
         displayed["needPoint"].as_i64().unwrap_or(0)
     } else {
         0
     };
-    let counts = if is_offer {
+    let counts = if is_sp {
+        crate::sp_offers::purchase(tx, player, rewards, action, args, now)?
+    } else if is_offer {
         crate::offer_catalog::buy(tx, rewards, player, action, args, now)?
     } else {
         let offers = load(tx, now).map_err(|_| WriteError::Rejected)?;

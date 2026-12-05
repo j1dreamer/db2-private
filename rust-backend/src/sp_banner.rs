@@ -127,6 +127,7 @@ pub fn refresh(
         panel["end_time"] = json!(1);
         rank_times = 0;
     }
+    let active_for_offers = active.clone();
     if let Some(b) = active {
         let id = b["id"]
             .as_str()
@@ -176,6 +177,7 @@ pub fn refresh(
         .as_object_mut()
         .ok_or(WriteError::Rejected)?
         .insert("sp_wish_times".into(), json!(rank_times));
+    crate::sp_offers::refresh(p, active_for_offers.as_ref(), entities)?;
     Ok(())
 }
 

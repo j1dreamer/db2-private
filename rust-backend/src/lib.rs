@@ -330,3 +330,5 @@ pub mod activity_wheel;
 pub mod sp_wish_core;
 
 pub mod sp_banner;
+
+pub mod sp_offers;

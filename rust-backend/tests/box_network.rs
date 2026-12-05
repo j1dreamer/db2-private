@@ -2760,7 +2760,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let p: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(p["bag"]["items"][idx.to_string()]["count"], 2);
     assert_eq!(p["activity"]["dial"]["payData"]["todayGetFull"], true);
-    let banner = json!({"id":"test-sp","enabled":true,"start":now_ms/1000-100,"end":now_ms/1000+3600,"roleId":105504,"ticketId":11,"maxLuck":2,"costGem":300,"dailyGemLimit":10,"pool":[{"entityId":105504,"count":1,"extra":{"star":3},"weight":1},{"entityId":61001,"count":1,"extra":{},"weight":99}],"ranking":[]});
+    let banner = json!({"id":"test-sp","name":"SP thử","enabled":true,"start":now_ms/1000-100,"end":now_ms/1000+3600,"roleId":105504,"ticketId":11,"maxLuck":2,"costGem":300,"dailyGemLimit":10,"pool":[{"entityId":105504,"count":1,"extra":{"star":3},"weight":1},{"entityId":61001,"count":1,"extra":{},"weight":99}],"ranking":[],"offers":[{"costGem":10,"currency":"voucher","limit":1,"rewards":[{"entityId":11,"count":1,"extra":{}}]}],"loginUnlockGem":5,"loginUnlockCurrency":"gem","passUnlockGem":5,"passUnlockCurrency":"voucher"});
     db.execute(
         "INSERT INTO ops_records VALUES('sp-banners',?1,1,0)",
         [json!({"banners":[banner]}).to_string()],
@@ -2770,6 +2770,9 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let idx = p["bag"]["lastIdx"].as_i64().unwrap() + 1;
     p["bag"]["lastIdx"] = json!(idx);
     p["bag"]["items"][idx.to_string()] = json!({"idx":idx,"kindId":11,"count":1});
+    let voucher_idx = idx + 1;
+    p["bag"]["lastIdx"] = json!(voucher_idx);
+    p["bag"]["items"][voucher_idx.to_string()] = json!({"idx":voucher_idx,"kindId":2,"count":20});
     p["privateActivities"]["spCampaigns"] = json!({"test-sp":{"days":[],"luck":1,"times":5,"gemDay":today,"gemTimes":0,"claims":{},"offers":{},"credit":0}});
     db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
         .unwrap();
@@ -2799,6 +2802,96 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         6
     );
     assert_eq!(saved["rankScores"]["sp_wish_times"], 6);
+    let offer_id = db2_protocol::sp_offers::base_id("test-sp");
+    assert_eq!(
+        saved["extra"]["goodsList"][offer_id.to_string()]["needPoint"],
+        10
+    );
+    ws.send(Message::Binary(
+        request(
+            174,
+            "logic.playerHandler.costTopUpPoint",
+            json!({"goodsId":offer_id}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let bought = recv(&mut ws).await;
+    assert_eq!(bought["code"], 200);
+    assert_eq!(bought["_temp"]["entityCountMap"]["11"], 1);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let saved: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        saved["privateActivities"]["spCampaigns"]["test-sp"]["credit"],
+        10
+    );
+    assert_eq!(
+        saved["extra"]["goodsList"][offer_id.to_string()]["privateUsed"],
+        1
+    );
+    ws.send(Message::Binary(
+        request(
+            175,
+            "logic.playerHandler.costTopUpPoint",
+            json!({"goodsId":offer_id}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            176,
+            "logic.playerHandler.buyGemGoods",
+            json!({"id":offer_id+2,"costGem":5}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            177,
+            "logic.playerHandler.buyGemGoods",
+            json!({"id":offer_id+1,"costGem":5}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 200);
+    ws.send(Message::Binary(
+        request(
+            178,
+            "logic.playerHandler.costTopUpPoint",
+            json!({"goodsId":offer_id+2}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 200);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let unlocked: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        unlocked["privateActivities"]["spCampaigns"]["test-sp"]["loginUnlocked"],
+        true
+    );
+    assert_eq!(
+        unlocked["privateActivities"]["spCampaigns"]["test-sp"]["passUnlocked"],
+        true
+    );
+    assert_eq!(
+        unlocked["privateActivities"]["spCampaigns"]["test-sp"]["credit"],
+        15
+    );
     db.execute("UPDATE ops_records SET data=?1 WHERE key='sp-banners'",[json!({"banners":[{"id":"test-sp","enabled":true,"start":now_ms/1000-1000,"end":now_ms/1000-10}]}).to_string()]).unwrap();
     ws.send(Message::Binary(
         request(

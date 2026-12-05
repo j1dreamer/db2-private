@@ -8,6 +8,7 @@ publish = false
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 scrypt = "0.11"
+sha2 = "0.10"
 rand = "0.8"
 base64 = "0.22"
 flate2 = "1"
