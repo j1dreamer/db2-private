@@ -18,6 +18,7 @@ struct Buff {
 #[derive(Clone)]
 pub struct StatusEffects {
     buffs: Vec<Buff>,
+    effect_order: Vec<String>,
     next_id: u64,
     next_timer: u64,
 }
@@ -25,6 +26,7 @@ impl Default for StatusEffects {
     fn default() -> Self {
         Self {
             buffs: Vec::new(),
+            effect_order: Vec::new(),
             next_id: 1,
             next_timer: 1,
         }
@@ -84,6 +86,9 @@ impl StatusEffects {
             .collect::<Vec<_>>();
         if matches.len() > overlap {
             self.clear(c, matches[0], events)?;
+        }
+        if !self.effect_order.contains(&effect) {
+            self.effect_order.push(effect.clone());
         }
         self.next_id = self.next_id.max(following);
         self.buffs.push(Buff {
@@ -199,9 +204,52 @@ impl StatusEffects {
             }
         }
         self.buffs[idx].active = false;
+        if !self.buffs.iter().any(|b| b.active && b.effect == effect) {
+            self.effect_order.retain(|name| name != &effect);
+        }
         Ok(())
     }
     pub fn snapshot(&self) -> Value {
         json!(self.buffs.iter().filter(|b|b.active).map(|b|json!({"id":b.id,"effect":b.effect,"status":b.status,"interval":b.interval,"timeout":b.data["timeout"]})).collect::<Vec<_>>())
+    }
+    /// Match the game's getBuffBy order: effect groups in insertion order,
+    /// then buff IDs within each group. Empty groups disappear from the game.
+    pub fn find_by(&self, field: &str, value: &Value) -> Result<Vec<u64>, StatusError> {
+        if field != "kindId" && field != "effectType" {
+            return Err(StatusError::Unsupported);
+        }
+        fn equals(a: &Value, b: &Value) -> bool {
+            if a == b {
+                return true;
+            }
+            fn number(v: &Value) -> Option<f64> {
+                match v {
+                    Value::Number(n) => n.as_f64(),
+                    Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
+                    Value::String(s) => {
+                        if s.trim().is_empty() {
+                            Some(0.0)
+                        } else {
+                            s.trim().parse().ok()
+                        }
+                    }
+                    _ => None,
+                }
+            }
+            matches!((number(a),number(b)),(Some(x),Some(y)) if x == y)
+        }
+        let mut matches = Vec::new();
+        for effect in &self.effect_order {
+            for buff in self
+                .buffs
+                .iter()
+                .filter(|b| b.active && b.effect == *effect)
+            {
+                if equals(&buff.data[field], value) {
+                    matches.push(buff.id);
+                }
+            }
+        }
+        Ok(matches)
     }
 }

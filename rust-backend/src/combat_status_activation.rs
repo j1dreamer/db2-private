@@ -148,6 +148,37 @@ impl StatusBattle {
     pub fn snapshot(&self, owner: i64) -> Option<Value> {
         self.effects.get(&owner).map(StatusEffects::snapshot)
     }
+    /// Execute removeBuff against the owner's current status effects. Each
+    /// query sees the results of all previous clear operations.
+    pub fn remove_statuses(
+        &mut self,
+        entities: &mut Vec<Value>,
+        owner: i64,
+        data: &Value,
+    ) -> Result<Vec<Value>, StatusActivationError> {
+        let i = index(entities, owner)?;
+        let mut queries = crate::combat_remove_effect::RemovalSequence::new(data)
+            .map_err(|_| StatusActivationError::Unsupported)?;
+        let mut state = self.clone();
+        let mut copy = entities.clone();
+        let mut events = Vec::new();
+        if let Some(effects) = state.effects.get_mut(&owner) {
+            while let Some(query) = queries.next_query() {
+                let field = query[0].as_str().ok_or(StatusActivationError::Invalid)?;
+                let ids = effects
+                    .find_by(field, &query[1])
+                    .map_err(|_| StatusActivationError::Status)?;
+                for id in ids {
+                    effects
+                        .clear(&mut copy[i], id, &mut events)
+                        .map_err(|_| StatusActivationError::Status)?;
+                }
+            }
+        }
+        *self = state;
+        *entities = copy;
+        Ok(events)
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -223,5 +254,39 @@ mod tests {
         assert_eq!(c, before);
         assert_eq!(b.next_id, 1);
         assert!(b.snapshot(1).is_none());
+    }
+    #[test]
+    fn removal_uses_group_order_and_rechecks_after_each_query() {
+        let mut b = StatusBattle::new();
+        let mut c = vec![json!({"entityId":1}), json!({"entityId":2})];
+        let mut first = status(7, "dizziness", 0, 0.0);
+        first["effectType"] = json!(2);
+        let mut second = status(8, "invincible", 0, 0.0);
+        second["effectType"] = json!(2);
+        let mut third = status(9, "dizziness", 0, 0.0);
+        third["effectType"] = json!(2);
+        b.activate(
+            &mut c,
+            1,
+            2,
+            vec![first, second, third],
+            json!({}),
+            json!(1),
+            &[],
+        )
+        .unwrap();
+        let data = json!({"effect":"removeBuff","extra":{"buffIds":["7",7],"effectType":2}});
+        let events = b.remove_statuses(&mut c, 1, &data).unwrap();
+        assert_eq!(
+            events,
+            vec![
+                json!(["clearTimeout", 1]),
+                json!(["clearTimeout", 3]),
+                json!(["clearTimeout", 2])
+            ]
+        );
+        assert_eq!(c[0]["dizziness"], false);
+        assert_eq!(c[0]["invincible"], false);
+        assert_eq!(b.snapshot(1).unwrap().as_array().unwrap().len(), 0);
     }
 }
