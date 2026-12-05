@@ -19,6 +19,8 @@ chat history, daily counters and task-chain refresh. Task and activity-point
 claim RPCs are available in the same isolated harness, including editable
 daily rewards. The use-item test RPC supports boxes, consumables and cosmetics;
 bulk box opening and honour rewards are also connected to the harness.
+Artifact and fruit star upgrades and rate boosts are connected in the harness,
+with resource consumption and the 100% rate cap checked in one transaction.
 Other profile refreshes, offline automation, and other inventory operations are
 not ported, so these test RPCs are not production-ready.
 

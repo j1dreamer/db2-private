@@ -1,6 +1,7 @@
 //! Isolated migration harness, deliberately missing game and admin routes.
 //! Never bind this experimental server to a public address.
 use crate::{
+    artifact_upgrade,
     auth::{AccountStore, AuthError},
     boxes::{self, Choice},
     drops::DropTables,
@@ -205,6 +206,30 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                                     &args,
                                     task_engine.as_deref(),
                                     drop_tables.as_deref(),
+                                )
+                            })
+                            .await
+                            .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý"}))
+                        }
+                        "logic.bagHandler.increaseArtifactUpgradeStarSuccessRate"
+                        | "logic.bagHandler.upgradeStarArtifact"
+                        | "logic.bagHandler.increaseFruitUpgradeStarSuccessRate"
+                        | "logic.bagHandler.upgradeStarFruit"
+                            if uid.is_some()
+                                && selected.is_some()
+                                && state.rewards.is_some()
+                                && state.tasks.is_some() =>
+                        {
+                            let db = state.database.clone();
+                            let rewards = state.rewards.as_ref().unwrap().clone();
+                            let tasks = state.tasks.as_ref().unwrap().clone();
+                            let account = uid.unwrap();
+                            let player_id = selected.unwrap();
+                            let route = req.route.clone();
+                            let args = req.body.clone();
+                            tokio::task::spawn_blocking(move || {
+                                experimental_artifact_rpc(
+                                    &db, &rewards, &tasks, account, player_id, &route, &args,
                                 )
                             })
                             .await
@@ -442,4 +467,72 @@ fn experimental_bulk_rpc(
   tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;let mut temp=serde_json::Map::new();if result.as_object().is_some_and(|o|!o.is_empty()){temp.insert("entityCountMap".into(),result);}state::delta(&before,p,route,temp).map_err(|_|WriteError::Rejected)
  });
     result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể nhận thưởng"}))
+}
+
+fn experimental_artifact_rpc(
+    path: &std::path::Path,
+    rewards: &Rewards,
+    tasks: &Tasks,
+    account: i64,
+    player_id: i64,
+    route: &str,
+    args: &serde_json::Map<String, Value>,
+) -> Value {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(v) => v.as_millis() as i64,
+        Err(_) => return json!({"code":500,"msg":"Thời gian không hợp lệ"}),
+    };
+    let index = match args.get("bagIndex") {
+        Some(Value::String(v)) if !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit()) => {
+            v.parse::<i64>().ok()
+        }
+        Some(Value::Number(n)) => n.as_i64().filter(|v| *v >= 0),
+        _ => None,
+    };
+    let Some(index) = index else {
+        return json!({"code":500,"msg":"Ô túi không hợp lệ"});
+    };
+    let mut db = match ProfileStore::open(path) {
+        Ok(v) => v,
+        Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
+    };
+    let result = db.mutate(account, now / 1000, |tx, p| {
+        if p["id"].as_i64() != Some(player_id) {
+            return Err(WriteError::Rejected);
+        }
+        state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        tasks
+            .refresh_from_db(tx, &rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
+        let before = p.clone();
+        let typ = if route.contains("Artifact") {
+            "artifact"
+        } else {
+            "fruit"
+        };
+        let action = route.rsplit('.').next().ok_or(WriteError::Rejected)?;
+        let temp = artifact_upgrade::upgrade(
+            &rewards.entities,
+            p,
+            index,
+            typ,
+            action.starts_with("increase"),
+            now,
+        )
+        .map_err(|_| WriteError::Rejected)?
+        .as_object()
+        .cloned()
+        .ok_or(WriteError::Rejected)?;
+        let detail = json!({"player":player_id,"count":1});
+        tx.execute(
+            "INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",
+            rusqlite::params![now / 1000, action, detail.to_string()],
+        )?;
+        tasks
+            .refresh_from_db(tx, &rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
+        state::delta(&before, p, route, temp).map_err(|_| WriteError::Rejected)
+    });
+    result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể nâng sao"}))
 }

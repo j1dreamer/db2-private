@@ -32,7 +32,7 @@ async fn recv(
 async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("game.sqlite3");
-    let profile = json!({"id":1,"serverId":1,"guildId":0,"honourPoint":20,"honourReceivedMap":{},"extra":{},"level":1,"power":0,"vip":{"level":0},"smapStarMap":{},"task":{"daily":{},"main":{},"achievement":{},"dailyActivePoint":40,"weeklyActivePoint":0,"achievementPoint":0,"receivedPointMap":{"daily":{},"weekly":{}}},"actionPoint":60,"skillPoint":10,"timesMaxMap":{"actionPoint":60,"skillPoint":10},"nextRecoverTimeMap":{"actionPoint":0,"skillPoint":0},"coin":10,"costGem":0,"bag":{"lastIdx":4,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"},"2":{"idx":2,"kindId":21003,"count":1},"3":{"idx":3,"kindId":351,"count":1,"dropListDesc":"101x3"},"4":{"idx":4,"kindId":351,"count":1,"dropListDesc":"121x1","selectCount":1}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
+    let profile = json!({"id":1,"serverId":1,"guildId":0,"honourPoint":20,"honourReceivedMap":{},"extra":{},"level":1,"power":0,"vip":{"level":0},"smapStarMap":{},"task":{"daily":{},"main":{},"achievement":{},"dailyActivePoint":40,"weeklyActivePoint":0,"achievementPoint":0,"receivedPointMap":{"daily":{},"weekly":{}}},"actionPoint":60,"skillPoint":10,"timesMaxMap":{"actionPoint":60,"skillPoint":10},"nextRecoverTimeMap":{"actionPoint":0,"skillPoint":0},"coin":10,"gem":5000,"costGem":0,"bag":{"lastIdx":6,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"},"2":{"idx":2,"kindId":21003,"count":1},"3":{"idx":3,"kindId":351,"count":1,"dropListDesc":"101x3"},"4":{"idx":4,"kindId":351,"count":1,"dropListDesc":"121x1","selectCount":1},"5":{"idx":5,"kindId":70101,"count":1,"star":1,"increaseTimes":0},"6":{"idx":6,"kindId":80101,"count":100}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
     {
         let db = Connection::open(&path).unwrap();
         db.execute_batch("CREATE TABLE accounts(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password TEXT NOT NULL);CREATE TABLE sessions(token TEXT PRIMARY KEY,account INTEGER,expires INTEGER NOT NULL);CREATE TABLE players(id INTEGER PRIMARY KEY,account INTEGER UNIQUE,data TEXT NOT NULL);CREATE TABLE event_metrics(player INTEGER,metric TEXT,amount INTEGER,created INTEGER);CREATE TABLE audit(id INTEGER PRIMARY KEY,created INTEGER,action TEXT,detail TEXT);CREATE TABLE task_counters(player INTEGER,name TEXT,period TEXT,value INTEGER,PRIMARY KEY(player,name,period));CREATE TABLE chat_messages(id INTEGER PRIMARY KEY,kind INTEGER,scope INTEGER,data TEXT);CREATE TABLE task_claims(player INTEGER,task INTEGER,period TEXT,PRIMARY KEY(player,task,period));CREATE TABLE ops_records(key TEXT PRIMARY KEY,data TEXT,version INTEGER,updated INTEGER);").unwrap();
@@ -235,6 +235,34 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let potion = recv(&mut ws).await;
     assert_eq!(potion["code"], 200);
     assert_eq!(potion["actionPoint"], 120);
+    let rate = "logic.bagHandler.increaseArtifactUpgradeStarSuccessRate";
+    for id in 13..=14 {
+        ws.send(Message::Binary(
+            request(id, rate, json!({"bagIndex":5})).into(),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(recv(&mut ws).await["code"], 200);
+    }
+    ws.send(Message::Binary(
+        request(15, rate, json!({"bagIndex":5})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            16,
+            "logic.bagHandler.upgradeStarArtifact",
+            json!({"bagIndex":5}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let upgraded = recv(&mut ws).await;
+    assert_eq!(upgraded["code"], 200);
+    assert_eq!(upgraded["_temp"]["isSuccess"], true);
     let db = Connection::open(&path).unwrap();
     let stored: String = db
         .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
@@ -244,6 +272,19 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(stored["honourReceivedMap"]["1"], true);
     assert!(stored["bag"]["items"].get("4").is_some());
     assert_eq!(stored["actionPoint"], 120);
+    assert_eq!(stored["gem"], 3700);
+    assert_eq!(stored["costGem"], 1300);
+    assert_eq!(stored["bag"]["items"]["5"]["star"], 2);
+    assert_eq!(stored["bag"]["items"]["6"]["count"], 80);
+    assert_eq!(
+        db.query_row(
+            "SELECT sum(amount) FROM event_metrics WHERE metric='gem_spent'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1300
+    );
     assert!(stored["bag"]["items"].get("2").is_none());
     assert_eq!(stored["task"]["receivedPointMap"]["daily"]["30"], true);
     assert!(stored["atime"].as_i64().unwrap() > 0);
@@ -253,7 +294,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(
         db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        5
+        8
     );
     assert_eq!(
         db.query_row("SELECT value FROM task_counters", [], |r| r
