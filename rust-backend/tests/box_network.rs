@@ -119,6 +119,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         db.execute_batch("CREATE TABLE giftcodes(code TEXT PRIMARY KEY,gem INTEGER NOT NULL,expires INTEGER NOT NULL,max_uses INTEGER NOT NULL); CREATE TABLE redemptions(code TEXT,player INTEGER,PRIMARY KEY(code,player));").unwrap();
         db.execute_batch("CREATE TABLE activity_claims(player INTEGER,name TEXT,period TEXT,idx INTEGER,PRIMARY KEY(player,name,period,idx));").unwrap();
         db.execute_batch("CREATE TABLE events(id TEXT PRIMARY KEY,data TEXT NOT NULL);CREATE TABLE event_claims(event TEXT,player INTEGER,PRIMARY KEY(event,player));CREATE TABLE event_window_claims(event TEXT,player INTEGER,period TEXT,PRIMARY KEY(event,player,period));CREATE TABLE event_tier_claims(event TEXT,player INTEGER,period TEXT,idx INTEGER,PRIMARY KEY(event,player,period,idx));").unwrap();
+        db.execute_batch("CREATE TABLE recruit_periods(name TEXT,period TEXT,end INTEGER,ranking TEXT,settled INTEGER DEFAULT 0,PRIMARY KEY(name,period));CREATE TABLE recruit_scores(name TEXT,period TEXT,player INTEGER,score INTEGER,PRIMARY KEY(name,period,player));").unwrap();
     }
     let auth = AccountStore::open(&path).unwrap();
     auth.register("tester", "password").unwrap();
@@ -2363,6 +2364,122 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    for ticket in [91, 92] {
+        let idx = p["bag"]["lastIdx"].as_i64().unwrap() + 1;
+        p["bag"]["lastIdx"] = json!(idx);
+        p["bag"]["items"][idx.to_string()] = json!({"idx":idx,"kindId":ticket,"count":1});
+    }
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    let config = json!({"enabled":true,"options":{"scores":[10],"boxes":[[{"entityId":61002,"count":3,"extra":{}}]],"pool":[{"entityId":61001,"count":2,"extra":{},"weight":1}]}});
+    for event in ["scorePoint2", "scorePoint3"] {
+        db.execute(
+            "INSERT INTO ops_records VALUES(?1,?2,1,0)",
+            [format!("activity:{event}"), config.to_string()],
+        )
+        .unwrap();
+    }
+    for (event, draw_id, chest_id, repeat_id) in [
+        ("scorePoint2", 139, 140, 141),
+        ("scorePoint3", 142, 143, 144),
+    ] {
+        ws.send(Message::Binary(
+            request(
+                draw_id,
+                "logic.playerHandler.scorePoint",
+                json!({"activityName":event,"times":1}),
+            )
+            .into(),
+        ))
+        .await
+        .unwrap();
+        let draw = recv(&mut ws).await;
+        assert_eq!(draw["code"], 200);
+        assert_eq!(draw["_temp"]["entityCountMap"]["61001"], 2);
+        assert_eq!(draw["activity"]["scorePointInfoMap"][event]["score"], 10);
+        assert_eq!(
+            db.query_row(
+                "SELECT score FROM recruit_scores WHERE name=?1 AND player=1",
+                [event],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            10
+        );
+        ws.send(Message::Binary(
+            request(
+                chest_id,
+                "logic.playerHandler.receiveScorePointBoxReward",
+                json!({"activityName":event,"score":10}),
+            )
+            .into(),
+        ))
+        .await
+        .unwrap();
+        let chest = recv(&mut ws).await;
+        assert_eq!(chest["code"], 200);
+        assert_eq!(chest["_temp"]["entityCountMap"]["61002"], 3);
+        ws.send(Message::Binary(
+            request(
+                repeat_id,
+                "logic.playerHandler.receiveScorePointBoxReward",
+                json!({"activityName":event,"score":10}),
+            )
+            .into(),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(recv(&mut ws).await["code"], 500);
+    }
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    let idx = p["bag"]["lastIdx"].as_i64().unwrap() + 1;
+    p["bag"]["lastIdx"] = json!(idx);
+    p["bag"]["items"][idx.to_string()] = json!({"idx":idx,"kindId":91,"count":1});
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    let mut invalid = config;
+    invalid["options"]["pool"][0]["entityId"] = json!(99999999);
+    db.execute(
+        "UPDATE ops_records SET data=?1 WHERE key='activity:scorePoint2'",
+        [invalid.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            145,
+            "logic.playerHandler.scorePoint",
+            json!({"activityName":"scorePoint2","times":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let after: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(after["bag"]["items"][idx.to_string()]["count"], 1);
+    assert_eq!(
+        after["privateActivities"]["weekly"]["score"]["scorePoint2"],
+        10
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT score FROM recruit_scores WHERE name='scorePoint2' AND player=1",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        10
+    );
     ws.close(None).await.unwrap();
     task.abort();
 }
