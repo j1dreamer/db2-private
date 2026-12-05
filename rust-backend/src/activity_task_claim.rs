@@ -271,20 +271,19 @@ pub fn claim(
     for (name, index) in names.iter().zip(indices) {
         let name = name.as_str().ok_or(WriteError::Rejected)?;
         let offer = name.starts_with("privateOfferShop_") || name.starts_with("topUpMoneyNewRole_");
-        if !offer
-            && !matches!(
-                name,
-                "task_active"
-                    | "privateLogin"
-                    | "upgradeVip"
-                    | "dreamRollQuest"
-                    | "buyCard7day"
-                    | "endless_reward"
-                    | "saveGemUpgradeLevel"
-                    | "saveGemUpgradeLevelFree"
-                    | "privateSelect"
-            )
-        {
+        let builtin = matches!(
+            name,
+            "task_active"
+                | "privateLogin"
+                | "upgradeVip"
+                | "dreamRollQuest"
+                | "buyCard7day"
+                | "endless_reward"
+                | "saveGemUpgradeLevel"
+                | "saveGemUpgradeLevelFree"
+                | "privateSelect"
+        );
+        if name.starts_with("spEvent_") {
             return Err(WriteError::Rejected);
         }
         let index = match index {
@@ -300,7 +299,7 @@ pub fn claim(
             return Err(WriteError::Rejected);
         }
         has_offer |= offer;
-        selected.push((name.to_owned(), index, offer));
+        selected.push((name.to_owned(), index, offer, builtin));
     }
     let shops = if has_offer {
         crate::offer_catalog::load(tx, now).map_err(|_| WriteError::Rejected)?
@@ -313,7 +312,7 @@ pub fn claim(
         .to_owned();
     let id = player["id"].as_i64().ok_or(WriteError::Rejected)?;
     let mut totals = Map::new();
-    for (name, index, is_offer) in &selected {
+    for (name, index, is_offer, is_builtin) in &selected {
         let received = if *is_offer {
             let shop = shops
                 .iter()
@@ -330,6 +329,8 @@ pub fn claim(
                 .ok_or(WriteError::Rejected)?;
             crate::offer_core::claim_free(rewards, player, shop, *index as usize, now)
                 .map_err(|_| WriteError::Rejected)?
+        } else if !is_builtin {
+            crate::custom_events::claim(tx, rewards, player, name, *index as usize, now)?
         } else {
             let panel = &player["activity"]["map"][name];
             let start = panel["start_time"].as_i64().ok_or(WriteError::Rejected)?;
@@ -401,7 +402,7 @@ pub fn claim(
     crate::offer_catalog::refresh_all(tx, player, rewards, now)?;
     let events: Vec<Value> = selected
         .iter()
-        .map(|(name, index, _)| json!([name, index]))
+        .map(|(name, index, _, _)| json!([name, index]))
         .collect();
     tx.execute(
         "INSERT INTO audit(created,action,detail) VALUES(?1,'claim_events',?2)",

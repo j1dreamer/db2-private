@@ -35,7 +35,7 @@ Mailbox reading and reward claims, and transactional sending, are available in t
 Player rename, including free first rename and Unicode-aware uniqueness, is available in the harness.
 Daily and pass voucher refresh is included on player entry and supported game RPCs. Gift-code redemption and pass activation are available in the harness.
 The activity-point, weekly login, VIP, Dreamland mission, card, save-gem, selectable and recurring-reward panels and their configured reward claims are supported in the harness. The recurring refresh RPC only rebuilds these panels; other activity panels and claim types remain unported.
-Custom-event schedule windows and progress calculations are implemented as standalone rules; custom-event panels and claims are not yet connected.
+Custom-event schedule windows, progress, panels and tier claims are connected in the harness, including mixed-batch rollback and claim history. Custom lobby icon configuration remains unported.
 Daily activity-point and weekly login catch-up are supported; SP battle-pass catch-up remains unported.
 The exchange2 catalog and the two private ticket/resource exchanges are available in the harness, including web edits and per-period counters. Other commerce catalogs and exchange RPCs remain unported.
 Base private goods, card catalogs and event offer shops are available in the harness. SP banner goods remain unported and fail closed.

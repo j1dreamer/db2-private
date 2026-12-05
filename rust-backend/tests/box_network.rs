@@ -118,6 +118,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         db.execute_batch("CREATE TABLE notifications(id INTEGER PRIMARY KEY,account INTEGER,event TEXT NOT NULL,data TEXT NOT NULL)").unwrap();
         db.execute_batch("CREATE TABLE giftcodes(code TEXT PRIMARY KEY,gem INTEGER NOT NULL,expires INTEGER NOT NULL,max_uses INTEGER NOT NULL); CREATE TABLE redemptions(code TEXT,player INTEGER,PRIMARY KEY(code,player));").unwrap();
         db.execute_batch("CREATE TABLE activity_claims(player INTEGER,name TEXT,period TEXT,idx INTEGER,PRIMARY KEY(player,name,period,idx));").unwrap();
+        db.execute_batch("CREATE TABLE events(id TEXT PRIMARY KEY,data TEXT NOT NULL);CREATE TABLE event_claims(event TEXT,player INTEGER,PRIMARY KEY(event,player));CREATE TABLE event_window_claims(event TEXT,player INTEGER,period TEXT,PRIMARY KEY(event,player,period));CREATE TABLE event_tier_claims(event TEXT,player INTEGER,period TEXT,idx INTEGER,PRIMARY KEY(event,player,period,idx));").unwrap();
     }
     let auth = AccountStore::open(&path).unwrap();
     auth.register("tester", "password").unwrap();
@@ -2195,6 +2196,73 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
             127,
             "logic.playerHandler.costTopUpPoint",
             json!({"goodsId":1499999801}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    let event = json!({"id":"custom-test","name":"Quà thử","enabled":true,"start":0,"end":4102444800i64,"repeat":"none","minLevel":1,"requirement":{"metric":"player_level","target":1},"rewards":[{"entityId":102,"count":7,"extra":{}}],"extraTiers":[{"target":1,"rewards":[{"entityId":121,"count":2,"extra":{}}]}]});
+    db.execute(
+        "INSERT INTO events VALUES(?1,?2)",
+        ["custom-test", &event.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            130,
+            "logic.playerHandler.updateRepeatReceiveActivityTime",
+            json!({}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let shown = recv(&mut ws).await;
+    assert_eq!(
+        shown["activity"]["map"]["custom-test"]["rewards"][0]["status"],
+        2
+    );
+    ws.send(Message::Binary(
+        request(
+            131,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["custom-test","unknown"],"rewardIdxs":[0,0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM event_claims", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    ws.send(Message::Binary(
+        request(
+            132,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["custom-test","custom-test"],"rewardIdxs":[0,1]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let claimed = recv(&mut ws).await;
+    assert_eq!(claimed["code"], 200);
+    assert_eq!(claimed["_temp"]["entityCountMap"]["102"], 7);
+    assert_eq!(claimed["_temp"]["entityCountMap"]["121"], 2);
+    assert_eq!(
+        claimed["activity"]["map"]["custom-test"]["rewards"][1]["status"],
+        3
+    );
+    ws.send(Message::Binary(
+        request(
+            133,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["custom-test"],"rewardIdxs":[0]}),
         )
         .into(),
     ))
