@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod catalog;
 pub mod inventory;
+pub mod inventory_grant;
 pub mod network;
 pub mod state;
 pub mod storage;

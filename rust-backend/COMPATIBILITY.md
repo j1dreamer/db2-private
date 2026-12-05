@@ -2,7 +2,8 @@
 
 The Python production server remains authoritative. Rust currently includes
 Pomelo framing, account/session compatibility, SQLite profile reads and transactional writes,
-response deltas, day/week reset logic, resource deductions, static table loading
+response deltas, day/week reset logic, resource deductions, deterministic inventory
+insertion (capsule and star-sign rolls are rejected), static table loading
 (excluding the dynamic smap extension), level-one character construction, and a local-only network harness. The
 harness can authenticate and list existing characters. It does not create or
 modify characters, execute gameplay, run combat, serve admin APIs or process
