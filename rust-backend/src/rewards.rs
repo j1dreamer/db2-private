@@ -29,6 +29,7 @@ impl From<GrantError> for RewardError {
 }
 pub struct Rewards {
     pub entities: Entities,
+    pub shop_rows: Vec<Value>,
     pub dream_defaults: Value,
     experience: HashMap<i64, Value>,
     vip: HashMap<i64, Value>,
@@ -47,6 +48,7 @@ impl Rewards {
             .map_err(|_| RewardError::InvalidProfile)?;
         Ok(Self {
             entities,
+            shop_rows: catalog::table(root, "shop")?,
             dream_defaults,
             progression: InitialProgress::load(root).map_err(|_| RewardError::InvalidProfile)?,
             experience: by_level(catalog::table(root, "experience")?)?,

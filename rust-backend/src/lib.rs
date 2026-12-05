@@ -44,6 +44,7 @@ pub mod role_star;
 pub mod sell;
 pub mod ship_upgrade;
 pub mod shop_buy;
+pub mod shop_refresh;
 pub mod soul;
 pub mod stage_rules;
 pub mod star_sign;
