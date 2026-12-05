@@ -38,6 +38,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_err(|_| db2_protocol::storage::WriteError::Rejected)?
                         .as_secs() as i64;
+                    db2_protocol::recruit_backfill::backfill(
+                        &mut conn,
+                        now.checked_mul(1000)
+                            .ok_or(db2_protocol::storage::WriteError::Rejected)?,
+                    )?;
                     db2_protocol::recruit_settlement::settle_due(&mut conn, now)?;
                     Ok(())
                 },

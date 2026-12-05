@@ -316,3 +316,5 @@ pub mod recruit_reference;
 pub mod recruit_progress;
 
 pub mod recruit_settlement;
+
+pub mod recruit_backfill;
