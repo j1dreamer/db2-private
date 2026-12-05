@@ -40,6 +40,64 @@ impl PlayerOps {
         let mut p = player.clone();
         let mut temp = Map::new();
         match action {
+            "incOnlineTime" => {
+                let seconds = args
+                    .get("seconds")
+                    .and_then(Value::as_i64)
+                    .filter(|v| (1..=60).contains(v))
+                    .ok_or(PlayerError::Invalid)?;
+                let last = p["privateOnlineClock"]
+                    .as_i64()
+                    .filter(|v| *v != 0)
+                    .ok_or(PlayerError::Locked)?;
+                let elapsed = now
+                    .checked_sub(last)
+                    .and_then(|v| v.checked_add(250))
+                    .ok_or(PlayerError::Data)?;
+                if elapsed < seconds * 1000 {
+                    return Err(PlayerError::Locked);
+                }
+                let next = last
+                    .checked_add(seconds * 1000)
+                    .ok_or(PlayerError::Data)?
+                    .max(now - 60_000);
+                let total = p
+                    .get("privateOnlineSeconds")
+                    .map_or(Some(0), Value::as_i64)
+                    .and_then(|v| v.checked_add(seconds))
+                    .ok_or(PlayerError::Data)?;
+                p["privateOnlineClock"] = json!(next);
+                p["privateOnlineSeconds"] = json!(total);
+                let activity_map = p["activity"]["map"]
+                    .as_object_mut()
+                    .ok_or(PlayerError::Data)?;
+                if let Some(activity) = activity_map.get_mut("online_reward") {
+                    if !activity.is_null() && activity != &json!({}) {
+                        let activity = activity.as_object_mut().ok_or(PlayerError::Data)?;
+                        let reach = activity
+                            .entry("reachMap")
+                            .or_insert_with(|| json!({}))
+                            .as_object_mut()
+                            .ok_or(PlayerError::Data)?;
+                        let online = reach
+                            .get("onlineSeconds")
+                            .map_or(Some(0), Value::as_i64)
+                            .and_then(|v| v.checked_add(seconds))
+                            .ok_or(PlayerError::Data)?;
+                        reach.insert("onlineSeconds".into(), json!(online));
+                        if let Some(rewards) = activity.get_mut("rewards") {
+                            for reward in rewards.as_array_mut().ok_or(PlayerError::Data)? {
+                                let need = reward["needMap"]["onlineSeconds"]
+                                    .as_i64()
+                                    .unwrap_or(1_000_000_000);
+                                if reward["status"] == 1 && online >= need {
+                                    reward["status"] = json!(2);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             "adReward" => {
                 consume_boost(&mut p, 4, now)?;
                 let awarded = rewards

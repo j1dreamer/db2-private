@@ -212,6 +212,49 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     decoder.read_to_string(&mut contents).unwrap();
     let decoded: Value = serde_json::from_str(&contents).unwrap();
     assert_eq!(decoded["id"], 1);
+    // Model ten seconds of elapsed time without slowing the test down.
+    {
+        let db = Connection::open(&path).unwrap();
+        let raw: String = db
+            .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+            .unwrap();
+        let mut p: Value = serde_json::from_str(&raw).unwrap();
+        let current = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        p["privateOnlineClock"] = json!(current - 10_000);
+        p["activity"] = json!({"map":{"online_reward":{"reachMap":{"onlineSeconds":0},"rewards":[{"status":1,"needMap":{"onlineSeconds":10}}]}}});
+        db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+            .unwrap();
+    }
+    ws.send(Message::Binary(
+        request(
+            94,
+            "logic.playerHandler.incOnlineTime",
+            json!({"seconds":10}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let online = recv(&mut ws).await;
+    assert_eq!(online["code"], 200);
+    assert_eq!(
+        online["activity"]["map"]["online_reward"]["rewards"][0]["status"],
+        2
+    );
+    ws.send(Message::Binary(
+        request(
+            95,
+            "logic.playerHandler.incOnlineTime",
+            json!({"seconds":10}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     assert_eq!(
         decoded["extra"]["chat"]["worldList"],
         json!([{"words":"xin chào"}])
@@ -753,8 +796,9 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(
         db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        32
+        33
     );
+    assert_eq!(stored["privateOnlineSeconds"], 10);
     assert!(stored["privateLocalBoosts"].get("4").is_none());
     assert_eq!(stored["adViewTimeMap"]["4"].as_array().unwrap().len(), 1);
     assert_eq!(

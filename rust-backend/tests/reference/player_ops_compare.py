@@ -2,7 +2,7 @@
 import contextlib,copy,datetime,json,random,sqlite3,subprocess,sys,time
 from pathlib import Path
 root=Path(sys.argv[1]).resolve();probe=sys.argv[2];sys.path.insert(0,str(root))
-from server import inventory,player_actions,local_boosts
+from server import inventory,player_actions,local_boosts,online
 from server.profile import character
 now=int(time.time()*1000);inventory.time.time=lambda:now/1000;local=datetime.datetime.fromtimestamp(now/1000,datetime.timezone(datetime.timedelta(hours=7)));day=local.date().isoformat();y,w,_=local.date().isocalendar();week=f'{y}-{w}';rng=random.Random(317)
 class Store:
@@ -36,11 +36,15 @@ for variant in range(4):
  if variant==2:q['privateLocalBoosts']['4']={'day':day,'expires':now-1}
  if variant==3:q['privateLocalBoosts']['4']={'day':'2000-01-01','expires':now+1000}
  cases.append({'player':q,'action':'adReward','args':{},'config':{},'now':now,'draw':0})
+for seconds in (0,1,10,60,61,True):
+ for elapsed in (0,9750,10000,120000):
+  q=copy.deepcopy(p);q['privateOnlineClock']=now-elapsed;q['privateOnlineSeconds']=5;q['activity']={'map':{'online_reward':{'reachMap':{'onlineSeconds':9},'rewards':[{'status':1,'needMap':{'onlineSeconds':10}},{'status':1,'needMap':{'onlineSeconds':100}}]}}}
+  cases.append({'player':q,'action':'incOnlineTime','args':{'seconds':seconds},'config':{},'now':now,'draw':0})
 local_boosts.time.time=lambda:now/1000
 r=subprocess.run([probe,str(root/'tables')],input=''.join(json.dumps(c)+'\n' for c in cases),text=True,capture_output=True,check=True);lines=r.stdout.splitlines();assert len(lines)==len(cases),(len(lines),len(cases),r.stderr)
 for c,line in zip(cases,lines):
  inventory.secrets.randbelow=lambda n:min(c['draw'],n-1);st=Store(c['player'],c['config']);got=json.loads(line)
  try:
-  route=('logic.pointHandler.' if c['action']=='adReward' else 'logic.playerHandler.')+c['action'];result=(local_boosts if c['action'] in ('viewAd','adReward') else player_actions).handle(st,1,route,c['args']);out={k:v for k,v in result['_temp'].items() if k!='route'};want={'player':st.p,'result':out};assert got==want,(c,got,want)
+  route=('logic.pointHandler.' if c['action']=='adReward' else 'logic.playerHandler.')+c['action'];result=(local_boosts if c['action'] in ('viewAd','adReward') else online if c['action']=='incOnlineTime' else player_actions).handle(st,1,route,c['args']);out={k:v for k,v in result['_temp'].items() if k!='route'};want={'player':st.p,'result':out};assert got==want,(c,got,want)
  except ValueError:assert got['player']==c['player'] and 'error' in got,(c,got)
 print('Matched',len(cases),'profile, purchase and sign-in cases')
