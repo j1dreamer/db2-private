@@ -1,0 +1,9 @@
+[package]
+name = "db2-protocol"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
