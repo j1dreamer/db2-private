@@ -378,6 +378,9 @@ async fn connection(
                         | "logic.playerHandler.rename"
                         | "logic.playerHandler.receiveActivityAward"
                         | "logic.playerHandler.updateRepeatReceiveActivityTime"
+                        | "logic.playerHandler.activitySaveGem"
+                        | "logic.playerHandler.activitySelectDropList"
+                        | "logic.playerHandler.updateFreeActivity"
                         | "logic.playerHandler.incOnlineTime"
                         | "logic.pointHandler.adReward"
                         | "logic.mailHandler.send"
@@ -1595,17 +1598,17 @@ fn experimental_player_ops_rpc(
   crate::daily_vouchers::refresh(&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
   tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
   let action=route.rsplit('.').next().ok_or(WriteError::Rejected)?;
-  if action=="receiveActivityAward" || action=="updateRepeatReceiveActivityTime" {crate::activity_task_claim::refresh(tx,p,now)?;}
+  if matches!(action,"receiveActivityAward" | "updateRepeatReceiveActivityTime" | "activitySaveGem" | "activitySelectDropList" | "updateFreeActivity") {crate::activity_task_claim::refresh(tx,p,now)?;}
   let before=p.clone();
   let config=if action=="signIn" {let data:Option<String>=tx.query_row("SELECT data FROM ops_records WHERE key='activity:signIn'",[],|r|r.get(0)).optional()?;match data {Some(s)=>serde_json::from_str(&s).map_err(|_|WriteError::Rejected)?,None=>json!({})}}else{json!({})};
-  let temp=if action=="updateRepeatReceiveActivityTime" {tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,'private_activity',?2)",rusqlite::params![now/1000,json!({"player":player_id,"route":route,"args":args,"rewards":[]}).to_string()])?;serde_json::Map::new()} else if action=="send" {crate::mail_send::send(tx,p,args,now)?;serde_json::Map::new()} else if action=="rename" {crate::rename::rename(tx,p,args.get("name").unwrap_or(&Value::Null),now)?;serde_json::Map::new()} else if action=="useGiftCode" {let counts=crate::gift_code::redeem(tx,rewards,p,args,now)?;serde_json::Map::from_iter([("entityCountMap".into(),counts)])} else if action=="receiveActivityAward" {let counts=crate::activity_task_claim::claim(tx,rewards,p,args,now)?;serde_json::Map::from_iter([("entityCountMap".into(),counts)])} else {ops.apply(rewards,p,action,args,&config,now).map_err(|_|WriteError::Rejected)?.as_object().cloned().ok_or(WriteError::Rejected)?};
+  let temp=if matches!(action,"activitySaveGem" | "activitySelectDropList" | "updateFreeActivity") {crate::activity_task_claim::control(tx,p,action,args,now)?;serde_json::Map::new()} else if action=="updateRepeatReceiveActivityTime" {tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,'private_activity',?2)",rusqlite::params![now/1000,json!({"player":player_id,"route":route,"args":args,"rewards":[]}).to_string()])?;serde_json::Map::new()} else if action=="send" {crate::mail_send::send(tx,p,args,now)?;serde_json::Map::new()} else if action=="rename" {crate::rename::rename(tx,p,args.get("name").unwrap_or(&Value::Null),now)?;serde_json::Map::new()} else if action=="useGiftCode" {let counts=crate::gift_code::redeem(tx,rewards,p,args,now)?;serde_json::Map::from_iter([("entityCountMap".into(),counts)])} else if action=="receiveActivityAward" {let counts=crate::activity_task_claim::claim(tx,rewards,p,args,now)?;serde_json::Map::from_iter([("entityCountMap".into(),counts)])} else {ops.apply(rewards,p,action,args,&config,now).map_err(|_|WriteError::Rejected)?.as_object().cloned().ok_or(WriteError::Rejected)?};
   if let Some(key)=match action {"buyCoin"=>Some("dailyBuyCoinTimes"),"buyActionPoint"=>Some("dailyBuyActionPointTimes"),_=>None}{let day=p["privateDay"].as_str().ok_or(WriteError::Rejected)?;tx.execute("INSERT INTO task_counters VALUES(?1,?2,?3,1) ON CONFLICT(player,name,period) DO UPDATE SET value=value+excluded.value",rusqlite::params![player_id,key,day])?;}
-  if action!="send" && action!="useGiftCode" && action!="rename" && action!="receiveActivityAward" && action!="updateRepeatReceiveActivityTime" {tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",rusqlite::params![now/1000,action,json!({"player":player_id}).to_string()])?;}
+  if action!="send" && action!="useGiftCode" && action!="rename" && action!="receiveActivityAward" && action!="updateRepeatReceiveActivityTime" && !matches!(action,"activitySaveGem" | "activitySelectDropList" | "updateFreeActivity") {tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",rusqlite::params![now/1000,action,json!({"player":player_id}).to_string()])?;}
   tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
   let mut response=state::delta(&before,p,route,temp).map_err(|_|WriteError::Rejected)?;
   if action=="useGiftCode" || action=="receiveActivityAward" {response["gem"]=p["gem"].clone();}
   if action=="rename" {for key in ["name","gem","costGem"] {response[key]=p[key].clone();}}
-  if action=="updateRepeatReceiveActivityTime" {response["activity"]=json!({"map":p["activity"]["map"]});}
+  if action=="updateRepeatReceiveActivityTime" || action=="updateFreeActivity" {response["activity"]=json!({"map":p["activity"]["map"]});}
   Ok(response)
  });
     result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể thực hiện thao tác"}))

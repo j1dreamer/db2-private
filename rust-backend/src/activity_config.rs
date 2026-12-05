@@ -104,6 +104,21 @@ pub fn is_open(config: &Value, now_ms: i64) -> Result<bool, ConfigError> {
         && (until == 0 || now_ms < until))
 }
 
+pub fn apply_save(
+    player: &mut Value,
+    config: &Value,
+    now_ms: i64,
+    name: &str,
+) -> Result<(), ConfigError> {
+    if !matches!(
+        name,
+        "saveGemUpgradeLevel" | "saveGemUpgradeLevelFree" | "privateSelect"
+    ) {
+        return Err(ConfigError::Invalid);
+    }
+    apply_panel(player, config, now_ms, name)
+}
+
 pub fn apply_repeat(player: &mut Value, config: &Value, now_ms: i64) -> Result<(), ConfigError> {
     apply_panel(player, config, now_ms, "endless_reward")
 }
@@ -115,6 +130,7 @@ fn apply_panel(
     name: &str,
 ) -> Result<(), ConfigError> {
     let mut copy = player.clone();
+    let selected = copy["privateActivities"]["selected"].as_u64().unwrap_or(0) as usize;
     let period = copy["activity"]["map"][name]["privateClaimPeriod"]
         .as_str()
         .unwrap_or("")
@@ -206,6 +222,8 @@ fn apply_panel(
             || name == "privateLogin"
             || name == "upgradeVip"
             || name == "dreamRollQuest"
+            || name == "saveGemUpgradeLevel"
+            || name == "saveGemUpgradeLevelFree"
     }) {
         for (i, need) in needs
             .as_array()
@@ -230,7 +248,10 @@ fn apply_panel(
             }
         }
     }
-    if name == "upgradeVip" || name == "dreamRollQuest" {
+    if matches!(
+        name,
+        "upgradeVip" | "dreamRollQuest" | "saveGemUpgradeLevel" | "saveGemUpgradeLevelFree"
+    ) {
         if let Some(tiers) = config.get("extraTiers") {
             for tier in tiers.as_array().ok_or(ConfigError::Invalid)? {
                 let need = tier["needMap"].as_object().ok_or(ConfigError::Invalid)?;
@@ -252,6 +273,22 @@ fn apply_panel(
                 };
                 rewards.push(json!({"dropListDesc":description(&tier["items"])?,"needMap":need,"status":status,"desc":""}));
             }
+        }
+    }
+    if name == "privateSelect" {
+        if let Some(options) = config
+            .get("options")
+            .and_then(Value::as_object)
+            .filter(|v| !v.is_empty())
+        {
+            let choices = options
+                .get("choices")
+                .and_then(Value::as_array)
+                .ok_or(ConfigError::Invalid)?;
+            let values: Vec<String> = choices.iter().map(description).collect::<Result<_, _>>()?;
+            let choice = values.get(selected).ok_or(ConfigError::Invalid)?.clone();
+            rewards.get_mut(0).ok_or(ConfigError::Invalid)?["dropListDesc"] = json!(choice);
+            target.insert("selectDropListDescs".into(), json!(values));
         }
     }
     *player = copy;

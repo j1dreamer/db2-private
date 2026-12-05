@@ -1,7 +1,7 @@
 //! Restricted activity reward claims: activity points, weekly login, recurring rewards.
 use crate::{
     activity_config, activity_daily, activity_dream_card, activity_login, activity_repeat,
-    activity_vip, drops, rewards::Rewards, storage::WriteError,
+    activity_save_select, activity_vip, drops, rewards::Rewards, storage::WriteError,
 };
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::{json, Map, Value};
@@ -19,6 +19,62 @@ fn config(tx: &Transaction<'_>, name: &str) -> Result<Value, WriteError> {
         Some(raw) => Ok(serde_json::from_str(&raw)?),
         None => Ok(json!({})),
     }
+}
+
+pub fn control(
+    tx: &Transaction<'_>,
+    player: &mut Value,
+    action: &str,
+    args: &Map<String, Value>,
+    now: i64,
+) -> Result<(), WriteError> {
+    let target = match action {
+        "activitySaveGem" => "saveGemUpgradeLevel",
+        "activitySelectDropList" => "privateSelect",
+        "updateFreeActivity" => "saveGemUpgradeLevelFree",
+        _ => return Err(WriteError::Rejected),
+    };
+    if args.get("activityName").and_then(Value::as_str) != Some(target)
+        || !activity_config::is_open(&config(tx, target)?, now).map_err(|_| WriteError::Rejected)?
+    {
+        return Err(WriteError::Rejected);
+    }
+    match action {
+        "activitySaveGem" => {
+            if player["privateActivities"]["saved"].as_i64().unwrap_or(0) != 0 {
+                return Err(WriteError::Rejected);
+            }
+            crate::inventory::consume(player, 102, 1000, now).map_err(|_| WriteError::Rejected)?;
+            player["privateActivities"]["saved"] = json!(1000);
+        }
+        "activitySelectDropList" => {
+            let choices = args
+                .get("selectDropIdxs")
+                .and_then(Value::as_array)
+                .filter(|v| v.len() == 1)
+                .ok_or(WriteError::Rejected)?;
+            let index = choices[0]
+                .as_u64()
+                .filter(|v| *v < 3)
+                .ok_or(WriteError::Rejected)?;
+            if !player["privateActivities"]["selected"].is_null() {
+                return Err(WriteError::Rejected);
+            }
+            player["privateActivities"]["selected"] = json!(index);
+        }
+        _ => {}
+    }
+    refresh(tx, player, now)?;
+    let id = player["id"].as_i64().ok_or(WriteError::Rejected)?;
+    let route = format!("logic.playerHandler.{action}");
+    tx.execute(
+        "INSERT INTO audit(created,action,detail) VALUES(?1,'private_activity',?2)",
+        params![
+            now / 1000,
+            json!({"player":id,"route":route,"args":args,"rewards":[]}).to_string()
+        ],
+    )?;
+    Ok(())
 }
 
 /// Build the base panel and apply its persisted settings within the same snapshot.
@@ -60,6 +116,15 @@ pub fn refresh(tx: &Transaction<'_>, player: &mut Value, now: i64) -> Result<(),
             .as_object_mut()
             .ok_or(WriteError::Rejected)?
             .shift_remove("privateLogin");
+    }
+    activity_save_select::refresh(player, now).map_err(|_| WriteError::Rejected)?;
+    for name in [
+        "saveGemUpgradeLevel",
+        "saveGemUpgradeLevelFree",
+        "privateSelect",
+    ] {
+        activity_config::apply_save(player, &config(tx, name)?, now, name)
+            .map_err(|_| WriteError::Rejected)?;
     }
     activity_vip::refresh(player).map_err(|_| WriteError::Rejected)?;
     activity_config::apply_vip(player, &config(tx, "upgradeVip")?, now)
@@ -140,6 +205,9 @@ pub fn claim(
                         | "dreamRollQuest"
                         | "buyCard7day"
                         | "endless_reward"
+                        | "saveGemUpgradeLevel"
+                        | "saveGemUpgradeLevelFree"
+                        | "privateSelect"
                 )
             })
             .ok_or(WriteError::Rejected)?;

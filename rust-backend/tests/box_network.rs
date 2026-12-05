@@ -1792,6 +1792,109 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .unwrap();
     let closed = recv(&mut ws).await;
     assert!(closed["activity"]["map"].get("dreamRollQuest").is_none());
+    // Save-gem and selectable rewards are single-use and use configured choices.
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    p["gem"] = json!(5000);
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    let select_cfg = json!({"enabled":true,"options":{"choices":[[{"entityId":121,"count":1,"extra":{}}],[{"entityId":121,"count":2,"extra":{}}],[{"entityId":121,"count":4,"extra":{}}]]}});
+    db.execute(
+        "INSERT INTO ops_records VALUES('activity:privateSelect',?1,1,0)",
+        [select_cfg.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            66,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["saveGemUpgradeLevel"],"rewardIdxs":[0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            67,
+            "logic.playerHandler.activitySaveGem",
+            json!({"activityName":"saveGemUpgradeLevel"}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let saved = recv(&mut ws).await;
+    assert_eq!(saved["code"], 200);
+    assert_eq!(saved["gem"], 4000);
+    ws.send(Message::Binary(
+        request(
+            68,
+            "logic.playerHandler.activitySaveGem",
+            json!({"activityName":"saveGemUpgradeLevel"}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(request(69,"logic.playerHandler.receiveActivityAward",json!({"activityNames":["saveGemUpgradeLevel","saveGemUpgradeLevelFree"],"rewardIdxs":[0,0]})).into())).await.unwrap();
+    let rewards = recv(&mut ws).await;
+    assert_eq!(rewards["code"], 200);
+    assert_eq!(rewards["_temp"]["entityCountMap"]["102"], 600);
+    assert_eq!(rewards["_temp"]["entityCountMap"]["119"], 1);
+    ws.send(Message::Binary(
+        request(
+            70,
+            "logic.playerHandler.activitySelectDropList",
+            json!({"activityName":"privateSelect","selectDropIdxs":[2]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 200);
+    ws.send(Message::Binary(
+        request(
+            71,
+            "logic.playerHandler.activitySelectDropList",
+            json!({"activityName":"privateSelect","selectDropIdxs":[1]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            72,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["privateSelect"],"rewardIdxs":[0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let choice = recv(&mut ws).await;
+    assert_eq!(choice["code"], 200);
+    assert_eq!(choice["_temp"]["entityCountMap"]["121"], 4);
+    ws.send(Message::Binary(
+        request(
+            73,
+            "logic.playerHandler.updateFreeActivity",
+            json!({"activityName":"saveGemUpgradeLevelFree"}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(
+        recv(&mut ws).await["activity"]["map"]["saveGemUpgradeLevelFree"]["rewards"][0]["status"],
+        3
+    );
     ws.close(None).await.unwrap();
     task.abort();
 }
