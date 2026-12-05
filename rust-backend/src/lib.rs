@@ -14,6 +14,7 @@ pub mod network;
 pub mod progression;
 pub mod rewards;
 pub mod ship_upgrade;
+pub mod star_sign;
 pub mod state;
 pub mod storage;
 pub mod task_claim;
