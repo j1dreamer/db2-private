@@ -77,6 +77,14 @@ def exchanges(store=None):
  edits=liveops.record(store,KEY+'exchanges',{})
  result={k:{**copy.deepcopy(v),**edits.get(k,{})}for k,v in EXCHANGES.items()}
  result['exchange']['enabled']=False
+ # Upgrade the old four-letter recipe and add the two missing voucher recipes
+ # without replacing unrelated administrator-defined exchange entries.
+ resource=result['privateResourceExchange']['list'];defaults=EXCHANGES['privateResourceExchange']['list']
+ recipes={r['id']:copy.deepcopy(r) for r in defaults if r['id'] in (90150,90151,90152)}
+ for index,row in enumerate(resource):
+  if row.get('id')==90150 and row.get('getDesc')=='1x1000' and row.get('needDesc')=='125x1,145x1,151x1,157x1':resource[index]=recipes[90150]
+ present={r['id'] for r in resource}
+ resource.extend(recipes[i] for i in (90151,90152) if i not in present)
  if store is not None:
   if liveops.configured(store,'dream').get('options',{}).get('linkRuins'):
    window=dream_window(store);row=result['privateRuins'];row.update(start=window['start'],end=window['end'],repeat='none',until=0,enabled=row.get('enabled',True) and window['active'],limitPeriod='event',privateDreamLinked=True)

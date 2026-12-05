@@ -5,13 +5,13 @@ from server.storage import Store
 from server import adventure,economy,liveops
 from server.state import stack_count
 class StageRewardFix(unittest.TestCase):
- def test_percentages_roll_three_times(self):
+ def test_stage_item_count_is_three_regardless_of_original_value(self):
   _,s=adventure.map_info(13002)
   with patch('server.adventure.secrets.choice',return_value=125):r=adventure.reward_plan(s)
   self.assertEqual(next(x['count'] for x in r if x['entityId']==40115),3)
   _,elite=adventure.map_info(23001)
-  with patch('server.adventure.secrets.randbelow',side_effect=[0,39,40]),patch('server.adventure.secrets.choice',return_value=145):r=adventure.reward_plan(elite)
-  self.assertEqual(next(x['count'] for x in r if x['entityId']==50170),2)
+  with patch('server.adventure.secrets.randbelow',side_effect=[0,1,2]),patch('server.adventure.secrets.choice',return_value=145):r=adventure.reward_plan(elite)
+  self.assertEqual(next(x['count'] for x in r if x['entityId']==50170),3)
  def test_chapter_chests_limited_vouchers_and_preview_match(self):
   with tempfile.TemporaryDirectory() as d:
    s=Store(Path(d)/'db');s.register('tester','password');p=s.create_player(1,'Hero');p['smapStarMap']['1']['130']={str(13000+i):3 for i in range(2,15,2)};s.save(p)

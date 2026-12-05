@@ -25,7 +25,7 @@ EXCHANGES={
  'exchange':{'moneyId':113,'list':[{'id':1,'entityId':20001,'count':5,'price':1,'maxBuyTimes':10,'extra':{}}]},
  'exchange2':{'list':[{'id':1,'getDesc':'120x1','needDesc':'119x5','maxBuyTimes':1}]},
  'privateTicketExchange':{'name':'Đổi vé quay','limitPeriod':'weekly','list':[{'id':90000+i,'getDesc':str(item)+'x'+str(count),'needDesc':'121x'+str(price),'maxBuyTimes':limit} for i,(item,count,price,limit) in enumerate(((119,10,10,100),(120,10,10,100),(91,10,10,100),(92,10,10,100),(61003,10,10,100)),1)]},
- 'privateResourceExchange':{'name':'Đổi tài nguyên','limitPeriod':'weekly','list':[{'id':90100+i,'getDesc':str(item)+'x'+str(count),'needDesc':'124x'+str(price),'maxBuyTimes':limit} for i,(item,count,price,limit) in enumerate(((20001,100,5,100),(21001,100,5,100),(61001,100,10,100),(354,10,10,100),(39,10,20,100)),1)]+[{'id':90150,'getDesc':'1x1000','needDesc':'125x1,145x1,151x1,157x1','maxBuyTimes':100}]},
+ 'privateResourceExchange':{'name':'Đổi tài nguyên','limitPeriod':'weekly','list':[{'id':90100+i,'getDesc':str(item)+'x'+str(count),'needDesc':'124x'+str(price),'maxBuyTimes':limit} for i,(item,count,price,limit) in enumerate(((20001,100,5,100),(21001,100,5,100),(61001,100,10,100),(354,10,10,100),(39,10,20,100)),1)]+[{'id':90150,'getDesc':'2x1000','needDesc':'125x1,145x1,151x1','maxBuyTimes':25},{'id':90151,'getDesc':'1x1000','needDesc':'157x1','maxBuyTimes':25},{'id':90152,'getDesc':'2x1000','needDesc':'1x2500','maxBuyTimes':100}]},
  'exchange4':{'moneyId':105,'list':[{'id':1,'entityId':23001,'count':10,'price':100,'maxBuyTimes':5,'extra':{}}]},
  'spWishExchange':{'moneyId':116,'list':[{'id':1,'entityId':120,'count':1,'price':100,'maxBuyTimes':3,'extra':{}}]},
  'privateRuins':{'moneyId':93,'exchangeId':2,'name':'Ancient Ruins Exchange','limitPeriod':'event','isDreamExchange':True,'priority':20,'enabled':False,'list':[{'id':i,'entityId':k,'count':count,'price':price,'maxBuyTimes':limit,'extra':{}}for i,(k,count,price,limit)in enumerate([(604,1,888,1),(724,1,200,10),(601,1,888,1),(60005,1,150,5),(60006,1,666,3),(60007,2000,100,20)],1)]},
@@ -105,7 +105,7 @@ def refresh(p,store=None):
     # Legacy daily vouchers get their first server expiry at the next midnight.
     for item in p['bag']['items'].values():
         if item['kindId']==1 and not item.get('expireTime'):item['expireTime']=voucher_expiry(p)
-    p['topUpPoint']=stack_count(p,1)+stack_count(p,2)
+    p['topUpPoint']=stack_count(p,2)
     return before!=json.dumps(p,sort_keys=True)
 
 def purchase(p,action,args,store=None):
@@ -119,10 +119,8 @@ def purchase(p,action,args,store=None):
         if integer(args.get('costGem'),'Giá gem',1)!=offer['cost']:raise ValueError('Giá gem không khớp catalog server')
         consume(p,102,offer['cost'])
     else:
-        currencies=(1,)if action=='costTopUpPoint2'else (1,2);required=offer['point']
-        if sum(stack_count(p,kind)for kind in currencies)<required:raise ValueError('Không đủ phiếu riêng còn hạn')
-        for kind in currencies:
-            n=min(required,stack_count(p,kind));consume(p,kind,n);required-=n
+        if action=='costTopUpPoint2':raise ValueError('Vé giới hạn chỉ dùng để đổi vé thường')
+        consume(p,2,offer['point'])
     if ident in CARDS:
         field,flag,days,daily=CARDS[ident];p[field]=max(p.get(field,0),int(time.time()*1000))+days*86400000
     rewards=grant(p,description(offer['rewards']));p['privateCommerce']['counts'][key]=used+1;p['buyGoodsTimesMap'][str(ident)]=p['buyGoodsTimesMap'].get(str(ident),0)+1

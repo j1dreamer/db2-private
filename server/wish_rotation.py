@@ -19,8 +19,9 @@ def state(store,now=None):
  return {'active':active,'index':i,'current':cfg['classes'][i] if active else None,'nextAt':next_at}
 def effective(store,player=None):
  from . import summon_wish
- base=summon_wish.config(store);base['classes']=list(base['classes']);state_=state(store)
- if state_['active'] and state_['current'] not in base['classes']:base['classes'].append(state_['current'])
+ from .gacha_rotation import sss_classes
+ allowed=sss_classes();base=summon_wish.config(store);base['classes']=[c for c in base['classes'] if c in allowed];state_=state(store)
+ if state_['active'] and state_['current'] in allowed and state_['current'] not in base['classes']:base['classes'].append(state_['current'])
  if player is not None:
   from .gameplay import pool_role_ids
   from .gacha_rotation import entries

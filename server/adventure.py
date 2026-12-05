@@ -83,15 +83,15 @@ def reward_plan(smap):
         if entity and value>0:
             bmap=maps()[0].get(smap.get('bmapId'))
             if bmap and bmap.get('type') in (1,2):
-                count=sum(secrets.randbelow(100)<min(int(value),100) for _ in range(NORMAL_ELITE_REWARD_MULTIPLIER))
-                if count:result.append({'entityId':entity,'count':count,'extra':{}})
+                result.append({'entityId':entity,'count':NORMAL_ELITE_REWARD_MULTIPLIER,'extra':{}})
             else:result.append({'entityId':entity,'count':int(value),'extra':{}})
     from .gameplay import drops
     for class_id in daily_drop_classes().get(smap['kindId'],[]):result+=drops(class_id)
     if not (maps()[0].get(smap.get('bmapId')) or {}).get('type') in (1,2):
         result=[{**r,'count':r['count']*reward_multiplier(smap)} for r in result]
-    # One coin, one key, and one random letter per completed stage.
-    result.extend({'entityId':kind,'count':1,'extra':{}} for kind in (121,124,secrets.choice((125,145,151,157))))
+    # Exchange drops always appear; each quantity is independently 1–3.
+    exchange_random=(maps()[0].get(smap.get('bmapId')) or {}).get('type') in (1,2)
+    result.extend({'entityId':kind,'count':secrets.randbelow(3)+1 if exchange_random else 1,'extra':{}} for kind in (121,124,secrets.choice((125,145,151,157))))
     return result
 
 def grant(player,rewards):
