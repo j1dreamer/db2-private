@@ -40,6 +40,14 @@ impl PlayerOps {
         let mut p = player.clone();
         let mut temp = Map::new();
         match action {
+            "adReward" => {
+                consume_boost(&mut p, 4, now)?;
+                let awarded = rewards
+                    .grant(&mut p, &[json!({"entityId":119,"count":1,"extra":{}})], now)
+                    .map_err(|_| PlayerError::Data)?;
+                temp.insert("privateLocalReward".into(), json!(true));
+                temp.insert("entityCountMap".into(), awarded);
+            }
             "viewAd" => {
                 let kind = args
                     .get("type")

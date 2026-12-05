@@ -617,6 +617,32 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 200);
     ws.send(Message::Binary(
+        request(90, "logic.pointHandler.adReward", json!({})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(91, "logic.playerHandler.viewAd", json!({"type":4})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 200);
+    ws.send(Message::Binary(
+        request(92, "logic.pointHandler.adReward", json!({})).into(),
+    ))
+    .await
+    .unwrap();
+    let reward = recv(&mut ws).await;
+    assert_eq!(reward["code"], 200);
+    assert_eq!(reward["_temp"]["entityCountMap"]["119"], 1);
+    ws.send(Message::Binary(
+        request(93, "logic.pointHandler.adReward", json!({})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
         request(
             44,
             "logic.teamHandler.unlockFriendship",
@@ -727,8 +753,10 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(
         db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        30
+        32
     );
+    assert!(stored["privateLocalBoosts"].get("4").is_none());
+    assert_eq!(stored["adViewTimeMap"]["4"].as_array().unwrap().len(), 1);
     assert_eq!(
         db.query_row("SELECT value FROM task_counters", [], |r| r
             .get::<_, i64>(0))

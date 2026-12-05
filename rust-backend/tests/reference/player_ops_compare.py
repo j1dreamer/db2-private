@@ -30,11 +30,17 @@ for kind in range(1,9):
   if variant==3:q['adViewTimeMap'][str(kind)]=[now-90000000]
   if variant==4:q['adViewTimeMap'][str(kind)]=[now-1000]*5
   cases.append({'player':q,'action':'viewAd','args':{'type':kind},'config':{},'now':now,'draw':0})
+for variant in range(4):
+ q=copy.deepcopy(p);q['privateLocalBoosts']={}
+ if variant==1:q['privateLocalBoosts']['4']={'day':day,'expires':now+1000}
+ if variant==2:q['privateLocalBoosts']['4']={'day':day,'expires':now-1}
+ if variant==3:q['privateLocalBoosts']['4']={'day':'2000-01-01','expires':now+1000}
+ cases.append({'player':q,'action':'adReward','args':{},'config':{},'now':now,'draw':0})
 local_boosts.time.time=lambda:now/1000
 r=subprocess.run([probe,str(root/'tables')],input=''.join(json.dumps(c)+'\n' for c in cases),text=True,capture_output=True,check=True);lines=r.stdout.splitlines();assert len(lines)==len(cases),(len(lines),len(cases),r.stderr)
 for c,line in zip(cases,lines):
  inventory.secrets.randbelow=lambda n:min(c['draw'],n-1);st=Store(c['player'],c['config']);got=json.loads(line)
  try:
-  route='logic.playerHandler.'+c['action'];result=(local_boosts if c['action']=='viewAd' else player_actions).handle(st,1,route,c['args']);out={k:v for k,v in result['_temp'].items() if k!='route'};want={'player':st.p,'result':out};assert got==want,(c,got,want)
+  route=('logic.pointHandler.' if c['action']=='adReward' else 'logic.playerHandler.')+c['action'];result=(local_boosts if c['action'] in ('viewAd','adReward') else player_actions).handle(st,1,route,c['args']);out={k:v for k,v in result['_temp'].items() if k!='route'};want={'player':st.p,'result':out};assert got==want,(c,got,want)
  except ValueError:assert got['player']==c['player'] and 'error' in got,(c,got)
 print('Matched',len(cases),'profile, purchase and sign-in cases')
