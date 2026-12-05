@@ -263,29 +263,58 @@ pub fn claim(
     if names.is_empty() || names.len() > 50 || names.len() != indices.len() {
         return Err(WriteError::Rejected);
     }
-    if names.iter().all(|name| {
-        name.as_str().is_some_and(|n| {
-            n.starts_with("privateOfferShop_") || n.starts_with("topUpMoneyNewRole_")
-        })
-    }) {
-        let shops = crate::offer_catalog::load(tx, now).map_err(|_| WriteError::Rejected)?;
-        let mut unique = HashSet::new();
-        let mut totals = Map::new();
-        let mut events = Vec::new();
-        for (name, index) in names.iter().zip(indices) {
-            let name = name.as_str().ok_or(WriteError::Rejected)?;
-            let index = match index {
-                Value::Number(n) => n.as_u64(),
-                Value::String(s) if !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()) => {
-                    s.parse().ok()
-                }
-                _ => None,
+    // Validate the whole request before mutating anything. Individual grants then
+    // run in request order inside the surrounding SQLite transaction.
+    let mut selected = Vec::new();
+    let mut unique = HashSet::new();
+    let mut has_offer = false;
+    for (name, index) in names.iter().zip(indices) {
+        let name = name.as_str().ok_or(WriteError::Rejected)?;
+        let offer = name.starts_with("privateOfferShop_") || name.starts_with("topUpMoneyNewRole_");
+        if !offer
+            && !matches!(
+                name,
+                "task_active"
+                    | "privateLogin"
+                    | "upgradeVip"
+                    | "dreamRollQuest"
+                    | "buyCard7day"
+                    | "endless_reward"
+                    | "saveGemUpgradeLevel"
+                    | "saveGemUpgradeLevelFree"
+                    | "privateSelect"
+            )
+        {
+            return Err(WriteError::Rejected);
+        }
+        let index = match index {
+            Value::Number(n) => n.as_u64(),
+            Value::String(v) if !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit()) => {
+                v.parse().ok()
             }
-            .filter(|v| *v <= 1000)
-            .ok_or(WriteError::Rejected)?;
-            if !unique.insert((name.to_owned(), index)) {
-                return Err(WriteError::Rejected);
-            }
+            _ => None,
+        }
+        .filter(|v| *v <= 1000)
+        .ok_or(WriteError::Rejected)?;
+        if !unique.insert((name.to_owned(), index)) {
+            return Err(WriteError::Rejected);
+        }
+        has_offer |= offer;
+        selected.push((name.to_owned(), index, offer));
+    }
+    let shops = if has_offer {
+        crate::offer_catalog::load(tx, now).map_err(|_| WriteError::Rejected)?
+    } else {
+        Vec::new()
+    };
+    let day = player["privateActivities"]["daily"]["day"]
+        .as_str()
+        .ok_or(WriteError::Rejected)?
+        .to_owned();
+    let id = player["id"].as_i64().ok_or(WriteError::Rejected)?;
+    let mut totals = Map::new();
+    for (name, index, is_offer) in &selected {
+        let received = if *is_offer {
             let shop = shops
                 .iter()
                 .find(|shop| {
@@ -296,133 +325,80 @@ pub fn claim(
                     };
                     shop["id"]
                         .as_str()
-                        .is_some_and(|id| format!("{prefix}{id}") == name)
+                        .is_some_and(|id| format!("{prefix}{id}") == *name)
                 })
                 .ok_or(WriteError::Rejected)?;
-            let received =
-                crate::offer_core::claim_free(rewards, player, shop, index as usize, now)
-                    .map_err(|_| WriteError::Rejected)?;
-            for (key, value) in received.as_object().ok_or(WriteError::Rejected)? {
-                let old = totals
-                    .get(key)
+            crate::offer_core::claim_free(rewards, player, shop, *index as usize, now)
+                .map_err(|_| WriteError::Rejected)?
+        } else {
+            let panel = &player["activity"]["map"][name];
+            let start = panel["start_time"].as_i64().ok_or(WriteError::Rejected)?;
+            let end = panel["end_time"].as_i64().ok_or(WriteError::Rejected)?;
+            if (start != -1 || end != -1) && (now < start || now >= end) {
+                return Err(WriteError::Rejected);
+            }
+            let row = panel["rewards"]
+                .as_array()
+                .and_then(|rows| rows.get(*index as usize))
+                .ok_or(WriteError::Rejected)?;
+            if row["status"] != 2 {
+                return Err(WriteError::Rejected);
+            }
+            let entries =
+                drops::description(&row["dropListDesc"]).map_err(|_| WriteError::Rejected)?;
+            let period = if name != "endless_reward" {
+                panel["privateClaimPeriod"]
+                    .as_str()
+                    .ok_or(WriteError::Rejected)?
+                    .to_owned()
+            } else {
+                let previous = player["privateActivities"]["daily"]["repeat"]
+                    .get(index.to_string())
                     .map_or(Some(0), Value::as_i64)
                     .ok_or(WriteError::Rejected)?;
-                totals.insert(
-                    key.clone(),
-                    json!(old
-                        .checked_add(value.as_i64().ok_or(WriteError::Rejected)?)
-                        .ok_or(WriteError::Rejected)?),
-                );
+                format!("{day}:{previous}")
+            };
+            tx.execute(
+                "INSERT INTO activity_claims(player,name,period,idx) VALUES(?1,?2,?3,?4)",
+                params![id, name, period, *index as i64],
+            )?;
+            if name != "endless_reward" {
+                let claims = player["privateActivities"]["claims"]
+                    .as_object_mut()
+                    .ok_or(WriteError::Rejected)?;
+                let activity = claims
+                    .entry(name.clone())
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or(WriteError::Rejected)?;
+                activity
+                    .entry(period)
+                    .or_insert_with(|| json!([]))
+                    .as_array_mut()
+                    .ok_or(WriteError::Rejected)?
+                    .push(json!(index));
+            } else {
+                player["privateActivities"]["daily"]["repeat"][index.to_string()] =
+                    json!(now.checked_add(3_600_000).ok_or(WriteError::Rejected)?);
             }
-            events.push(json!([name, index]));
-        }
-        crate::offer_catalog::refresh_all(tx, player, rewards, now)?;
-        let id = player["id"].as_i64().ok_or(WriteError::Rejected)?;
-        tx.execute(
-            "INSERT INTO audit(created,action,detail) VALUES(?1,'claim_events',?2)",
-            params![
-                now / 1000,
-                json!({"player":id,"events":events,"rewards":totals}).to_string()
-            ],
-        )?;
-        return Ok(Value::Object(totals));
-    }
-    let mut selected = Vec::new();
-    let mut unique = HashSet::new();
-    let mut entries = Vec::new();
-    let day = player["privateActivities"]["daily"]["day"]
-        .as_str()
-        .ok_or(WriteError::Rejected)?
-        .to_owned();
-    for (name, index) in names.iter().zip(indices) {
-        let name = name
-            .as_str()
-            .filter(|n| {
-                matches!(
-                    *n,
-                    "task_active"
-                        | "privateLogin"
-                        | "upgradeVip"
-                        | "dreamRollQuest"
-                        | "buyCard7day"
-                        | "endless_reward"
-                        | "saveGemUpgradeLevel"
-                        | "saveGemUpgradeLevelFree"
-                        | "privateSelect"
-                )
-            })
-            .ok_or(WriteError::Rejected)?;
-        let index = match index {
-            Value::Number(n) => n.as_u64(),
-            Value::String(s) if !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()) => {
-                s.parse().ok()
-            }
-            _ => None,
-        }
-        .filter(|v| *v <= 1000)
-        .ok_or(WriteError::Rejected)?;
-        if !unique.insert((name.to_owned(), index)) {
-            return Err(WriteError::Rejected);
-        }
-        let panel = &player["activity"]["map"][name];
-        let start = panel["start_time"].as_i64().ok_or(WriteError::Rejected)?;
-        let end = panel["end_time"].as_i64().ok_or(WriteError::Rejected)?;
-        if (start != -1 || end != -1) && (now < start || now >= end) {
-            return Err(WriteError::Rejected);
-        }
-        let row = panel["rewards"]
-            .as_array()
-            .and_then(|rows| rows.get(index as usize))
-            .ok_or(WriteError::Rejected)?;
-        if row["status"] != 2 {
-            return Err(WriteError::Rejected);
-        }
-        entries.extend(drops::description(&row["dropListDesc"]).map_err(|_| WriteError::Rejected)?);
-        let period = if name != "endless_reward" {
-            panel["privateClaimPeriod"]
-                .as_str()
-                .ok_or(WriteError::Rejected)?
-                .to_owned()
-        } else {
-            let key = index.to_string();
-            let previous = player["privateActivities"]["daily"]["repeat"]
-                .get(&key)
+            rewards
+                .grant(player, &entries, now)
+                .map_err(|_| WriteError::Rejected)?
+        };
+        for (key, value) in received.as_object().ok_or(WriteError::Rejected)? {
+            let old = totals
+                .get(key)
                 .map_or(Some(0), Value::as_i64)
                 .ok_or(WriteError::Rejected)?;
-            format!("{day}:{previous}")
-        };
-        selected.push((name.to_owned(), index, period));
-    }
-    let id = player["id"].as_i64().ok_or(WriteError::Rejected)?;
-    for (name, index, period) in &selected {
-        tx.execute(
-            "INSERT INTO activity_claims(player,name,period,idx) VALUES(?1,?2,?3,?4)",
-            params![id, name, period, *index as i64],
-        )?;
-        if name != "endless_reward" {
-            let claims = player["privateActivities"]["claims"]
-                .as_object_mut()
-                .ok_or(WriteError::Rejected)?;
-            let activity = claims
-                .entry(name.clone())
-                .or_insert_with(|| json!({}))
-                .as_object_mut()
-                .ok_or(WriteError::Rejected)?;
-            activity
-                .entry(period.clone())
-                .or_insert_with(|| json!([]))
-                .as_array_mut()
-                .ok_or(WriteError::Rejected)?
-                .push(json!(index));
-        } else {
-            let next = now.checked_add(3_600_000).ok_or(WriteError::Rejected)?;
-            player["privateActivities"]["daily"]["repeat"][index.to_string()] = json!(next);
+            totals.insert(
+                key.clone(),
+                json!(old
+                    .checked_add(value.as_i64().ok_or(WriteError::Rejected)?)
+                    .ok_or(WriteError::Rejected)?),
+            );
         }
     }
-    let counts = rewards
-        .grant(player, &entries, now)
-        .map_err(|_| WriteError::Rejected)?;
-    refresh(tx, player, now)?;
+    crate::offer_catalog::refresh_all(tx, player, rewards, now)?;
     let events: Vec<Value> = selected
         .iter()
         .map(|(name, index, _)| json!([name, index]))
@@ -431,8 +407,8 @@ pub fn claim(
         "INSERT INTO audit(created,action,detail) VALUES(?1,'claim_events',?2)",
         params![
             now / 1000,
-            json!({"player":id,"events":events,"rewards":counts}).to_string()
+            json!({"player":id,"events":events,"rewards":totals}).to_string()
         ],
     )?;
-    Ok(counts)
+    Ok(Value::Object(totals))
 }

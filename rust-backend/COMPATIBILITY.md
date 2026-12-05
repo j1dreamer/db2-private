@@ -38,7 +38,7 @@ The activity-point, weekly login, VIP, Dreamland mission, card, save-gem, select
 Daily activity-point and weekly login catch-up are supported; SP battle-pass catch-up remains unported.
 The exchange2 catalog and the two private ticket/resource exchanges are available in the harness, including web edits and per-period counters. Other commerce catalogs and exchange RPCs remain unported.
 Base private goods, card catalogs and event offer shops are available in the harness. SP banner goods remain unported and fail closed.
-Event offer selection, recruitment-linked default shops, purchases, free claims, rotation and limits are available in the harness. Mixed claim batches combining offer and non-offer panels remain unsupported.
+Event offer selection, recruitment-linked default shops, purchases, free claims, rotation and limits are available in the harness. Supported offer and activity claims can be combined atomically; other activity types remain unported.
 Other profile refreshes, offline automation, and other inventory operations are
 not ported, so these test RPCs are not production-ready.
 

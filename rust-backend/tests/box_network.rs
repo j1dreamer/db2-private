@@ -25,8 +25,14 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::{path::Path, sync::Arc};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
-fn request(id: u8, route: &str, body: Value) -> Vec<u8> {
-    let mut req = vec![0, id, route.len() as u8];
+fn request(mut id: u16, route: &str, body: Value) -> Vec<u8> {
+    let mut req = vec![0];
+    while id >= 128 {
+        req.push((id as u8) | 0x80);
+        id >>= 7;
+    }
+    req.push(id as u8);
+    req.push(route.len() as u8);
     req.extend_from_slice(route.as_bytes());
     req.extend(serde_json::to_vec(&body).unwrap());
     package(4, &req).unwrap()
@@ -38,7 +44,11 @@ async fn recv(
 ) -> Value {
     let frame = ws.next().await.unwrap().unwrap().into_data();
     let p = packages(&frame).unwrap();
-    serde_json::from_slice(&p[0].1[2..]).unwrap()
+    let mut offset = 1;
+    while p[0].1[offset] & 0x80 != 0 {
+        offset += 1;
+    }
+    serde_json::from_slice(&p[0].1[offset + 1..]).unwrap()
 }
 #[tokio::test]
 async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
@@ -1418,6 +1428,14 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
+    // A failed mixed batch must roll back the offer before it can be claimed again.
+    ws.send(Message::Binary(request(128, "logic.playerHandler.receiveActivityAward", json!({"activityNames":["privateOfferShop_auto_x7_daily_saiyan","task_active"],"rewardIdxs":[0,4]})).into())).await.unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(request(129, "logic.playerHandler.receiveActivityAward", json!({"activityNames":["privateOfferShop_auto_x7_daily_saiyan","task_active"],"rewardIdxs":[0,1]})).into())).await.unwrap();
+    let mixed = recv(&mut ws).await;
+    assert_eq!(mixed["code"], 200);
+    assert_eq!(mixed["_temp"]["entityCountMap"]["102"], 50);
+    assert_eq!(mixed["_temp"]["entityCountMap"]["121"], 1);
     cfg["enabled"] = json!(false);
     db.execute(
         "UPDATE ops_records SET data=?1 WHERE key='activity:task_active'",
@@ -1439,7 +1457,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         db.query_row("SELECT count(*) FROM activity_claims", [], |r| r
             .get::<_, i64>(0))
             .unwrap(),
-        1
+        2
     );
     // Recurring rewards use their own one-hour cooldown and a per-claim token.
     let raw: String = db
