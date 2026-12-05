@@ -294,3 +294,5 @@ pub mod activity_save_select;
 pub mod exchange_core;
 
 pub mod exchange_catalog;
+
+pub mod goods_core;
