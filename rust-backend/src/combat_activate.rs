@@ -14,28 +14,56 @@ fn truth(value: &Value) -> bool {
         _ => true,
     }
 }
+/// Cached lookup matching the game data API: later rows replace earlier rows.
+pub struct BuffCatalog<'a> {
+    rows: std::collections::HashMap<i64, &'a Value>,
+}
+impl<'a> BuffCatalog<'a> {
+    pub fn new(table: &'a [Value]) -> Self {
+        let mut rows = std::collections::HashMap::with_capacity(table.len());
+        for row in table {
+            if let Some(id) = row["kindId"].as_i64() {
+                rows.insert(id, row);
+            }
+        }
+        Self { rows }
+    }
+    /// Resolve IDs and inline definitions in their original order.
+    pub fn resolve(&self, entries: &[Value]) -> Result<Vec<Value>, ActivateError> {
+        let mut out = Vec::with_capacity(entries.len());
+        for entry in entries {
+            if entry.is_number() {
+                let number = entry.as_f64().ok_or(ActivateError::Invalid)?;
+                if !number.is_finite()
+                    || number.fract() != 0.0
+                    || number < i64::MIN as f64
+                    || number >= i64::MAX as f64
+                {
+                    return Err(ActivateError::Invalid);
+                }
+                out.push(
+                    (*self
+                        .rows
+                        .get(&(number as i64))
+                        .ok_or(ActivateError::Invalid)?)
+                    .clone(),
+                );
+            } else if entry.is_object() {
+                out.push(entry.clone());
+            } else {
+                return Err(ActivateError::Invalid);
+            }
+        }
+        Ok(out)
+    }
+}
 /// Resolve numeric buff IDs against the shipped buff table, preserving inline
-/// definitions and order. Reject missing or ambiguous IDs before activation.
+/// definitions and order. Reuse `BuffCatalog` for repeated lookups.
 pub fn resolve_definitions(
     entries: &[Value],
     table: &[Value],
 ) -> Result<Vec<Value>, ActivateError> {
-    let mut out = Vec::with_capacity(entries.len());
-    for entry in entries {
-        if entry.is_number() {
-            let mut found = table.iter().filter(|row| row["kindId"] == *entry);
-            let row = found.next().ok_or(ActivateError::Invalid)?;
-            if found.next().is_some() {
-                return Err(ActivateError::Invalid);
-            }
-            out.push(row.clone());
-        } else if entry.is_object() {
-            out.push(entry.clone());
-        } else {
-            return Err(ActivateError::Invalid);
-        }
-    }
-    Ok(out)
+    BuffCatalog::new(table).resolve(entries)
 }
 /// Buff definitions have already been resolved from the game tables. A roll is
 /// consumed only when the buff's hit rate is positive. IDs include missed buffs.
@@ -284,11 +312,10 @@ mod table_tests {
         assert_eq!(out["recipient"], 2);
     }
     #[test]
-    fn unknown_or_duplicate_definitions_fail() {
+    fn unknown_definitions_fail_and_duplicates_use_last_row() {
         let entries = vec![json!(9)];
         assert!(resolve_definitions(&entries, &[]).is_err());
-        assert!(
-            resolve_definitions(&entries, &[json!({"kindId":9}), json!({"kindId":9})]).is_err()
-        );
+        let table = [json!({"kindId":9,"v":1}), json!({"kindId":9,"v":2})];
+        assert_eq!(resolve_definitions(&entries, &table).unwrap()[0]["v"], 2);
     }
 }
