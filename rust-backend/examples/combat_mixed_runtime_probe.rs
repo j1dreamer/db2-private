@@ -15,7 +15,10 @@ fn main() {
             }
         }
         let mut states = vec![json!(c)];
-        for dt in x["dt"].as_array().unwrap() {
+        for (i, dt) in x["dt"].as_array().unwrap().iter().enumerate() {
+            if x["split"].as_u64() == Some(i as u64) {
+                b.add_periodic(&c, 1, 2, x["after"].clone()).unwrap();
+            }
             b.advance(&mut c, dt.as_f64().unwrap()).unwrap();
             states.push(json!(c));
         }

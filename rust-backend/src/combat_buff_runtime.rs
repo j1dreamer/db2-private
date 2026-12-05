@@ -99,8 +99,8 @@ impl BuffRuntime {
         *entities = copy;
         Ok(result)
     }
-    /// Add one periodic energy buff to the same scheduler as ordinary buffs.
-    /// Duplicate effect groups are rejected until mixed overlap is implemented.
+    /// Add a periodic energy buff, respecting same-type overlap and permanent
+    /// effects. Cross-type effect groups remain unsupported.
     pub fn add_periodic(
         &mut self,
         entities: &[Value],
@@ -119,14 +119,10 @@ impl BuffRuntime {
             .ok_or(BuffRuntimeError::Invalid)?
             .to_owned();
         if self
-            .periodic
-            .values()
-            .any(|p| p.owner == owner && p.name == name)
-            || self
-                .battle
-                .snapshot(owner)
-                .iter()
-                .any(|e| e["effect"] == name)
+            .battle
+            .snapshot(owner)
+            .iter()
+            .any(|e| e["effect"] == name)
         {
             return Err(BuffRuntimeError::Unsupported);
         }
@@ -149,9 +145,51 @@ impl BuffRuntime {
             .as_f64()
             .filter(|v| v.is_finite())
             .ok_or(BuffRuntimeError::Invalid)?;
+        let overlap = data["overlapTimes"]
+            .as_u64()
+            .ok_or(BuffRuntimeError::Invalid)? as usize;
         let effect = PeriodicEnergy::new(data, json!(owner), source[0])
             .map_err(|_| BuffRuntimeError::Battle)?;
         let mut state = self.clone();
+        let mut matching: Vec<u64> = state
+            .periodic
+            .iter()
+            .filter_map(|(id, p)| {
+                if p.owner == owner && p.name == name {
+                    Some(*id)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        matching.sort_unstable();
+        if matching.len() > overlap {
+            let old = matching[0];
+            // The original clear() only removes buffs with an expiry timer.
+            if state
+                .callbacks
+                .values()
+                .any(|cb| matches!(cb,Callback::Expire(id) if *id==old))
+            {
+                let timers: Vec<u64> = state
+                    .callbacks
+                    .iter()
+                    .filter_map(|(id, cb)| match cb {
+                        Callback::Delay(v) | Callback::Periodic(v) | Callback::Expire(v)
+                            if *v == old =>
+                        {
+                            Some(*id)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                for timer in timers {
+                    state.scheduler.cancel(timer);
+                    state.callbacks.remove(&timer);
+                }
+                state.periodic.remove(&old);
+            }
+        }
         let buff = state.battle.next_id;
         state.battle.next_id = buff.checked_add(1).ok_or(BuffRuntimeError::Invalid)?;
         let delay = state
