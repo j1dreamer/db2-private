@@ -14,6 +14,7 @@ pub struct MapActions {
     vip: HashMap<i64, Value>,
     stage: crate::stage_rules::StageRules,
     plans: crate::map_rewards::MapRewards,
+    role_progress: crate::team_equipment::TeamEquipment,
 }
 fn n(v: &Value, k: &str) -> Result<i64, MapActionError> {
     v[k].as_i64().ok_or(MapActionError::Data)
@@ -34,7 +35,10 @@ impl MapActions {
             .collect::<Result<_, MapActionError>>()?;
         let stage = crate::stage_rules::StageRules::load(root).map_err(|_| MapActionError::Data)?;
         let plans = crate::map_rewards::MapRewards::load(root).map_err(|_| MapActionError::Data)?;
+        let role_progress =
+            crate::team_equipment::TeamEquipment::load(root).map_err(|_| MapActionError::Data)?;
         Ok(Self {
+            role_progress,
             big,
             small,
             vip,
@@ -587,5 +591,96 @@ impl MapActions {
         Ok(
             json!({"star":star,"tickNumber":tick,"payload":{"team":team,"smapId":sid,"seed":seed,"manualRecordMap1":first,"manualRecordMap2":second}}),
         )
+    }
+}
+
+impl MapActions {
+    /// Apply only a server-verified replay result. No network route currently calls this:
+    /// the Rust combat verifier has not been implemented and client outcomes are untrusted.
+    pub fn finish_verified(
+        &self,
+        rewards: &Rewards,
+        combat: &crate::combat_input::CombatInputs,
+        p: &mut Value,
+        args: &Map<String, Value>,
+        run: &Value,
+        expires: i64,
+        now: i64,
+        verified: &Value,
+    ) -> Result<Value, MapActionError> {
+        let prepared = self.prepare_finish(rewards, combat, p, args, run, expires, now)?;
+        let star = prepared["star"].as_i64().ok_or(MapActionError::Data)?;
+        if star == 0
+            || verified["isWin"] != true
+            || verified["star"].as_i64() != Some(star)
+            || verified["tickNumber"] != prepared["tickNumber"]
+        {
+            return Err(MapActionError::Invalid);
+        }
+        let mut copy = p.clone();
+        let sid = n(run, "smapId")?;
+        let (big, small) = self.stage.maps(sid).map_err(|_| MapActionError::Invalid)?;
+        let typ = n(big, "type")?;
+        let bid = n(big, "kindId")?;
+        let root = copy["smapStarMap"]
+            .as_object_mut()
+            .ok_or(MapActionError::Data)?;
+        let chapter = root
+            .entry(typ.to_string())
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or(MapActionError::Data)?
+            .entry(bid.to_string())
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or(MapActionError::Data)?;
+        let old = chapter
+            .get(&sid.to_string())
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        chapter.insert(sid.to_string(), json!(old.max(star)));
+        let plan = run["rewards"].as_array().ok_or(MapActionError::Data)?;
+        let entities = rewards
+            .grant(&mut copy, plan, now)
+            .map_err(|_| MapActionError::Data)?;
+        let multiplier = if typ == 1 || typ == 2 { 3 } else { 10 };
+        let coins = small["coin"]
+            .as_i64()
+            .unwrap_or(0)
+            .checked_mul(multiplier)
+            .ok_or(MapActionError::Data)?;
+        if coins > 0 {
+            rewards
+                .grant(
+                    &mut copy,
+                    &[json!({"entityId":101,"count":coins,"extra":{}})],
+                    now,
+                )
+                .map_err(|_| MapActionError::Data)?;
+        }
+        let xp = small["actionPoint"]
+            .as_i64()
+            .unwrap_or(0)
+            .checked_mul(multiplier)
+            .ok_or(MapActionError::Data)?;
+        rewards
+            .experience(&mut copy, xp)
+            .map_err(|_| MapActionError::Data)?;
+        let role_xp = small["roleExp"]
+            .as_i64()
+            .unwrap_or(0)
+            .checked_mul(multiplier)
+            .ok_or(MapActionError::Data)?;
+        let indices = run["indices"]
+            .as_array()
+            .ok_or(MapActionError::Data)?
+            .iter()
+            .map(|v| v.as_str().map(str::to_string).ok_or(MapActionError::Data))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.role_progress
+            .gain_battle_exp(&rewards.entities, &mut copy, &indices, role_xp)
+            .map_err(|_| MapActionError::Data)?;
+        *p = copy;
+        Ok(json!({"entityCountMap":entities,"star":star}))
     }
 }

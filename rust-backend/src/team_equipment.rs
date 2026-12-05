@@ -316,6 +316,55 @@ impl TeamEquipment {
         *player = p;
         Ok(Value::Object(temp))
     }
+    /// Apply the hero XP earned from a validated stage, without spending items.
+    pub(crate) fn gain_battle_exp(
+        &self,
+        entities: &Entities,
+        player: &mut Value,
+        indices: &[String],
+        amount: i64,
+    ) -> Result<(), TeamError> {
+        if amount < 0 {
+            return Err(TeamError::Invalid);
+        }
+        let mut p = player.clone();
+        for idx in indices {
+            let mut role = p["team"]["roles"]
+                .get(idx)
+                .cloned()
+                .ok_or(TeamError::Invalid)?;
+            let cap = self.max_level(&p, &role)?;
+            let mut level = num(&role, "level")?;
+            let mut xp = num(&role, "experience")?
+                .checked_add(amount)
+                .ok_or(TeamError::Data)?;
+            while level < cap {
+                let cost = *self
+                    .exp
+                    .get(&level)
+                    .filter(|v| **v > 0)
+                    .ok_or(TeamError::Data)?;
+                if xp < cost {
+                    break;
+                }
+                xp -= cost;
+                level += 1;
+            }
+            let next = *self.exp.get(&level).ok_or(TeamError::Data)?;
+            if level >= cap {
+                xp = xp.min((next - 1).max(0));
+            }
+            role["level"] = json!(level);
+            role["experience"] = json!(xp);
+            role["nextLevelExp"] = json!(next);
+            p["team"]["roles"][idx] = role;
+            self.calc
+                .recalculate(entities, &mut p, idx)
+                .map_err(|_| TeamError::Data)?;
+        }
+        *player = p;
+        Ok(())
+    }
     fn max_level(&self, p: &Value, role: &Value) -> Result<i64, TeamError> {
         let l = num(p, "level")?;
         if l <= 10 {
