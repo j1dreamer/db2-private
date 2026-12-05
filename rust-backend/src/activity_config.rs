@@ -35,8 +35,21 @@ pub fn apply_task_active(
     config: &Value,
     now_ms: i64,
 ) -> Result<(), ConfigError> {
+    apply_panel(player, config, now_ms, "task_active")
+}
+
+pub fn apply_repeat(player: &mut Value, config: &Value, now_ms: i64) -> Result<(), ConfigError> {
+    apply_panel(player, config, now_ms, "endless_reward")
+}
+
+fn apply_panel(
+    player: &mut Value,
+    config: &Value,
+    now_ms: i64,
+    name: &str,
+) -> Result<(), ConfigError> {
     let mut copy = player.clone();
-    let target = copy["activity"]["map"]["task_active"]
+    let target = copy["activity"]["map"][name]
         .as_object_mut()
         .ok_or(ConfigError::Invalid)?;
     if let Some(text) = config["description"].as_str().filter(|v| !v.is_empty()) {
@@ -114,7 +127,7 @@ pub fn apply_task_active(
             }
         }
     }
-    if let Some(needs) = config.get("tierNeeds") {
+    if let Some(needs) = config.get("tierNeeds").filter(|_| name == "task_active") {
         for (i, need) in needs
             .as_array()
             .ok_or(ConfigError::Invalid)?

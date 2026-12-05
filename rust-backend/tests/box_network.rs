@@ -46,6 +46,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let path = dir.path().join("game.sqlite3");
     let mut profile = json!({"id":1,"serverId":1,"guildId":0,"honourPoint":20,"honourReceivedMap":{},"extra":{},"level":100,"power":0,"vip":{"level":0},"smapStarMap":{},"task":{"daily":{},"main":{},"achievement":{},"dailyActivePoint":40,"weeklyActivePoint":0,"achievementPoint":0,"receivedPointMap":{"daily":{},"weekly":{}}},"actionPoint":60,"skillPoint":10,"timesMaxMap":{"actionPoint":60,"skillPoint":10},"nextRecoverTimeMap":{"actionPoint":0,"skillPoint":0},"coin":5000010,"gem":5000,"costGem":0,"friendshipUnlockMap":{},"bag":{"lastIdx":18,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"},"2":{"idx":2,"kindId":21003,"count":1},"3":{"idx":3,"kindId":351,"count":1,"dropListDesc":"101x3"},"4":{"idx":4,"kindId":351,"count":1,"dropListDesc":"121x1","selectCount":1},"5":{"idx":5,"kindId":70101,"count":1,"star":1,"increaseTimes":0},"6":{"idx":6,"kindId":80101,"count":100},"7":{"idx":7,"kindId":50010,"count":130},"8":{"idx":8,"kindId":902,"count":1,"level":1,"star":1,"skillLevel":1,"experience":0,"nextLevelExp":100,"attr":{"hp":40,"atk":0,"def":0,"mdef":0},"power":34},"9":{"idx":9,"kindId":108,"count":200},"10":{"idx":10,"kindId":60001,"count":1,"skillInfo":{"critRate":{"level":1}},"cacheSkillInfo":{}},"11":{"idx":11,"kindId":60007,"count":100},"12":{"idx":12,"kindId":61011,"count":1,"level":1,"attrValue":0.001},"13":{"idx":13,"kindId":61201,"count":20},"14":{"idx":14,"kindId":61001,"count":20},"15":{"idx":15,"kindId":20001,"count":3},"16":{"idx":16,"kindId":31,"count":100},"17":{"idx":17,"kindId":39,"count":100},"18":{"idx":18,"kindId":50550,"count":100}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
     profile["name"] = json!("Goku");
+    profile["buyGoodsTimesMap"] = json!({});
     profile["extra"]["mails"] = json!([
         {"_id":"reward","status":1,"isSys":true,"dropList":[{"entityId":121,"count":1,"extra":{}}]},
         {"_id":"plain","status":1,"isSys":false,"dropList":[]}
@@ -1439,6 +1440,154 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
             .get::<_, i64>(0))
             .unwrap(),
         1
+    );
+    // Recurring rewards use their own one-hour cooldown and a per-claim token.
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    p["buyGoodsTimesMap"]["1"] = json!(1);
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    ws.send(Message::Binary(
+        request(
+            119,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["endless_reward"],"rewardIdxs":[0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let recurring = recv(&mut ws).await;
+    assert_eq!(recurring["code"], 200);
+    assert_eq!(recurring["_temp"]["entityCountMap"]["101"], 10_000);
+    assert_eq!(
+        recurring["activity"]["map"]["endless_reward"]["rewards"][0]["status"],
+        1
+    );
+    ws.send(Message::Binary(
+        request(
+            120,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["endless_reward"],"rewardIdxs":[0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    let first = p["privateActivities"]["daily"]["repeat"]["0"]
+        .as_i64()
+        .unwrap();
+    assert!(
+        first
+            > std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as i64
+    );
+    p["privateActivities"]["daily"]["repeat"]["0"] = json!(1);
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    ws.send(Message::Binary(
+        request(
+            121,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["endless_reward"],"rewardIdxs":[0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 200);
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM activity_claims WHERE name='endless_reward'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        2
+    );
+    ws.send(Message::Binary(
+        request(
+            122,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["endless_reward"],"rewardIdxs":[1]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    p["buyGoodsTimesMap"]["2"] = json!(1);
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    let mut repeat_cfg =
+        json!({"enabled":false,"rewards":[[],[{"entityId":121,"count":2,"extra":{}}]]});
+    db.execute(
+        "INSERT INTO ops_records VALUES('activity:endless_reward',?1,1,0)",
+        [repeat_cfg.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            123,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["endless_reward"],"rewardIdxs":[1]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    repeat_cfg["enabled"] = json!(true);
+    db.execute(
+        "UPDATE ops_records SET data=?1 WHERE key='activity:endless_reward'",
+        [repeat_cfg.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            124,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["endless_reward"],"rewardIdxs":[1]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let configured = recv(&mut ws).await;
+    assert_eq!(configured["code"], 200);
+    assert_eq!(configured["_temp"]["entityCountMap"]["121"], 2);
+    ws.send(Message::Binary(
+        request(
+            125,
+            "logic.playerHandler.updateRepeatReceiveActivityTime",
+            json!({}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let refreshed = recv(&mut ws).await;
+    assert_eq!(refreshed["code"], 200);
+    assert_eq!(
+        refreshed["activity"]["map"]["endless_reward"]["rewards"][1]["status"],
+        1
+    );
+    assert_eq!(
+        refreshed["activity"]["map"]["endless_reward"]["rewards"][1]["dropListDesc"],
+        "121x2"
     );
     ws.close(None).await.unwrap();
     task.abort();

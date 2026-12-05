@@ -1,5 +1,7 @@
-//! Restricted activity reward claims: only the daily activity-point panel.
-use crate::{activity_config, activity_daily, drops, rewards::Rewards, storage::WriteError};
+//! Restricted activity reward claims: activity points and recurring rewards.
+use crate::{
+    activity_config, activity_daily, activity_repeat, drops, rewards::Rewards, storage::WriteError,
+};
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -46,6 +48,9 @@ pub fn refresh(tx: &Transaction<'_>, player: &mut Value, now: i64) -> Result<(),
     };
     activity_daily::refresh(player, now, cycle).map_err(|_| WriteError::Rejected)?;
     activity_config::apply_task_active(player, &config(tx, "task_active")?, now)
+        .map_err(|_| WriteError::Rejected)?;
+    activity_repeat::refresh(player, now).map_err(|_| WriteError::Rejected)?;
+    activity_config::apply_repeat(player, &config(tx, "endless_reward")?, now)
         .map_err(|_| WriteError::Rejected)
 }
 
@@ -69,10 +74,16 @@ pub fn claim(
     }
     let mut selected = Vec::new();
     let mut unique = HashSet::new();
+    let mut entries = Vec::new();
+    let day = player["privateActivities"]["daily"]["day"]
+        .as_str()
+        .ok_or(WriteError::Rejected)?
+        .to_owned();
     for (name, index) in names.iter().zip(indices) {
-        if name.as_str() != Some("task_active") {
-            return Err(WriteError::Rejected);
-        }
+        let name = name
+            .as_str()
+            .filter(|n| matches!(*n, "task_active" | "endless_reward"))
+            .ok_or(WriteError::Rejected)?;
         let index = match index {
             Value::Number(n) => n.as_u64(),
             Value::String(s) if !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()) => {
@@ -82,58 +93,71 @@ pub fn claim(
         }
         .filter(|v| *v <= 1000)
         .ok_or(WriteError::Rejected)?;
-        if !unique.insert(index) {
+        if !unique.insert((name.to_owned(), index)) {
             return Err(WriteError::Rejected);
         }
-        selected.push(index);
-    }
-    let panel = &player["activity"]["map"]["task_active"];
-    let start = panel["start_time"].as_i64().ok_or(WriteError::Rejected)?;
-    let end = panel["end_time"].as_i64().ok_or(WriteError::Rejected)?;
-    if now < start || now >= end {
-        return Err(WriteError::Rejected);
-    }
-    let period = panel["privateClaimPeriod"]
-        .as_str()
-        .ok_or(WriteError::Rejected)?
-        .to_owned();
-    let rows = panel["rewards"].as_array().ok_or(WriteError::Rejected)?;
-    let mut entries = Vec::new();
-    for index in &selected {
-        let row = rows.get(*index as usize).ok_or(WriteError::Rejected)?;
+        let panel = &player["activity"]["map"][name];
+        let start = panel["start_time"].as_i64().ok_or(WriteError::Rejected)?;
+        let end = panel["end_time"].as_i64().ok_or(WriteError::Rejected)?;
+        if now < start || now >= end {
+            return Err(WriteError::Rejected);
+        }
+        let row = panel["rewards"]
+            .as_array()
+            .and_then(|rows| rows.get(index as usize))
+            .ok_or(WriteError::Rejected)?;
         if row["status"] != 2 {
             return Err(WriteError::Rejected);
         }
         entries.extend(drops::description(&row["dropListDesc"]).map_err(|_| WriteError::Rejected)?);
+        let period = if name == "task_active" {
+            panel["privateClaimPeriod"]
+                .as_str()
+                .ok_or(WriteError::Rejected)?
+                .to_owned()
+        } else {
+            let key = index.to_string();
+            let previous = player["privateActivities"]["daily"]["repeat"]
+                .get(&key)
+                .map_or(Some(0), Value::as_i64)
+                .ok_or(WriteError::Rejected)?;
+            format!("{day}:{previous}")
+        };
+        selected.push((name.to_owned(), index, period));
     }
     let id = player["id"].as_i64().ok_or(WriteError::Rejected)?;
-    for index in &selected {
+    for (name, index, period) in &selected {
         tx.execute(
-            "INSERT INTO activity_claims(player,name,period,idx) VALUES(?1,'task_active',?2,?3)",
-            params![id, period, *index as i64],
+            "INSERT INTO activity_claims(player,name,period,idx) VALUES(?1,?2,?3,?4)",
+            params![id, name, period, *index as i64],
         )?;
+        if name == "task_active" {
+            let claims = player["privateActivities"]["claims"]
+                .as_object_mut()
+                .ok_or(WriteError::Rejected)?;
+            let activity = claims
+                .entry("task_active")
+                .or_insert_with(|| json!({}))
+                .as_object_mut()
+                .ok_or(WriteError::Rejected)?;
+            activity
+                .entry(period.clone())
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .ok_or(WriteError::Rejected)?
+                .push(json!(index));
+        } else {
+            let next = now.checked_add(3_600_000).ok_or(WriteError::Rejected)?;
+            player["privateActivities"]["daily"]["repeat"][index.to_string()] = json!(next);
+        }
     }
-    let claims = player["privateActivities"]["claims"]
-        .as_object_mut()
-        .ok_or(WriteError::Rejected)?;
-    let activity = claims
-        .entry("task_active")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .ok_or(WriteError::Rejected)?;
-    let period_claims = activity
-        .entry(period.clone())
-        .or_insert_with(|| json!([]))
-        .as_array_mut()
-        .ok_or(WriteError::Rejected)?;
-    period_claims.extend(selected.iter().map(|index| json!(index)));
     let counts = rewards
         .grant(player, &entries, now)
         .map_err(|_| WriteError::Rejected)?;
     refresh(tx, player, now)?;
     let events: Vec<Value> = selected
         .iter()
-        .map(|index| json!(["task_active", index]))
+        .map(|(name, index, _)| json!([name, index]))
         .collect();
     tx.execute(
         "INSERT INTO audit(created,action,detail) VALUES(?1,'claim_events',?2)",
