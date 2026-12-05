@@ -244,3 +244,5 @@ pub mod combat_damage;
 pub mod combat_special_health;
 
 pub mod combat_dynamic_skill;
+
+pub mod combat_activate;
