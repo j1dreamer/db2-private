@@ -1,6 +1,7 @@
 //! Pomelo frame and message encoding compatible with the current game client.
 //! This is a migration component, not yet a standalone game server.
 pub mod auth;
+pub mod catalog;
 pub mod inventory;
 pub mod network;
 pub mod state;
