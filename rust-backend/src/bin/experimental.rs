@@ -1,0 +1,35 @@
+//! Local-only development harness. This is not a production backend.
+use db2_protocol::network::{router, AppState};
+use std::{net::SocketAddr, path::PathBuf};
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::var("DB2_RUST_EXPERIMENTAL").as_deref() != Ok("1") {
+        return Err(
+            "Set DB2_RUST_EXPERIMENTAL=1 to run this incomplete local-only prototype".into(),
+        );
+    }
+    let path = PathBuf::from(std::env::var("DB2_RUST_TEST_DB")?);
+    let canonical = path.canonicalize()?;
+    if canonical.starts_with("/var/lib/db2") {
+        return Err("Production DB is not allowed in the experimental prototype".into());
+    }
+    let addr: SocketAddr = std::env::var("DB2_RUST_LISTEN")
+        .unwrap_or_else(|_| "127.0.0.1:3000".into())
+        .parse()?;
+    if !addr.ip().is_loopback() {
+        return Err("Prototype binds to loopback only".into());
+    }
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let local = listener.local_addr()?;
+    eprintln!("EXPERIMENTAL, INCOMPLETE. Do not use for game traffic. Listening on {local}");
+    axum::serve(
+        listener,
+        router(AppState {
+            database: canonical,
+            host: local.ip().to_string(),
+            port: local.port(),
+        }),
+    )
+    .await?;
+    Ok(())
+}

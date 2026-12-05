@@ -7,3 +7,19 @@ publish = false
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
+scrypt = "0.11"
+rand = "0.8"
+base64 = "0.22"
+hex = "0.4"
+subtle = "2.6"
+axum = { version = "0.8", features = ["ws", "form"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+num-bigint = "0.4"
+num-traits = "0.2"
+
+[dev-dependencies]
+tokio-tungstenite = "0.29"
+tempfile = "3"

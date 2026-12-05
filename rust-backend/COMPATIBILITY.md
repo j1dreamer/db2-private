@@ -1,10 +1,11 @@
 # Migration boundary
 
-The Python production server remains authoritative. The Rust crate currently
-covers Pomelo framing and read-only decoding of the existing `players` table.
-It does not accept client connections, authenticate accounts, write player
-state, execute a game route, run combat, serve admin APIs, or process timers.
-Do not deploy it as a replacement.
+The Python production server remains authoritative. Rust currently includes
+Pomelo framing, account/session compatibility, SQLite profile reads and transactional writes,
+response deltas, day/week reset logic, resource deductions and a local-only network harness. The
+harness can authenticate and list existing characters. It does not create or
+modify characters, execute gameplay, run combat, serve admin APIs or process
+background jobs. Do not deploy it as a replacement.
 
 A complete port must retain the current client protocol, all 342 route
 contracts, SQLite transactions and migrations, scheduler, item and economy
