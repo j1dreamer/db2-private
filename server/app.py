@@ -117,7 +117,7 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
             async with account_lock(uid):await auto_adventure.stop_for_login(uid)
             return web.json_response({'code':200,'uid':str(uid),'token':session,'age':18})
         except (ValueError,sqlite3.IntegrityError) as exc:return web.json_response({'code':500,'msg':str(exc) if isinstance(exc,ValueError) else 'Tên tài khoản đã tồn tại'})
-    async def servers(req):return web.json_response({'code':200,'serverList':[{'serverId':1,'oldServerId':1,'name':'DB2 Private'}]})
+    async def servers(req):return web.json_response({'code':200,'serverList':[{'serverId':1,'oldServerId':1,'name':'Rồng Thần Huyền Thoại'}]})
     async def report_error(req):
         fields=await req.post();account_id=store.account(str(fields.get('token','')))
         if not account_id:raise web.HTTPUnauthorized()
@@ -152,6 +152,7 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
                     elif kind==4:
                         if not acked:raise ValueError('Missing handshake ACK')
                         ident,route,args=request(body)
+                        rpc_started=time.perf_counter()
                         if ident in recent:
                             original,encoded=recent[ident]
                             if original!=body:raise ValueError('Request ID reused with different payload')
@@ -318,6 +319,8 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
                             annotate_online(result)
                             encoded=response(ident,result);recent[ident]=(body,encoded)
                             if len(recent)>256:del recent[next(iter(recent))]
+                            elapsed_ms=(time.perf_counter()-rpc_started)*1000
+                            if elapsed_ms>=500 or os.getenv('DB2_LOG_RPC_TIMINGS')=='1':print(f'RPC {route} {elapsed_ms:.1f}ms',flush=True)
                             await ws.send_bytes(encoded)
                             start_notifications()
                     else:raise ValueError('Unknown package')

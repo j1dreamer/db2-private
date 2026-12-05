@@ -170,7 +170,7 @@ def awake(player,role,action):
     if row['group']<cfg['AWAKE_NEED_GROUP']or role['star']!=cfg['AWAKE_NEED_STAR']or role['awakeLevel']>=cfg['MAX_AWAKE_LEVEL']:raise ValueError('Chưa đủ điều kiện thức tỉnh hoặc đã đạt tối đa')
     if action.startswith('increase'):
         costs=cfg['UPGRADE_AWAKE_LEVEL_INCREASE_RATE_COST_GEMS'];times=role['awakeRateIncreaseTimes']
-        if times+1>=len(costs):raise ValueError('Tỷ lệ thức tỉnh đã đạt tối đa')
+        if times+1>=len(costs) or cfg['UPGRADE_AWAKE_LEVEL_RATE']+cfg['UPGRADE_AWAKE_LEVEL_INCREASE_RATE']*times>=1-1e-9:raise ValueError('Tỷ lệ thức tỉnh đã đạt 100%')
         spend(player,role,102,costs[times+1]);role['awakeRateIncreaseTimes']+=1;return {}
     cost=progression.rules()['awakeCosts'][role['awakeLevel']];soul=next(r for r in table('soul')if r['classId']==row['classId'])
     spend(player,role,101,cost['coin']);spend(player,role,soul['kindId'],cost['soul'])
@@ -214,7 +214,7 @@ def evolve_skill(player,role,action,args):
     cfg=constants('server.ROLE.CONSTS');times=role['evolveSkillRateIncreaseTimes']
     if action=='increaseEvolveSkillSuccessRate':
         costs=cfg['EVOLVE_SKILL_INCREASE_RATE_COST_GEMS']
-        if times+1>=len(costs):raise ValueError('Tỷ lệ tiến hóa kỹ năng đã tối đa')
+        if times+1>=len(costs) or cfg['EVOLVE_SKILL_RATE']+cfg['EVOLVE_SKILL_INCREASE_RATE']*times>=1-1e-9:raise ValueError('Tỷ lệ tiến hóa kỹ năng đã đạt 100%')
         spend(player,role,102,costs[times+1]);role['evolveSkillRateIncreaseTimes']+=1;return {}
     kind=integer(args.get('skillKindId'),'Kỹ năng',1);entry=role['skills'].get(str(kind));row=next((r for r in table('fightSkill')if r['kindId']==kind),None)
     if not entry or not row or not row.get('unlockDesc') or entry['level']<cfg['EVOLVE_SKILL_NO_LEVEL_MAP'].get(str(row['no']),100)or kind in role['evolveSkillIds']:raise ValueError('Kỹ năng chưa đủ điều kiện tiến hóa')
