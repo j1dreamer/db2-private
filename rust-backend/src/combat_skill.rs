@@ -305,3 +305,35 @@ pub fn targets_with(
     out.retain(|e| !truthy(&e["isShip"]));
     Ok(out)
 }
+
+/// Evaluate the original dodge test for a non-healing hit against another
+/// character. The engine draws once even for skills marked guaranteed hit.
+pub fn is_miss_with(
+    attacker: &Value,
+    defender: &Value,
+    skill: &Value,
+    expect_dodge: f64,
+    random: &mut impl FnMut() -> f64,
+) -> Result<bool, SkillError> {
+    if !expect_dodge.is_finite() {
+        return Err(SkillError::Invalid);
+    }
+    let dodge = num(defender, "dodge")?;
+    let raw = (dodge - 0.9 * expect_dodge) / (dodge + 0.1 * expect_dodge + 10.0);
+    let bounded = if raw < 0.0 {
+        0.0
+    } else if raw > 0.1 {
+        0.1
+    } else {
+        raw
+    };
+    let rate = bounded + num(defender, "dodgeRate")? + num(defender, "extraDodgeRate")?
+        - num(attacker, "atkIgnoreDodgeRate")?;
+    let miss = 1.0
+        - ((num(attacker, "hit")? + num(&skill["data"], "extraHit")?) / 100.0
+            + num(attacker, "hitRate")?
+            + num(attacker, "addHitRate")?
+            - rate);
+    let roll = random();
+    Ok(roll < miss && !truthy(&skill["data"]["isMustHit"]))
+}
