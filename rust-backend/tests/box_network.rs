@@ -1497,6 +1497,16 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(199, "logic.playerHandler.topUpGoodsList", json!({})).into(),
+    ))
+    .await
+    .unwrap();
+    let goods = recv(&mut ws).await;
+    assert_eq!(goods["code"], 200);
+    assert_eq!(goods["_temp"]["privateLocalPurchase"], true);
+    assert!(goods["extra"]["goodsList"].is_object());
+    assert!(goods["extra"]["goodsList"]["1"].is_object());
     let raw: String = db
         .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
         .unwrap();
