@@ -38,6 +38,11 @@ fn run_status_actions(
     actions: &[Value],
 ) -> Result<(), BuffBattleError> {
     for action in actions {
+        if action[0] == "hpPct"
+            && crate::combat_truth::truth(&entities[idx(entities, owner)?]["died"])
+        {
+            return Err(BuffBattleError::Unsupported);
+        }
         if action[0] == "interruptSkill" {
             let i = idx(entities, owner)?;
             if crate::combat_truth::truth(&entities[i]["invincible"])
@@ -250,6 +255,7 @@ impl BuffBattle {
                         && a[0] != "setTargetNearest"
                         && a[0] != "setCurSkill"
                         && a[0] != "interruptSkill"
+                        && a[0] != "hpPct"
                 }) {
                     return Err(BuffBattleError::Unsupported);
                 }
@@ -300,6 +306,7 @@ impl BuffBattle {
                 && a[0] != "clearTimeout"
                 && a[0] != "setTargetNearest"
                 && a[0] != "setCurSkill"
+                && a[0] != "hpPct"
         }) {
             return Err(BuffBattleError::Unsupported);
         }
@@ -421,10 +428,12 @@ impl BuffBattle {
             }
             _ => return Err(BuffBattleError::Invalid),
         }
-        if actions
-            .iter()
-            .any(|a| a[0] != "clearTimeout" && a[0] != "setTargetNearest" && a[0] != "setCurSkill")
-        {
+        if actions.iter().any(|a| {
+            a[0] != "clearTimeout"
+                && a[0] != "setTargetNearest"
+                && a[0] != "setCurSkill"
+                && a[0] != "hpPct"
+        }) {
             return Err(BuffBattleError::Unsupported);
         }
         run_status_actions(&mut copy, owner, &actions)?;
@@ -601,6 +610,43 @@ mod tests {
         assert_eq!(c[0]["atk"], 100.0);
         b.expire(&mut c, 1, 1, 1).unwrap();
         assert_eq!(c[0]["dizziness"], false);
+    }
+    #[test]
+    fn hp_change_notifies_and_dead_entity_fails_atomically() {
+        let mut b = BuffBattle::new();
+        let mut hp_buff = buff();
+        hp_buff["effect"] = json!("hpBuff");
+        hp_buff["extra"] = json!({"symbol":"+", "growth":0, "hp":100});
+        let mut c = vec![
+            json!({"entityId":1,"hp":500,"maxHp":1000,"hpPct":50,"died":false}),
+            json!({"entityId":2}),
+        ];
+        let result = b
+            .activate(
+                &mut c,
+                1,
+                2,
+                vec![hp_buff.clone()],
+                json!({}),
+                json!(1),
+                &[],
+            )
+            .unwrap();
+        assert_eq!(c[0]["hpPct"], 60.0);
+        assert!(result["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e[3][0] == "hpPct"));
+        let events = b.expire(&mut c, 1, 2, 1).unwrap();
+        assert_eq!(c[0]["hpPct"], 50.0);
+        assert!(events.iter().any(|e| e[0] == "hpPct"));
+        c[0]["died"] = json!(true);
+        let before = c.clone();
+        assert!(b
+            .activate(&mut c, 1, 2, vec![hp_buff], json!({}), json!(1), &[])
+            .is_err());
+        assert_eq!(c, before);
     }
     #[test]
     fn mixed_effect_groups_and_callbacks_fail_without_partial_mutation() {

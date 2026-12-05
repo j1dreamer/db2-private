@@ -341,6 +341,7 @@ impl BuffRuntime {
                 || action[0] == "setCurSkill"
                 || action[0] == "setTargetNearest"
                 || action[0] == "interruptSkill"
+                || action[0] == "hpPct"
             {
                 continue;
             }
@@ -770,9 +771,24 @@ impl BuffRuntime {
                             .and_then(|v| v["effect"].as_str())
                             .ok_or(SchedulerError::Invalid)?
                             .to_owned();
-                        battle
+                        let actions = battle
                             .expire(&mut copy, owner, kind, buff_id)
                             .map_err(|_| SchedulerError::Invalid)?;
+                        for action in actions {
+                            if action[0] == "hpPct" {
+                                let entity = copy
+                                    .iter()
+                                    .find(|e| e["entityId"].as_i64() == Some(owner))
+                                    .ok_or(SchedulerError::Invalid)?;
+                                fired.push(json!([
+                                    "effectAction",
+                                    owner,
+                                    kind,
+                                    buff_id,
+                                    ["hpPct", entity["hpPct"], entity["died"]]
+                                ]));
+                            }
+                        }
                         sync_group(groups, battle, periodic, special, owner, &name);
                         fired.push(json!([owner, kind, buff_id]));
                     }
