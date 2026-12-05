@@ -8,6 +8,7 @@ pub mod capsule;
 pub mod catalog;
 pub mod crafting;
 pub mod drops;
+pub mod endless;
 pub mod friendship;
 pub mod gear;
 pub mod inventory;
