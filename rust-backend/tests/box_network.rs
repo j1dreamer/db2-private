@@ -292,6 +292,30 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     decoder.read_to_string(&mut contents).unwrap();
     let decoded: Value = serde_json::from_str(&contents).unwrap();
     assert_eq!(decoded["id"], 1);
+    {
+        let db = Connection::open(&path).unwrap();
+        for id in ["reward", "live-test"] {
+            let notice = json!({"mail":{"_id":id,"body":"Thông báo"}}).to_string();
+            db.execute(
+                "INSERT INTO notifications(account,event,data) VALUES(1,'onNewMail',?1)",
+                [notice],
+            )
+            .unwrap();
+        }
+    }
+    let pushed = tokio::time::timeout(std::time::Duration::from_secs(5), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+        .into_data();
+    let packets = packages(&pushed).unwrap();
+    let body = packets[0].1;
+    assert_eq!(body[0], 6);
+    let route_len = body[1] as usize;
+    assert_eq!(&body[2..2 + route_len], b"onNewMail");
+    let notice: Value = serde_json::from_slice(&body[2 + route_len..]).unwrap();
+    assert_eq!(notice["mail"]["_id"], "live-test");
     // Model ten seconds of elapsed time without slowing the test down.
     {
         let db = Connection::open(&path).unwrap();
@@ -884,15 +908,6 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let recipient: Value = serde_json::from_str(&recipient).unwrap();
     assert_eq!(recipient["extra"]["mails"][0]["body"], "Xin chào");
     assert_eq!(recipient["extra"]["mails"][0]["senderId"], 1);
-    let notice: String = db
-        .query_row(
-            "SELECT data FROM notifications WHERE account=2 AND event='onNewMail'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    let notice: Value = serde_json::from_str(&notice).unwrap();
-    assert_eq!(notice["mail"], recipient["extra"]["mails"][0]);
     assert_eq!(stored["extra"]["mails"], json!([]));
     assert_eq!(stored["privateOnlineSeconds"], 10);
     assert!(stored["privateLocalBoosts"].get("4").is_none());

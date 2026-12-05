@@ -37,11 +37,16 @@ use axum::{
     },
     response::IntoResponse,
     routing::{get, post},
-    Form, Json, Router,
+    Extension, Form, Json, Router,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::Arc,
+};
+use tokio::sync::broadcast;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -74,13 +79,71 @@ struct Credentials {
     password: String,
 }
 
+#[derive(Clone, Debug)]
+struct MailNotice {
+    account: i64,
+    body: Value,
+}
+
+async fn mail_notification_pump(path: PathBuf, notices: broadcast::Sender<MailNotice>) {
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let db = path.clone();
+        let batch = tokio::task::spawn_blocking(move || -> rusqlite::Result<Vec<(i64, i64, Value)>> {
+            let conn = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            let mut stmt = conn.prepare("SELECT id,account,data FROM notifications WHERE event='onNewMail' ORDER BY id LIMIT 100")?;
+            let rows = stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?)))?;
+            let mut out = Vec::new();
+            for row in rows {
+                let (id, account, raw) = row?;
+                if let Ok(body) = serde_json::from_str(&raw) { out.push((id, account, body)); }
+            }
+            Ok(out)
+        }).await;
+        let Ok(Ok(batch)) = batch else { continue };
+        if batch.is_empty() {
+            continue;
+        }
+        for (_, account, body) in &batch {
+            let _ = notices.send(MailNotice {
+                account: *account,
+                body: body.clone(),
+            });
+        }
+        let ids: Vec<i64> = batch.iter().map(|row| row.0).collect();
+        let db = path.clone();
+        let _ = tokio::task::spawn_blocking(move || -> rusqlite::Result<()> {
+            let mut conn = rusqlite::Connection::open_with_flags(
+                db,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+            )?;
+            conn.busy_timeout(std::time::Duration::from_secs(5))?;
+            let tx = conn.transaction()?;
+            for id in ids {
+                tx.execute(
+                    "DELETE FROM notifications WHERE id=?1 AND event='onNewMail'",
+                    [id],
+                )?;
+            }
+            tx.commit()
+        })
+        .await;
+    }
+}
+
 pub fn router(state: AppState) -> Router {
+    let (notices, _) = broadcast::channel::<MailNotice>(1024);
+    tokio::spawn(mail_notification_pump(
+        state.database.clone(),
+        notices.clone(),
+    ));
     Router::new()
         .route("/", get(upgrade))
         .route("/health", get(health))
         .route("/user/register", post(register))
         .route("/user/login", post(login))
         .route("/user/serverInfo", get(servers).post(servers))
+        .layer(Extension(notices))
         .with_state(state)
 }
 async fn health() -> Json<Value> {
@@ -116,17 +179,43 @@ async fn login(State(s): State<AppState>, Form(c): Form<Credentials>) -> Json<Va
         _ => json!({"code":500,"msg":"Không thể đăng nhập"}),
     })
 }
-async fn upgrade(State(s): State<AppState>, ws: WebSocketUpgrade) -> impl IntoResponse {
+async fn upgrade(
+    State(s): State<AppState>,
+    Extension(notices): Extension<broadcast::Sender<MailNotice>>,
+    ws: WebSocketUpgrade,
+) -> impl IntoResponse {
     ws.max_message_size(256 * 1024)
-        .on_upgrade(move |socket| connection(socket, s))
+        .on_upgrade(move |socket| connection(socket, s, notices.subscribe()))
 }
-async fn connection(mut socket: WebSocket, state: AppState) {
+async fn connection(
+    mut socket: WebSocket,
+    state: AppState,
+    mut notices: broadcast::Receiver<MailNotice>,
+) {
     let mut handshake = false;
     let mut acked = false;
     let mut uid = None;
     let mut selected = None;
     let mut recent: HashMap<u64, (Vec<u8>, Vec<u8>)> = HashMap::new();
-    while let Some(Ok(message)) = socket.recv().await {
+    let mut mail_seen = HashSet::new();
+    loop {
+        let message = tokio::select! {
+            incoming = socket.recv() => match incoming { Some(Ok(message)) => message, _ => break },
+            notification = notices.recv() => {
+                if let Ok(notice) = notification {
+                    if selected.is_some() && uid == Some(notice.account) {
+                        if let Some(id) = notice.body["mail"]["_id"].as_str() {
+                            if mail_seen.insert(id.to_owned()) {
+                                if let Ok(frame) = crate::push("onNewMail", &notice.body) {
+                                    if socket.send(Message::Binary(frame.into())).await.is_err() { break; }
+                                }
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+        };
         let Message::Binary(bytes) = message else {
             continue;
         };
@@ -166,6 +255,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                         }
                         "connector.entryHandler.entry" => {
                             selected = None;
+                            mail_seen.clear();
                             let token = req.body.get("token").and_then(Value::as_str).unwrap_or("");
                             uid = if req.body.get("serverId").and_then(Value::as_i64) == Some(1) {
                                 AccountStore::open(&state.database)
@@ -208,8 +298,9 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                             })
                             .await;
                             match result {
-                                Ok(Ok((id, packed))) => {
+                                Ok(Ok((id, packed, known_mails))) => {
                                     selected = Some(id);
+                                    mail_seen = known_mails;
                                     json!({"code":200,"player":packed})
                                 }
                                 _ => json!({"code":500,"msg":"Không tìm thấy nhân vật"}),
@@ -851,7 +942,7 @@ fn experimental_player_entry(
     expected: Option<i64>,
     tasks: Option<&Tasks>,
     rewards: Option<&Rewards>,
-) -> Result<(i64, String), WriteError> {
+) -> Result<(i64, String, HashSet<String>), WriteError> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     use chrono::{TimeZone, Utc};
     use flate2::{write::GzEncoder, Compression};
@@ -872,7 +963,7 @@ fn experimental_player_entry(
         .format("%Y-%m-%d %H:%M:%S")
         .to_string();
     let mut store = ProfileStore::open(path)?;
-    let (id,data)=store.mutate(account,now/1000,|tx,p|{
+    let (id,data,known_mails)=store.mutate(account,now/1000,|tx,p|{
         let id=p["id"].as_i64().ok_or(WriteError::Rejected)?;if Some(id)!=expected{return Err(WriteError::Rejected)}
         if let (Some(t),Some(r))=(tasks,rewards){state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;t.refresh_from_db(tx,&r.entities,p,now).map_err(|_|WriteError::Rejected)?;}
         p["atime"]=json!(now);p["privateOnlineClock"]=json!(now);
@@ -883,9 +974,9 @@ fn experimental_player_entry(
             let mut messages=Vec::new();if kind!=2||scope!=0 {let mut stmt=tx.prepare("SELECT data FROM chat_messages WHERE kind=?1 AND scope=?2 ORDER BY id DESC LIMIT 100")?;let rows=stmt.query_map(rusqlite::params![kind,scope],|r|r.get::<_,String>(0))?;for raw in rows{messages.push(serde_json::from_str::<Value>(&raw?)?);}messages.reverse();}history.insert(name.into(),Value::Array(messages));
         }
         view["extra"]["chat"]=Value::Object(history);
-        let bytes=serde_json::to_vec(&view)?;let mut zipped=GzEncoder::new(Vec::new(),Compression::default());zipped.write_all(&bytes).map_err(|_|WriteError::Rejected)?;let data=zipped.finish().map_err(|_|WriteError::Rejected)?;Ok((id,STANDARD.encode(data)))
+        let bytes=serde_json::to_vec(&view)?;let mut zipped=GzEncoder::new(Vec::new(),Compression::default());zipped.write_all(&bytes).map_err(|_|WriteError::Rejected)?;let data=zipped.finish().map_err(|_|WriteError::Rejected)?;let known_mails=p["extra"]["mails"].as_array().map(|mails|mails.iter().filter_map(|m|m["_id"].as_str().map(str::to_owned)).collect()).unwrap_or_default();Ok((id,STANDARD.encode(data),known_mails))
     })?;
-    Ok((id, data))
+    Ok((id, data, known_mails))
 }
 
 fn experimental_task_rpc(
