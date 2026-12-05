@@ -119,9 +119,15 @@ class Store:
         row=self.db.execute('SELECT account FROM sessions WHERE token=? AND expires>?',(token,int(time.time()))).fetchone()
         return row[0] if row else None
     def player(self,account):
+        started=time.perf_counter()
+        try:return self._player(account)
+        finally:
+            elapsed=(time.perf_counter()-started)*1000
+            if elapsed>=250:print(f'PLAYER refresh {elapsed:.1f}ms',flush=True)
+    def _player(self,account):
         # Profile migration and its one-time gifts must commit together.
         if not self.db.in_transaction:
-            with self.transaction():return self.player(account)
+            with self.transaction():return self._player(account)
         row=self.db.execute('SELECT id,data FROM players WHERE account=?',(account,)).fetchone()
         if not row:return None
         data=json.loads(row['data'])
@@ -131,54 +137,57 @@ class Store:
             if not had_starter_gift and data.get('privateStarterTicketsGranted'):
                 self.audit('starter_tickets',{'player':data['id'],'items':{'119':1,'120':1}})
             self.save(data);self.audit('profile_migration',{'player':data['id'],'schema':data['profileSchemaVersion']})
-        from .state import refresh_time
-        changed=refresh_time(data)
-        from .social import refresh as refresh_friend
-        changed=refresh_friend(self,data)or changed
-        from .shops import refresh_due
-        from .economy import reward_settings
-        data['privateVoucherExpiryMinute']=reward_settings(self)['voucherExpiryMinute']
-        from .daily_vouchers import refresh as refresh_daily_vouchers
-        changed=refresh_daily_vouchers(data)or changed
-        changed=refresh_due(data,store=self)or changed
-        from .tasks import refresh as refresh_tasks
-        changed=refresh_tasks(self,data)or changed
-        from .arena import refresh as refresh_arena
-        changed=refresh_arena(self,data)or changed
-        from .arena3v3 import refresh as refresh_three
-        changed=refresh_three(self,data)or changed
-        from .guild import refresh as refresh_guild
-        changed=refresh_guild(self,data)or changed
-        from .bosses import refresh as refresh_bosses
-        changed=refresh_bosses(self,data)or changed
-        from .practice import refresh as refresh_practice
-        changed=refresh_practice(self,data)or changed
-        from .eye import refresh as refresh_eye
-        changed=refresh_eye(self,data)or changed
-        from .endless import refresh as refresh_endless
-        changed=refresh_endless(data)or changed
-        from .expedition import refresh as refresh_expedition
-        changed=refresh_expedition(data)or changed
-        from .commerce import refresh as refresh_commerce
-        changed=refresh_commerce(data,self)or changed
-        from .summon_wish import refresh as refresh_summon_wish
-        changed=refresh_summon_wish(self,data)or changed
-        from .activities import refresh as refresh_activities
-        changed=refresh_activities(self,data)or changed
-        from .tournaments import refresh as refresh_tournaments
-        changed=refresh_tournaments(self,data)or changed
-        from .top_arena import refresh as refresh_top
-        changed=refresh_top(data)or changed
-        from .resources import refresh as refresh_resources
-        changed=refresh_resources(self,data)or changed
-        from .guild_wars import refresh as refresh_wars
-        changed=refresh_wars(self,data)or changed
-        from .island import refresh as refresh_island
-        changed=refresh_island(self,data)or changed
-        from .cooperative import refresh as refresh_cooperative
-        changed=refresh_cooperative(self,data)or changed
-        from .time_peak import refresh as refresh_time_peak
-        if refresh_time_peak(data)or changed:self.save(data)
+        from .state import refresh_time, fingerprint, defer_refresh_snapshots
+        before_refresh=fingerprint(data)
+        with defer_refresh_snapshots(data):
+            changed=refresh_time(data)
+            from .social import refresh as refresh_friend
+            changed=refresh_friend(self,data)or changed
+            from .shops import refresh_due
+            from .economy import reward_settings
+            data['privateVoucherExpiryMinute']=reward_settings(self)['voucherExpiryMinute']
+            from .daily_vouchers import refresh as refresh_daily_vouchers
+            changed=refresh_daily_vouchers(data)or changed
+            changed=refresh_due(data,store=self)or changed
+            from .tasks import refresh as refresh_tasks
+            changed=refresh_tasks(self,data)or changed
+            from .arena import refresh as refresh_arena
+            changed=refresh_arena(self,data)or changed
+            from .arena3v3 import refresh as refresh_three
+            changed=refresh_three(self,data)or changed
+            from .guild import refresh as refresh_guild
+            changed=refresh_guild(self,data)or changed
+            from .bosses import refresh as refresh_bosses
+            changed=refresh_bosses(self,data)or changed
+            from .practice import refresh as refresh_practice
+            changed=refresh_practice(self,data)or changed
+            from .eye import refresh as refresh_eye
+            changed=refresh_eye(self,data)or changed
+            from .endless import refresh as refresh_endless
+            changed=refresh_endless(data)or changed
+            from .expedition import refresh as refresh_expedition
+            changed=refresh_expedition(data)or changed
+            from .commerce import refresh as refresh_commerce
+            changed=refresh_commerce(data,self)or changed
+            from .summon_wish import refresh as refresh_summon_wish
+            changed=refresh_summon_wish(self,data)or changed
+            from .activities import refresh as refresh_activities
+            changed=refresh_activities(self,data)or changed
+            from .tournaments import refresh as refresh_tournaments
+            changed=refresh_tournaments(self,data)or changed
+            from .top_arena import refresh as refresh_top
+            changed=refresh_top(data)or changed
+            from .resources import refresh as refresh_resources
+            changed=refresh_resources(self,data)or changed
+            from .guild_wars import refresh as refresh_wars
+            changed=refresh_wars(self,data)or changed
+            from .island import refresh as refresh_island
+            changed=refresh_island(self,data)or changed
+            from .cooperative import refresh as refresh_cooperative
+            changed=refresh_cooperative(self,data)or changed
+            from .time_peak import refresh as refresh_time_peak
+            refresh_time_peak(data)
+        if before_refresh!=fingerprint(data):self.save(data)
         from .lobby import refresh as refresh_lobby
         if refresh_lobby(self,data):self.save(data)
         return data

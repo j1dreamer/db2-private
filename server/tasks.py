@@ -34,6 +34,13 @@ def metrics(store,p):
     day=p['privateDay'];values={r['name']:r['value']for r in store.db.execute('SELECT * FROM task_counters WHERE player=? AND period IN(?,?)',(p['id'],'*',day))}
     roles=list(p['team']['roles'].values());items=[item for item in p['bag']['items'].values()if active(item)]
     equipment=[item for role in roles for item in role['equipments'].values()if isinstance(item,dict)and item.get('kindId')]
+    cache={}
+    def info(kind):
+        if kind not in cache:cache[kind]=entity(kind)
+        return cache[kind]
+    stones=[(item,info(item['kindId'])) for item in items+equipment if info(item['kindId'])['type']=='stone']
+    ships=[item for item in items if info(item['kindId'])['type']=='ship']
+    evolution=[item for item in equipment if info(item['kindId'])['type']=='evolutionItem']
     values.update(roleCount=len(roles),totalPower=p['power'],vip=p['vip']['level'],guildLevel=p.get('guildLevel',0))
     for typ in (1,2):values['mapType'+str(typ)+'SmapId']=max([int(smap)for chapter in p['smapStarMap'].get(str(typ),{}).values()for smap,stars in chapter.items()if stars>0]+[0])
     for row in table('task'):
@@ -41,12 +48,12 @@ def metrics(store,p):
             match=re.fullmatch(r'(roleColor|roleStar|roleLevel|evoItemLevel|haveStone|shipStar)(\d+)Count',key)
             if not match or key in values:continue
             category,number=match.groups();number=int(number)
-            if category=='roleColor':value=sum(entity(role['kindId'])['color']>=number for role in roles)
+            if category=='roleColor':value=sum(info(role['kindId'])['color']>=number for role in roles)
             elif category=='roleStar':value=sum(role['star']>=number for role in roles)
             elif category=='roleLevel':value=sum(role['level']>=number for role in roles)
-            elif category=='evoItemLevel':value=sum(entity(item['kindId'])['type']=='evolutionItem'and item.get('level',0)>=number for item in equipment)
-            elif category=='haveStone':value=sum(item.get('count',1)for item in items+equipment if entity(item['kindId'])['type']=='stone'and entity(item['kindId'])['level']>=number)
-            else:value=sum(entity(item['kindId'])['type']=='ship'and item.get('star',0)>=number for item in items)
+            elif category=='evoItemLevel':value=sum(item.get('level',0)>=number for item in evolution)
+            elif category=='haveStone':value=sum(item.get('count',1)for item,row in stones if row['level']>=number)
+            else:value=sum(item.get('star',0)>=number for item in ships)
             values[key]=value
     now=int(time.time()*1000)
     for key,field in (('isWeekCard','weekCardExpire'),('isMonthCard','monthCardExpire'),('isBigMonthCard','bigMonthCardExpire'),('isYearCard','yearCardExpire')):values[key]=int(p.get(field,0)>now)
