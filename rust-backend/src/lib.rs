@@ -334,3 +334,5 @@ pub mod sp_banner;
 pub mod sp_offers;
 
 pub mod sp_panels;
+
+pub mod sp_settlement;

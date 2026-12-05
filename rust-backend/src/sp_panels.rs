@@ -274,3 +274,61 @@ pub fn claim(
         .grant(p, &loot, now)
         .map_err(|_| WriteError::Rejected)
 }
+
+/// Buy missing pass points only during the last two days of the current banner.
+pub fn fill_pass(
+    tx: &Transaction<'_>,
+    p: &mut Value,
+    args: &Map<String, Value>,
+    now: i64,
+) -> Result<(), WriteError> {
+    let name = args
+        .get("activityName")
+        .and_then(Value::as_str)
+        .ok_or(WriteError::Rejected)?;
+    let (_, banner) = crate::sp_banner::current(tx, now)?;
+    let b = banner.ok_or(WriteError::Rejected)?;
+    let id = b["id"].as_str().ok_or(WriteError::Rejected)?;
+    let dto = &p["activity"]["map"][name];
+    if dto["type"] != "taskActive" || dto["privateSpBanner"] != id {
+        return Err(WriteError::Rejected);
+    }
+    if p["privateActivities"]["spCampaigns"][id]["passUnlocked"] != true && b["passUnlockGem"] != 0
+    {
+        return Err(WriteError::Rejected);
+    }
+    let end = b["end"]
+        .as_i64()
+        .and_then(|v| v.checked_mul(1000))
+        .ok_or(WriteError::Rejected)?;
+    if end.checked_sub(now).ok_or(WriteError::Rejected)? > 2 * 86_400_000 {
+        return Err(WriteError::Rejected);
+    }
+    let target = b["pass"]
+        .as_array()
+        .and_then(|v| v.last())
+        .and_then(|v| v["target"].as_i64())
+        .ok_or(WriteError::Rejected)?;
+    let current = dto["reachMap"]["taskActivePoint"]
+        .as_i64()
+        .ok_or(WriteError::Rejected)?;
+    let missing = target
+        .checked_sub(current)
+        .ok_or(WriteError::Rejected)?
+        .max(0);
+    if missing > 0 {
+        crate::inventory::consume(
+            p,
+            102,
+            missing.checked_mul(2).ok_or(WriteError::Rejected)?,
+            now,
+        )
+        .map_err(|_| WriteError::Rejected)?;
+        let filled = p["privateActivities"]["spCampaigns"][id]["passFilled"]
+            .as_i64()
+            .unwrap_or(0);
+        p["privateActivities"]["spCampaigns"][id]["passFilled"] =
+            json!(filled.checked_add(missing).ok_or(WriteError::Rejected)?);
+    }
+    Ok(())
+}

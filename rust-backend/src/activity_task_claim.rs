@@ -28,6 +28,14 @@ pub fn control(
     args: &Map<String, Value>,
     now: i64,
 ) -> Result<(), WriteError> {
+    if action == "fillTaskActive"
+        && args
+            .get("activityName")
+            .and_then(Value::as_str)
+            .is_some_and(|name| name.starts_with("spEvent_"))
+    {
+        return crate::sp_panels::fill_pass(tx, player, args, now);
+    }
     let target = match action {
         "activitySaveGem" => "saveGemUpgradeLevel",
         "activitySelectDropList" => "privateSelect",

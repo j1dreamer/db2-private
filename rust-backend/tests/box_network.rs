@@ -2760,10 +2760,15 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let p: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(p["bag"]["items"][idx.to_string()]["count"], 2);
     assert_eq!(p["activity"]["dial"]["payData"]["todayGetFull"], true);
-    let banner = json!({"id":"test-sp","name":"SP thử","enabled":true,"start":now_ms/1000-100,"end":now_ms/1000+3600,"roleId":105504,"ticketId":11,"maxLuck":2,"costGem":300,"dailyGemLimit":10,"pool":[{"entityId":105504,"count":1,"extra":{"star":3},"weight":1},{"entityId":61001,"count":1,"extra":{},"weight":99}],"ranking":[],"offers":[{"costGem":10,"currency":"voucher","limit":1,"rewards":[{"entityId":11,"count":1,"extra":{}}]}],"loginUnlockGem":5,"loginUnlockCurrency":"gem","passUnlockGem":5,"passUnlockCurrency":"voucher","login":[{"target":1,"base":[{"entityId":11,"count":2,"extra":{}}],"advanced":[{"entityId":61001,"count":3,"extra":{}}]}],"pass":[{"target":0,"base":[{"entityId":61002,"count":4,"extra":{}}],"advanced":[{"entityId":61001,"count":5,"extra":{}}]}],"topup":[{"target":10,"rewards":[{"entityId":11,"count":3,"extra":{}}]}],"heroReward":[{"entityId":601,"count":1,"extra":{}}]});
+    let banner = json!({"id":"test-sp","name":"SP thử","enabled":true,"start":now_ms/1000-100,"end":now_ms/1000+3600,"roleId":105504,"ticketId":11,"maxLuck":2,"costGem":300,"dailyGemLimit":10,"pool":[{"entityId":105504,"count":1,"extra":{"star":3},"weight":1},{"entityId":61001,"count":1,"extra":{},"weight":99}],"ranking":[],"offers":[{"costGem":10,"currency":"voucher","limit":1,"rewards":[{"entityId":11,"count":1,"extra":{}}]}],"loginUnlockGem":5,"loginUnlockCurrency":"gem","passUnlockGem":5,"passUnlockCurrency":"voucher","login":[{"target":1,"base":[{"entityId":11,"count":2,"extra":{}}],"advanced":[{"entityId":61001,"count":3,"extra":{}}]}],"pass":[{"target":0,"base":[{"entityId":61002,"count":4,"extra":{}}],"advanced":[{"entityId":61001,"count":5,"extra":{}}]},{"target":10,"base":[{"entityId":61002,"count":4,"extra":{}}],"advanced":[{"entityId":61001,"count":5,"extra":{}}]}],"topup":[{"target":10,"rewards":[{"entityId":11,"count":3,"extra":{}}]}],"heroReward":[{"entityId":601,"count":1,"extra":{}}]});
     db.execute(
         "INSERT INTO ops_records VALUES('sp-banners',?1,1,0)",
         [json!({"banners":[banner]}).to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "DELETE FROM event_metrics WHERE metric='adventure_wins'",
+        [],
     )
     .unwrap();
     let mut p = p;
@@ -2802,6 +2807,17 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         6
     );
     assert_eq!(saved["rankScores"]["sp_wish_times"], 6);
+    ws.send(Message::Binary(
+        request(
+            184,
+            "logic.playerHandler.fillTaskActive",
+            json!({"activityName":"spEvent_test-sp_pass"}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     assert_eq!(
         saved["activity"]["map"]["spEvent_test-sp_login"]["rewards"][0]["status"],
         2
@@ -2911,6 +2927,45 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         unlocked["privateActivities"]["spCampaigns"]["test-sp"]["credit"],
         15
     );
+    let before_gem = unlocked["gem"].as_i64().unwrap();
+    ws.send(Message::Binary(
+        request(
+            185,
+            "logic.playerHandler.fillTaskActive",
+            json!({"activityName":"spEvent_test-sp_pass"}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let fill = recv(&mut ws).await;
+    assert_eq!(fill["code"], 200);
+    assert_eq!(fill["gem"], before_gem - 20);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let filled: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        filled["privateActivities"]["spCampaigns"]["test-sp"]["passFilled"],
+        10
+    );
+    ws.send(Message::Binary(
+        request(
+            186,
+            "logic.playerHandler.fillTaskActive",
+            json!({"activityName":"spEvent_test-sp_pass"}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let repeated = recv(&mut ws).await;
+    assert_eq!(repeated["code"], 200);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let after_fill: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(after_fill["gem"], before_gem - 20);
     assert_eq!(
         unlocked["activity"]["map"]["spEvent_test-sp_loginAdvanced"]["rewards"][0]["status"],
         2
