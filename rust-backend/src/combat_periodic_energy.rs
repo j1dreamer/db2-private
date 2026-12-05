@@ -41,6 +41,19 @@ impl PeriodicEnergy {
         entities: &mut Vec<Value>,
         auto: bool,
     ) -> Result<Vec<Value>, PeriodicEnergyError> {
+        self.tick_with(entities, auto, |_, _| Err(PeriodicEnergyError::Invalid))
+    }
+    /// The callback clears control effects at the exact point requested by MP
+    /// recovery, before subsequent skills and team members are processed.
+    pub fn tick_with<F>(
+        &mut self,
+        entities: &mut Vec<Value>,
+        auto: bool,
+        mut clear_control: F,
+    ) -> Result<Vec<Value>, PeriodicEnergyError>
+    where
+        F: FnMut(&mut Vec<Value>, &Value) -> Result<(), PeriodicEnergyError>,
+    {
         let mut schedule = self.schedule.clone();
         if !schedule.tick() {
             return Ok(Vec::new());
@@ -93,8 +106,7 @@ impl PeriodicEnergy {
                     ev.as_array_mut().ok_or(PeriodicEnergyError::Invalid)?.pop();
                 }
                 if ev[0] == "autoClearControl" {
-                    // Clearing control buffs needs the complete effect dispatcher.
-                    return Err(PeriodicEnergyError::Invalid);
+                    clear_control(&mut copy, id)?;
                 }
                 if ev[0] == "setCurSkill" {
                     copy[matches[0]]["curSkillId"] = ev[1].clone();

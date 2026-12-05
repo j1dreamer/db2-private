@@ -212,6 +212,33 @@ impl StatusEffects {
     pub fn snapshot(&self) -> Value {
         json!(self.buffs.iter().filter(|b|b.active).map(|b|json!({"id":b.id,"effect":b.effect,"status":b.status,"interval":b.interval,"timeout":b.data["timeout"]})).collect::<Vec<_>>())
     }
+    /// Mirrors removeAllEffectBuff: clear each effect, then delete its group,
+    /// even when a permanent buff's clear callback did not run.
+    pub fn clear_group(
+        &mut self,
+        c: &mut Value,
+        effect: &str,
+        events: &mut Vec<Value>,
+    ) -> Result<(), StatusError> {
+        let ids: Vec<u64> = self
+            .buffs
+            .iter()
+            .filter(|b| b.active && b.effect == effect)
+            .map(|b| b.id)
+            .collect();
+        for id in &ids {
+            self.clear(c, *id, events)?;
+        }
+        for buff in self
+            .buffs
+            .iter_mut()
+            .filter(|b| b.active && b.effect == effect)
+        {
+            buff.active = false;
+        }
+        self.effect_order.retain(|name| name != effect);
+        Ok(())
+    }
     /// Match the game's getBuffBy order: effect groups in insertion order,
     /// then buff IDs within each group. Empty groups disappear from the game.
     pub fn find_by(&self, field: &str, value: &Value) -> Result<Vec<u64>, StatusError> {

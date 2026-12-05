@@ -37,6 +37,14 @@ fn contains(snapshot: Option<Value>, effect: &Value) -> bool {
         .is_some_and(|a| a.iter().any(|v| v["effect"] == *effect))
 }
 impl BuffBattle {
+    pub const AUTO_CLEAR_EFFECTS: [&'static str; 6] = [
+        "damageInterrupted",
+        "dizziness",
+        "dizziness_1",
+        "unAction",
+        "drag",
+        "terror",
+    ];
     pub fn new() -> Self {
         Self {
             status: HashMap::new(),
@@ -207,6 +215,42 @@ impl BuffBattle {
         }
         entries.sort_by_key(|entry| entry["id"].as_u64().unwrap_or(0));
         entries
+    }
+    /// Clear supported control groups and return timer cancellations. Other
+    /// effect families or side-effect callbacks must be handled by the full engine.
+    pub fn clear_auto_control(
+        &mut self,
+        entities: &mut Vec<Value>,
+        owner: i64,
+    ) -> Result<Vec<Value>, BuffBattleError> {
+        let i = idx(entities, owner)?;
+        if self.numeric.get(&owner).is_some_and(|effects| {
+            Self::AUTO_CLEAR_EFFECTS
+                .iter()
+                .any(|name| contains(Some(effects.snapshot()), &json!(name)))
+        }) {
+            return Err(BuffBattleError::Unsupported);
+        }
+        let mut state = self.clone();
+        let mut copy = entities.clone();
+        let mut events = Vec::new();
+        if let Some(effects) = state.status.get_mut(&owner) {
+            for name in Self::AUTO_CLEAR_EFFECTS {
+                let mut actions = Vec::new();
+                effects
+                    .clear_group(&mut copy[i], name, &mut actions)
+                    .map_err(|_| BuffBattleError::Effect)?;
+                for action in actions {
+                    if action[0] != "clearTimeout" {
+                        return Err(BuffBattleError::Unsupported);
+                    }
+                    events.push(json!([owner, 1, action]));
+                }
+            }
+        }
+        *self = state;
+        *entities = copy;
+        Ok(events)
     }
 }
 #[cfg(test)]

@@ -257,10 +257,38 @@ impl BuffRuntime {
                         callbacks.insert(timer, Callback::Periodic(buff));
                     }
                     Callback::Periodic(buff) => {
+                        let blocked: std::collections::HashSet<i64> = periodic
+                            .values()
+                            .filter(|p| BuffBattle::AUTO_CLEAR_EFFECTS.contains(&p.name.as_str()))
+                            .map(|p| p.owner)
+                            .collect();
                         let entry = periodic.get_mut(&buff).ok_or(SchedulerError::Invalid)?;
                         let actions = entry
                             .effect
-                            .tick(&mut copy, auto)
+                            .tick_with(&mut copy, auto, |actors, id| {
+                                let owner = id.as_i64().ok_or(
+                                    crate::combat_periodic_energy::PeriodicEnergyError::Invalid,
+                                )?;
+                                if blocked.contains(&owner) {
+                                    return Err(
+                                        crate::combat_periodic_energy::PeriodicEnergyError::Invalid,
+                                    );
+                                }
+                                let cancellations =
+                                    battle.clear_auto_control(actors, owner).map_err(|_| {
+                                        crate::combat_periodic_energy::PeriodicEnergyError::Invalid
+                                    })?;
+                                for cancellation in cancellations {
+                                    let timer = cancellation[2][1].as_u64().ok_or(
+                                        crate::combat_periodic_energy::PeriodicEnergyError::Invalid,
+                                    )?;
+                                    if let Some(global) = local.remove(&(owner, 1, timer)) {
+                                        scheduler.cancel(global);
+                                        callbacks.remove(&global);
+                                    }
+                                }
+                                Ok(())
+                            })
                             .map_err(|_| SchedulerError::Invalid)?;
                         fired.push(json!([entry.owner, 3, buff]));
                         for action in actions {
