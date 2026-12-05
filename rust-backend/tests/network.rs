@@ -49,6 +49,7 @@ async fn authenticated_connector_and_unported_route_fail_closed() {
                 evolution: None,
                 gear: None,
                 player_ops: None,
+                combat_inputs: None,
                 friendships: None,
             }),
         )
