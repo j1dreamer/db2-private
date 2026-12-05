@@ -5,7 +5,7 @@ r=random.Random(290);cases=[];here=Path(__file__).resolve().parent;root=Path(sys
 for i in range(2000):
  defs=[]
  for j in range(r.randint(0,7)):
-  d={'kindId':j+10,'effectId':j+100,'extra':{'hitRate':r.choice([0,.3,.8])},'isAttacker':r.choice([True,False])}
+  d={'kindId':j+10,'effectId':j+100,'extra':{'hitRate':r.choice([0,.3,.8])},'isAttacker':r.choice([True,False,0,1])}
   if j%2:d['hitRate']=r.choice([0,.1,.9])
   if j%3:d['wordId']=j+200
   defs.append(d)

@@ -12,7 +12,13 @@ fn num(v: &Value, key: &str) -> Result<f64, SpecialError> {
         .ok_or(SpecialError::Invalid)
 }
 fn flag(v: &Value, key: &str) -> bool {
-    v[key].as_bool().unwrap_or(false)
+    match &v[key] {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Number(value) => value.as_f64().is_some_and(|n| n != 0.0),
+        Value::String(value) => !value.is_empty(),
+        _ => true,
+    }
 }
 /// Returns the commands emitted when the effect is applied; expiry is explicit.
 pub fn apply(

@@ -5,6 +5,38 @@ use serde_json::{json, Map, Value};
 pub enum ActivateError {
     Invalid,
 }
+fn truth(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Number(value) => value.as_f64().is_some_and(|n| n != 0.0),
+        Value::String(value) => !value.is_empty(),
+        _ => true,
+    }
+}
+/// Resolve numeric buff IDs against the shipped buff table, preserving inline
+/// definitions and order. Reject missing or ambiguous IDs before activation.
+pub fn resolve_definitions(
+    entries: &[Value],
+    table: &[Value],
+) -> Result<Vec<Value>, ActivateError> {
+    let mut out = Vec::with_capacity(entries.len());
+    for entry in entries {
+        if entry.is_number() {
+            let mut found = table.iter().filter(|row| row["kindId"] == *entry);
+            let row = found.next().ok_or(ActivateError::Invalid)?;
+            if found.next().is_some() {
+                return Err(ActivateError::Invalid);
+            }
+            out.push(row.clone());
+        } else if entry.is_object() {
+            out.push(entry.clone());
+        } else {
+            return Err(ActivateError::Invalid);
+        }
+    }
+    Ok(out)
+}
 /// Buff definitions have already been resolved from the game tables. A roll is
 /// consumed only when the buff's hit rate is positive. IDs include missed buffs.
 /// This batch helper assumes buff callbacks do not consume intervening random
@@ -50,7 +82,7 @@ pub fn plan(
             true
         };
         if hit_success {
-            if data["isAttacker"] == true {
+            if truth(&data["isAttacker"]) {
                 recipient = attacker["entityId"].clone()
             }
             let key = match &recipient {
@@ -227,5 +259,36 @@ mod sequence_tests {
         assert!(s.step(None).is_err());
         assert!(!s.is_done());
         assert!(s.step(Some(0.1)).unwrap().is_some());
+    }
+}
+#[cfg(test)]
+mod table_tests {
+    use super::*;
+    #[test]
+    fn shipped_numeric_attacker_flags_and_table_ids_work() {
+        let table = crate::catalog::table(std::path::Path::new("../tables"), "buff").unwrap();
+        let row = table.iter().find(|v| v["isAttacker"] == 1).unwrap();
+        let id = row["kindId"].clone();
+        let resolved = resolve_definitions(&[id.clone()], &table).unwrap();
+        assert_eq!(resolved[0]["kindId"], id);
+        let out = plan(
+            &json!({"entityId":1}),
+            &json!({"entityId":2}),
+            &resolved,
+            &json!({}),
+            &json!(1),
+            1,
+            &[0.0],
+        )
+        .unwrap();
+        assert_eq!(out["recipient"], 2);
+    }
+    #[test]
+    fn unknown_or_duplicate_definitions_fail() {
+        let entries = vec![json!(9)];
+        assert!(resolve_definitions(&entries, &[]).is_err());
+        assert!(
+            resolve_definitions(&entries, &[json!({"kindId":9}), json!({"kindId":9})]).is_err()
+        );
     }
 }
