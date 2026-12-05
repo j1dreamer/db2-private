@@ -73,10 +73,13 @@ def goods(store=None):
  return result
 
 def exchanges(store=None):
- from .commerce import EXCHANGES
+ from .commerce import EXCHANGES,DRAGON_RESOURCE_OFFERS
  edits=liveops.record(store,KEY+'exchanges',{})
  result={k:{**copy.deepcopy(v),**edits.get(k,{})}for k,v in EXCHANGES.items()}
  result['exchange']['enabled']=False
+ # Add new coin offers once even when an older catalog was saved via the web.
+ coin_rows=result['privateTicketExchange']['list'];coin_ids={r['id'] for r in coin_rows}
+ coin_rows.extend(copy.deepcopy(r) for r in DRAGON_RESOURCE_OFFERS if r['id'] not in coin_ids)
  # Upgrade the old four-letter recipe and add the two missing voucher recipes
  # without replacing unrelated administrator-defined exchange entries.
  resource=result['privateResourceExchange']['list'];defaults=EXCHANGES['privateResourceExchange']['list']

@@ -21,10 +21,22 @@ GOODS={
 CARDS={901:('weekCardExpire','isWeekCard',7,25),902:('monthCardExpire','isMonthCard',30,50),903:('bigMonthCardExpire','isBigMonthCard',30,100),904:('yearCardExpire','isYearCard',365,150)}
 for ident,(field,flag,days,daily)in CARDS.items():GOODS[ident]={'name':'Thẻ Gem riêng · '+str(days)+' ngày','cost':days*daily,'point':days*daily,'rewards':'102x1','limit':1}
 
+# Independent weekly offers paid with Xu Rồng Thần (121).
+DRAGON_RESOURCE_OFFERS=[
+ {'id':90090,'getDesc':'86x100','needDesc':'121x60','maxBuyTimes':10},
+ {'id':90091,'getDesc':'87x100','needDesc':'121x50','maxBuyTimes':10},
+ {'id':90092,'getDesc':'352x1','needDesc':'121x20','maxBuyTimes':10},
+ {'id':90093,'getDesc':'85x1','needDesc':'121x60','maxBuyTimes':5},
+ {'id':90094,'getDesc':'60007x200','needDesc':'121x10','maxBuyTimes':100},
+ {'id':90095,'getDesc':'60004x1','needDesc':'121x100','maxBuyTimes':5},
+ {'id':90096,'getDesc':'60003x1','needDesc':'121x30','maxBuyTimes':5},
+ {'id':90097,'getDesc':'731x1','needDesc':'121x40','maxBuyTimes':5},
+ {'id':90098,'getDesc':'351_id_90000010x1','needDesc':'121x20','maxBuyTimes':10},
+]
 EXCHANGES={
  'exchange':{'moneyId':113,'list':[{'id':1,'entityId':20001,'count':5,'price':1,'maxBuyTimes':10,'extra':{}}]},
  'exchange2':{'list':[{'id':1,'getDesc':'120x1','needDesc':'119x5','maxBuyTimes':1}]},
- 'privateTicketExchange':{'name':'Đổi vé quay','limitPeriod':'weekly','list':[{'id':90000+i,'getDesc':str(item)+'x'+str(count),'needDesc':'121x'+str(price),'maxBuyTimes':limit} for i,(item,count,price,limit) in enumerate(((119,10,10,100),(120,10,10,100),(91,10,10,100),(92,10,10,100),(61003,10,10,100)),1)]},
+ 'privateTicketExchange':{'name':'Đổi vé quay','limitPeriod':'weekly','list':[{'id':90000+i,'getDesc':str(item)+'x'+str(count),'needDesc':'121x'+str(price),'maxBuyTimes':limit} for i,(item,count,price,limit) in enumerate(((119,10,10,100),(120,10,10,100),(91,10,10,100),(92,10,10,100),(61003,10,10,100)),1)]+copy.deepcopy(DRAGON_RESOURCE_OFFERS)},
  'privateResourceExchange':{'name':'Đổi tài nguyên','limitPeriod':'weekly','list':[{'id':90100+i,'getDesc':str(item)+'x'+str(count),'needDesc':'124x'+str(price),'maxBuyTimes':limit} for i,(item,count,price,limit) in enumerate(((20001,100,5,100),(21001,100,5,100),(61001,100,10,100),(354,10,10,100),(39,10,20,100)),1)]+[{'id':90150,'getDesc':'2x1000','needDesc':'125x1,145x1,151x1','maxBuyTimes':25},{'id':90151,'getDesc':'1x1000','needDesc':'157x1','maxBuyTimes':25},{'id':90152,'getDesc':'2x1000','needDesc':'1x2500','maxBuyTimes':100}]},
  'exchange4':{'moneyId':105,'list':[{'id':1,'entityId':23001,'count':10,'price':100,'maxBuyTimes':5,'extra':{}}]},
  'spWishExchange':{'moneyId':116,'list':[{'id':1,'entityId':120,'count':1,'price':100,'maxBuyTimes':3,'extra':{}}]},
