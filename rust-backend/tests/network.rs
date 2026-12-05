@@ -40,6 +40,7 @@ async fn authenticated_connector_and_unported_route_fail_closed() {
                 claims: None,
                 drops: None,
                 crafting: None,
+                ships: None,
             }),
         )
         .await

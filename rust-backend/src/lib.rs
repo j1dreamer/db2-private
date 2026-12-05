@@ -12,6 +12,7 @@ pub mod item_use;
 pub mod network;
 pub mod progression;
 pub mod rewards;
+pub mod ship_upgrade;
 pub mod state;
 pub mod storage;
 pub mod task_claim;

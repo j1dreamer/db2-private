@@ -28,6 +28,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             database: canonical,
             host: local.ip().to_string(),
             port: local.port(),
+            ships: std::env::var("DB2_RUST_TEST_TABLES")
+                .ok()
+                .and_then(|p| {
+                    db2_protocol::ship_upgrade::ShipProgress::load(std::path::Path::new(&p)).ok()
+                })
+                .map(std::sync::Arc::new),
             crafting: std::env::var("DB2_RUST_TEST_TABLES")
                 .ok()
                 .and_then(|p| db2_protocol::crafting::Crafting::load(std::path::Path::new(&p)).ok())

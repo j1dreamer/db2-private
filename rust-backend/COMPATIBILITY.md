@@ -22,7 +22,8 @@ bulk box opening and honour rewards are also connected to the harness.
 Artifact and fruit star upgrades and rate boosts are connected in the harness,
 with resource consumption and the 100% rate cap checked in one transaction.
 Hero, stone, artifact, fruit, and ship fragment composition are also available
-in the harness with the corresponding task counters.
+in the harness with the corresponding task counters. Ship level, star and skill
+upgrades are supported in the harness.
 Other profile refreshes, offline automation, and other inventory operations are
 not ported, so these test RPCs are not production-ready.
 

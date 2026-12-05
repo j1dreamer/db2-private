@@ -103,7 +103,7 @@ impl Entities {
         &self.constants
     }
 }
-fn ship_attrs(item: &mut Value, row: &Value) -> Result<(), GrantError> {
+pub(crate) fn ship_attrs(item: &mut Value, row: &Value) -> Result<(), GrantError> {
     let star = item["star"].as_i64().ok_or(GrantError::InvalidProfile)?;
     let level = item["level"].as_i64().ok_or(GrantError::InvalidProfile)?;
     let skill = item["skillLevel"]

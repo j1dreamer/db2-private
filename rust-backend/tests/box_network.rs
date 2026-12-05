@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! Local prototype only: validates socket deduplication and transactional persistence.
 use db2_protocol::{
     auth::AccountStore,
@@ -6,6 +7,7 @@ use db2_protocol::{
     network::{router, AppState},
     package, packages,
     rewards::Rewards,
+    ship_upgrade::ShipProgress,
     task_claim::Claims,
     tasks::Tasks,
 };
@@ -33,7 +35,7 @@ async fn recv(
 async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("game.sqlite3");
-    let profile = json!({"id":1,"serverId":1,"guildId":0,"honourPoint":20,"honourReceivedMap":{},"extra":{},"level":1,"power":0,"vip":{"level":0},"smapStarMap":{},"task":{"daily":{},"main":{},"achievement":{},"dailyActivePoint":40,"weeklyActivePoint":0,"achievementPoint":0,"receivedPointMap":{"daily":{},"weekly":{}}},"actionPoint":60,"skillPoint":10,"timesMaxMap":{"actionPoint":60,"skillPoint":10},"nextRecoverTimeMap":{"actionPoint":0,"skillPoint":0},"coin":10,"gem":5000,"costGem":0,"bag":{"lastIdx":7,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"},"2":{"idx":2,"kindId":21003,"count":1},"3":{"idx":3,"kindId":351,"count":1,"dropListDesc":"101x3"},"4":{"idx":4,"kindId":351,"count":1,"dropListDesc":"121x1","selectCount":1},"5":{"idx":5,"kindId":70101,"count":1,"star":1,"increaseTimes":0},"6":{"idx":6,"kindId":80101,"count":100},"7":{"idx":7,"kindId":50010,"count":50}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
+    let profile = json!({"id":1,"serverId":1,"guildId":0,"honourPoint":20,"honourReceivedMap":{},"extra":{},"level":1,"power":0,"vip":{"level":0},"smapStarMap":{},"task":{"daily":{},"main":{},"achievement":{},"dailyActivePoint":40,"weeklyActivePoint":0,"achievementPoint":0,"receivedPointMap":{"daily":{},"weekly":{}}},"actionPoint":60,"skillPoint":10,"timesMaxMap":{"actionPoint":60,"skillPoint":10},"nextRecoverTimeMap":{"actionPoint":0,"skillPoint":0},"coin":10,"gem":5000,"costGem":0,"bag":{"lastIdx":9,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"},"2":{"idx":2,"kindId":21003,"count":1},"3":{"idx":3,"kindId":351,"count":1,"dropListDesc":"101x3"},"4":{"idx":4,"kindId":351,"count":1,"dropListDesc":"121x1","selectCount":1},"5":{"idx":5,"kindId":70101,"count":1,"star":1,"increaseTimes":0},"6":{"idx":6,"kindId":80101,"count":100},"7":{"idx":7,"kindId":50010,"count":50},"8":{"idx":8,"kindId":902,"count":1,"level":1,"star":1,"skillLevel":1,"experience":0,"nextLevelExp":100,"attr":{"hp":40,"atk":0,"def":0,"mdef":0},"power":34},"9":{"idx":9,"kindId":108,"count":200}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
     {
         let db = Connection::open(&path).unwrap();
         db.execute_batch("CREATE TABLE accounts(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password TEXT NOT NULL);CREATE TABLE sessions(token TEXT PRIMARY KEY,account INTEGER,expires INTEGER NOT NULL);CREATE TABLE players(id INTEGER PRIMARY KEY,account INTEGER UNIQUE,data TEXT NOT NULL);CREATE TABLE event_metrics(player INTEGER,metric TEXT,amount INTEGER,created INTEGER);CREATE TABLE audit(id INTEGER PRIMARY KEY,created INTEGER,action TEXT,detail TEXT);CREATE TABLE task_counters(player INTEGER,name TEXT,period TEXT,value INTEGER,PRIMARY KEY(player,name,period));CREATE TABLE chat_messages(id INTEGER PRIMARY KEY,kind INTEGER,scope INTEGER,data TEXT);CREATE TABLE task_claims(player INTEGER,task INTEGER,period TEXT,PRIMARY KEY(player,task,period));CREATE TABLE ops_records(key TEXT PRIMARY KEY,data TEXT,version INTEGER,updated INTEGER);").unwrap();
@@ -63,6 +65,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let claims = Arc::new(Claims::load(&tables).unwrap());
     let drops = Arc::new(DropTables::load(&tables).unwrap());
     let crafting = Arc::new(Crafting::load(&tables).unwrap());
+    let ships = Arc::new(ShipProgress::load(&tables).unwrap());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let dbpath = path.clone();
@@ -78,6 +81,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
                 claims: Some(claims),
                 drops: Some(drops),
                 crafting: Some(crafting),
+                ships: Some(ships),
             }),
         )
         .await
@@ -280,6 +284,19 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            19,
+            "logic.bagHandler.addShipExperience",
+            json!({"bagIndex":8,"experience":100}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let ship = recv(&mut ws).await;
+    assert_eq!(ship["code"], 200);
+    assert_eq!(ship["bag"]["items"]["8"]["level"], 2);
     let db = Connection::open(&path).unwrap();
     let stored: String = db
         .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
@@ -288,6 +305,17 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(stored["coin"], 1_465_018);
     assert_eq!(stored["team"]["roles"]["1"]["kindId"], 100102);
     assert_eq!(stored["bag"]["items"]["7"]["count"], 20);
+    assert_eq!(stored["bag"]["items"]["8"]["level"], 2);
+    assert_eq!(stored["bag"]["items"]["9"]["count"], 100);
+    assert_eq!(
+        db.query_row(
+            "SELECT value FROM task_counters WHERE name='dailyAddShipExpTimes'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
     assert_eq!(stored["honourReceivedMap"]["1"], true);
     assert!(stored["bag"]["items"].get("4").is_some());
     assert_eq!(stored["actionPoint"], 120);
@@ -313,7 +341,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(
         db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        9
+        10
     );
     assert_eq!(
         db.query_row("SELECT value FROM task_counters", [], |r| r
