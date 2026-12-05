@@ -99,6 +99,9 @@ impl Entities {
     pub fn get(&self, kind: i64) -> Result<&Value, GrantError> {
         self.rows.get(&kind).ok_or(GrantError::MissingEntity)
     }
+    pub fn constants(&self) -> &Value {
+        &self.constants
+    }
 }
 fn ship_attrs(item: &mut Value, row: &Value) -> Result<(), GrantError> {
     let star = item["star"].as_i64().ok_or(GrantError::InvalidProfile)?;

@@ -1,5 +1,5 @@
-//! Atomic, partial reward grants. Hero acquisition requires the progression port
-//! and is rejected; no result is committed when any grant is unsupported.
+//! Atomic reward grants, including owned hero conversion into fragments.
+//! Acquiring a new hero still requires progression and fails closed.
 use crate::{
     catalog::{self, CatalogError},
     inventory,
@@ -31,6 +31,7 @@ pub struct Rewards {
     pub entities: Entities,
     experience: HashMap<i64, Value>,
     vip: HashMap<i64, Value>,
+    souls: HashMap<i64, i64>,
 }
 impl Rewards {
     pub fn load(root: &Path) -> Result<Self, RewardError> {
@@ -43,6 +44,15 @@ impl Rewards {
             entities: Entities::load(root)?,
             experience: by_level(catalog::table(root, "experience")?)?,
             vip: by_level(catalog::table(root, "vip")?)?,
+            souls: catalog::table(root, "soul")?
+                .into_iter()
+                .map(|r| {
+                    Ok((
+                        r["classId"].as_i64().ok_or(RewardError::InvalidProfile)?,
+                        r["kindId"].as_i64().ok_or(RewardError::InvalidProfile)?,
+                    ))
+                })
+                .collect::<Result<_, RewardError>>()?,
         })
     }
     /// All rewards either succeed together or leave the input unchanged.
@@ -55,12 +65,13 @@ impl Rewards {
         let mut copy = player.clone();
         let mut total = Map::new();
         for reward in rewards {
-            let (key, count) = self.add_one(&mut copy, reward, now_ms)?;
-            let old = total.get(&key).and_then(Value::as_i64).unwrap_or(0);
-            total.insert(
-                key,
-                json!(old.checked_add(count).ok_or(RewardError::Overflow)?),
-            );
+            if let Some((key, count)) = self.add_one(&mut copy, reward, now_ms)? {
+                let old = total.get(&key).and_then(Value::as_i64).unwrap_or(0);
+                total.insert(
+                    key,
+                    json!(old.checked_add(count).ok_or(RewardError::Overflow)?),
+                );
+            }
         }
         *player = copy;
         Ok(Value::Object(total))
@@ -70,7 +81,7 @@ impl Rewards {
         p: &mut Value,
         reward: &Value,
         now: i64,
-    ) -> Result<(String, i64), RewardError> {
+    ) -> Result<Option<(String, i64)>, RewardError> {
         let id = reward["entityId"]
             .as_i64()
             .ok_or(RewardError::InvalidReward)?;
@@ -126,7 +137,54 @@ impl Rewards {
             }
             _ => {
                 if self.entities.get(id)?["type"] == "role" {
-                    return Err(RewardError::UnsupportedRole);
+                    if count != 1 {
+                        return Err(RewardError::InvalidReward);
+                    }
+                    let class = self.entities.get(id)?["classId"]
+                        .as_i64()
+                        .ok_or(RewardError::InvalidProfile)?;
+                    let roles = p
+                        .pointer("/team/roles")
+                        .and_then(Value::as_object)
+                        .ok_or(RewardError::InvalidProfile)?;
+                    let mut owned = false;
+                    for role in roles.values() {
+                        let k = role["kindId"].as_i64().ok_or(RewardError::InvalidProfile)?;
+                        if self.entities.get(k)?["classId"].as_i64() == Some(class) {
+                            owned = true;
+                            break;
+                        }
+                    }
+                    if !owned {
+                        return Err(RewardError::UnsupportedRole);
+                    }
+                    let star = extra
+                        .get("star")
+                        .map_or(Some(1), Value::as_i64)
+                        .ok_or(RewardError::InvalidReward)?;
+                    let values = self
+                        .entities
+                        .constants()
+                        .pointer("/server/ROLE/CONSTS/EQUIVALENT_SOULS")
+                        .and_then(Value::as_array)
+                        .ok_or(RewardError::InvalidProfile)?;
+                    let amount = if star >= 0 {
+                        values
+                            .get(star as usize)
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0)
+                    } else {
+                        0
+                    };
+                    if amount == 0 {
+                        return Ok(None);
+                    }
+                    let soul = *self.souls.get(&class).ok_or(RewardError::InvalidProfile)?;
+                    return self.add_one(
+                        p,
+                        &json!({"entityId":soul,"count":amount,"extra":{}}),
+                        now,
+                    );
                 }
                 inventory_grant::insert(&self.entities, p, id, count, &extra, now)?;
                 if id == 1 || id == 2 {
@@ -147,7 +205,7 @@ impl Rewards {
                 }
             }
         }
-        Ok((key, count))
+        Ok(Some((key, count)))
     }
     fn experience(&self, p: &mut Value, amount: i64) -> Result<(), RewardError> {
         let mut level = p["level"].as_i64().ok_or(RewardError::InvalidProfile)?;
