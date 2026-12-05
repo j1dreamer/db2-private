@@ -77,6 +77,38 @@ pub fn apply(
             ]));
         }
         "useSkill" => out.push(json!(["setCurSkill", e["skillId"]])),
+        "keepHpRateDmg" => {
+            let hp = num(&t, "hp")?;
+            let max = num(&t, "maxHp")?;
+            if max == 0.0 {
+                return Err(SpecialError::Invalid);
+            }
+            let threshold =
+                num(e, "hpRate")? + e["growth"].as_f64().unwrap_or(0.0) * num(data, "skillLevel")?;
+            if hp / max > threshold {
+                out.push(json!([
+                    "targetReduceHp",
+                    hp - max * threshold,
+                    true,
+                    true,
+                    data["skillData"],
+                    a["entityId"]
+                ]));
+            }
+        }
+        "hpExchange" => {
+            let diff = num(&t, "hp")? - num(&a, "hp")?;
+            let amount = if diff > 0.0 { diff } else { 1.0 };
+            out.push(json!(["attackerRecoverHp", amount, true, true]));
+            out.push(json!([
+                "targetReduceHp",
+                amount,
+                true,
+                true,
+                data["skillData"],
+                a["entityId"]
+            ]));
+        }
         "unlockSkills" => {
             let skills = e["skillIds"].as_array().ok_or(SpecialError::Invalid)?;
             let level = data["skillLevel"].as_f64().ok_or(SpecialError::Invalid)?;
