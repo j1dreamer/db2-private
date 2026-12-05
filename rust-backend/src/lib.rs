@@ -310,3 +310,7 @@ pub mod custom_events;
 pub mod activity_icons;
 
 pub mod star_score;
+
+pub mod recruit_reference;
+
+pub mod recruit_progress;

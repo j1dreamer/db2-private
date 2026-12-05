@@ -1,0 +1,537 @@
+{
+  "scorePoint2": {
+    "pool": [
+      {
+        "entityId": 351,
+        "count": 1,
+        "extra": {
+          "id": 90000030
+        },
+        "weight": 10
+      },
+      {
+        "entityId": 50600,
+        "count": 20,
+        "extra": {},
+        "weight": 40
+      },
+      {
+        "entityId": 50600,
+        "count": 10,
+        "extra": {},
+        "weight": 100
+      },
+      {
+        "entityId": 39,
+        "count": 2,
+        "extra": {},
+        "weight": 130
+      },
+      {
+        "entityId": 91,
+        "count": 1,
+        "extra": {},
+        "weight": 1000
+      },
+      {
+        "entityId": 325,
+        "count": 1,
+        "extra": {},
+        "weight": 500
+      },
+      {
+        "entityId": 39,
+        "count": 1,
+        "extra": {},
+        "weight": 300
+      },
+      {
+        "entityId": 354,
+        "count": 5,
+        "extra": {},
+        "weight": 900
+      },
+      {
+        "entityId": 354,
+        "count": 1,
+        "extra": {},
+        "weight": 1800
+      },
+      {
+        "entityId": 50670,
+        "count": 10,
+        "extra": {},
+        "weight": 1300
+      },
+      {
+        "entityId": 50680,
+        "count": 10,
+        "extra": {},
+        "weight": 1300
+      },
+      {
+        "entityId": 50320,
+        "count": 10,
+        "extra": {},
+        "weight": 1300
+      },
+      {
+        "entityId": 50280,
+        "count": 10,
+        "extra": {},
+        "weight": 1300
+      }
+    ],
+    "ranking": [
+      {
+        "rankBegin": 1,
+        "rankEnd": 1,
+        "limit": 3000,
+        "rewards": [
+          {
+            "entityId": 351,
+            "count": 3,
+            "extra": {
+              "id": 90000030
+            }
+          },
+          {
+            "entityId": 354,
+            "count": 800,
+            "extra": {}
+          },
+          {
+            "entityId": 39,
+            "count": 100,
+            "extra": {}
+          }
+        ]
+      },
+      {
+        "rankBegin": 2,
+        "rankEnd": 2,
+        "limit": 2500,
+        "rewards": [
+          {
+            "entityId": 351,
+            "count": 2,
+            "extra": {
+              "id": 90000030
+            }
+          },
+          {
+            "entityId": 354,
+            "count": 600,
+            "extra": {}
+          },
+          {
+            "entityId": 39,
+            "count": 80,
+            "extra": {}
+          }
+        ]
+      },
+      {
+        "rankBegin": 3,
+        "rankEnd": 3,
+        "limit": 2000,
+        "rewards": [
+          {
+            "entityId": 351,
+            "count": 2,
+            "extra": {
+              "id": 90000030
+            }
+          },
+          {
+            "entityId": 354,
+            "count": 300,
+            "extra": {}
+          },
+          {
+            "entityId": 39,
+            "count": 60,
+            "extra": {}
+          }
+        ]
+      }
+    ],
+    "milestones": [
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000010
+          }
+        },
+        {
+          "entityId": 91,
+          "count": 1,
+          "extra": {}
+        }
+      ],
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000010
+          }
+        },
+        {
+          "entityId": 91,
+          "count": 3,
+          "extra": {}
+        }
+      ],
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000010
+          }
+        },
+        {
+          "entityId": 91,
+          "count": 5,
+          "extra": {}
+        }
+      ],
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000010
+          }
+        },
+        {
+          "entityId": 91,
+          "count": 10,
+          "extra": {}
+        }
+      ],
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000020
+          }
+        },
+        {
+          "entityId": 91,
+          "count": 20,
+          "extra": {}
+        }
+      ],
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000020
+          }
+        },
+        {
+          "entityId": 91,
+          "count": 50,
+          "extra": {}
+        }
+      ],
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000030
+          }
+        },
+        {
+          "entityId": 91,
+          "count": 100,
+          "extra": {}
+        }
+      ],
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000030
+          }
+        },
+        {
+          "entityId": 91,
+          "count": 200,
+          "extra": {}
+        }
+      ]
+    ],
+    "scores": [
+      100,
+      300,
+      500,
+      1000,
+      2000,
+      5000,
+      10000,
+      20000
+    ]
+  },
+  "scorePoint3": {
+    "pool": [
+      {
+        "entityId": 82501,
+        "count": 5,
+        "extra": {},
+        "weight": 1
+      },
+      {
+        "entityId": 82601,
+        "count": 5,
+        "extra": {},
+        "weight": 1
+      },
+      {
+        "entityId": 82302,
+        "count": 5,
+        "extra": {},
+        "weight": 1
+      },
+      {
+        "entityId": 81202,
+        "count": 5,
+        "extra": {},
+        "weight": 1
+      },
+      {
+        "entityId": 80803,
+        "count": 5,
+        "extra": {},
+        "weight": 1
+      },
+      {
+        "entityId": 81602,
+        "count": 5,
+        "extra": {},
+        "weight": 1
+      },
+      {
+        "entityId": 80401,
+        "count": 5,
+        "extra": {},
+        "weight": 1
+      },
+      {
+        "entityId": 81701,
+        "count": 5,
+        "extra": {},
+        "weight": 1
+      },
+      {
+        "entityId": 80704,
+        "count": 5,
+        "extra": {},
+        "weight": 1
+      },
+      {
+        "entityId": 80302,
+        "count": 5,
+        "extra": {},
+        "weight": 1
+      }
+    ],
+    "ranking": [
+      {
+        "rankBegin": 1,
+        "rankEnd": 1,
+        "limit": 3000,
+        "rewards": [
+          {
+            "entityId": 351,
+            "count": 11,
+            "extra": {
+              "id": 90000010
+            }
+          },
+          {
+            "entityId": 351,
+            "count": 11,
+            "extra": {
+              "id": 90000020
+            }
+          }
+        ]
+      },
+      {
+        "rankBegin": 2,
+        "rankEnd": 2,
+        "limit": 2500,
+        "rewards": [
+          {
+            "entityId": 351,
+            "count": 9,
+            "extra": {
+              "id": 90000010
+            }
+          },
+          {
+            "entityId": 351,
+            "count": 9,
+            "extra": {
+              "id": 90000020
+            }
+          }
+        ]
+      },
+      {
+        "rankBegin": 3,
+        "rankEnd": 3,
+        "limit": 2000,
+        "rewards": [
+          {
+            "entityId": 351,
+            "count": 8,
+            "extra": {
+              "id": 90000010
+            }
+          },
+          {
+            "entityId": 351,
+            "count": 8,
+            "extra": {
+              "id": 90000020
+            }
+          }
+        ]
+      }
+    ],
+    "milestones": [
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000010
+          }
+        },
+        {
+          "entityId": 92,
+          "count": 1,
+          "extra": {}
+        }
+      ],
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000010
+          }
+        },
+        {
+          "entityId": 92,
+          "count": 3,
+          "extra": {}
+        }
+      ],
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000010
+          }
+        },
+        {
+          "entityId": 92,
+          "count": 5,
+          "extra": {}
+        }
+      ],
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000010
+          }
+        },
+        {
+          "entityId": 92,
+          "count": 10,
+          "extra": {}
+        }
+      ],
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000020
+          }
+        },
+        {
+          "entityId": 92,
+          "count": 20,
+          "extra": {}
+        }
+      ],
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000020
+          }
+        },
+        {
+          "entityId": 92,
+          "count": 50,
+          "extra": {}
+        }
+      ],
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000030
+          }
+        },
+        {
+          "entityId": 92,
+          "count": 100,
+          "extra": {}
+        }
+      ],
+      [
+        {
+          "entityId": 351,
+          "count": 1,
+          "extra": {
+            "id": 90000030
+          }
+        },
+        {
+          "entityId": 92,
+          "count": 200,
+          "extra": {}
+        }
+      ]
+    ],
+    "scores": [
+      100,
+      300,
+      500,
+      1000,
+      2000,
+      5000,
+      10000,
+      20000
+    ]
+  }
+}
