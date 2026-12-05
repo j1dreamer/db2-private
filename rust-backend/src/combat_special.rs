@@ -77,6 +77,35 @@ pub fn apply(
             ]));
         }
         "useSkill" => out.push(json!(["setCurSkill", e["skillId"]])),
+        "unlockSkills" => {
+            let skills = e["skillIds"].as_array().ok_or(SpecialError::Invalid)?;
+            let level = data["skillLevel"].as_f64().ok_or(SpecialError::Invalid)?;
+            for id in skills {
+                out.push(json!(["addFightSkills", [{"parentSkillId":data["skillData"]["kindId"],"kindId":id,"level":level}]]));
+                t["publicCoolDownTime"] = json!(0);
+            }
+            out.push(json!(["setCurSkill", skills.first()]));
+        }
+        "swap" => {
+            let tx = num(&t, "x")?;
+            let ty = num(&t, "y")?;
+            let ax = num(&a, "x")?;
+            let ay = num(&a, "y")?;
+            a["x"] = json!(tx);
+            a["y"] = json!(ty);
+            out.push(json!(["attackerPosition", tx, ty]));
+            a["swaped"] = json!(true);
+            t["x"] = json!(ax);
+            t["y"] = json!(ay);
+            out.push(json!(["targetPosition", ax, ay]));
+            if let Some(back) = e["backTime"]
+                .as_f64()
+                .filter(|v| *v != 0.0 && v.is_finite())
+            {
+                out.push(json!(["scheduleSwapBack", back * 1000.0, ax, ay]));
+            }
+            out.push(json!(["attackerTargetNearest"]));
+        }
         "unDizziness" | "unSilence" | "unConfused" => {
             let (key, name) = match effect {
                 "unDizziness" => ("unDizzinessRate", "dizziness"),
