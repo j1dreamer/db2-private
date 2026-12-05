@@ -320,3 +320,5 @@ pub mod recruit_settlement;
 pub mod recruit_backfill;
 
 pub mod dream_step;
+
+pub mod dream_rotation;

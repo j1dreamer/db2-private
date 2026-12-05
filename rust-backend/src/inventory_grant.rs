@@ -99,6 +99,9 @@ impl Entities {
     pub fn get(&self, kind: i64) -> Result<&Value, GrantError> {
         self.rows.get(&kind).ok_or(GrantError::MissingEntity)
     }
+    pub fn iter(&self) -> impl Iterator<Item = (&i64, &Value)> {
+        self.rows.iter()
+    }
     pub fn constants(&self) -> &Value {
         &self.constants
     }
