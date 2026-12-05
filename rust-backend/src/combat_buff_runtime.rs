@@ -775,17 +775,32 @@ impl BuffRuntime {
                             .expire(&mut copy, owner, kind, buff_id)
                             .map_err(|_| SchedulerError::Invalid)?;
                         for action in actions {
-                            if action[0] == "hpPct" {
-                                let entity = copy
-                                    .iter()
-                                    .find(|e| e["entityId"].as_i64() == Some(owner))
-                                    .ok_or(SchedulerError::Invalid)?;
+                            let entity = copy
+                                .iter()
+                                .find(|e| e["entityId"].as_i64() == Some(owner))
+                                .ok_or(SchedulerError::Invalid)?;
+                            let notification = match action[0].as_str() {
+                                Some("hpPct") => {
+                                    Some(json!(["hpPct", entity["hpPct"], entity["died"]]))
+                                }
+                                Some("setTargetNearest") => {
+                                    Some(json!(["setTargetNearest", entity["targetId"]]))
+                                }
+                                Some("setCurSkill") => Some(json!([
+                                    "setCurSkill",
+                                    entity["curSkillId"],
+                                    entity["isManual"]
+                                ])),
+                                Some("setTimeout" | "clearTimeout") => None,
+                                _ => return Err(SchedulerError::Invalid),
+                            };
+                            if let Some(notification) = notification {
                                 fired.push(json!([
                                     "effectAction",
                                     owner,
                                     kind,
                                     buff_id,
-                                    ["hpPct", entity["hpPct"], entity["died"]]
+                                    notification
                                 ]));
                             }
                         }
@@ -967,6 +982,53 @@ mod tests {
         assert_eq!(b.advance(&mut c, 0.5).unwrap(), vec![json!([1, 2, 1])]);
         assert_eq!(c[0]["atk"], 100.0);
         assert_eq!(b.timer_count(), 0);
+    }
+    #[test]
+    fn hp_expiry_returns_notification_with_final_state() {
+        let mut runtime = BuffRuntime::new();
+        let mut entities = vec![
+            json!({"entityId":1,"hp":500,"maxHp":1000,"hpPct":50,"died":false}),
+            json!({"entityId":2}),
+        ];
+        let mut effect = buff(1, 1);
+        effect["effect"] = json!("hpBuff");
+        effect["extra"] = json!({"symbol":"+","growth":0,"hp":100});
+        runtime
+            .activate(&mut entities, 1, 2, vec![effect], json!({}), json!(1), &[])
+            .unwrap();
+        assert_eq!(entities[0]["hpPct"], 60.0);
+        runtime.advance(&mut entities, 0.5).unwrap();
+        runtime.advance(&mut entities, 0.5).unwrap();
+        assert_eq!(
+            runtime.advance(&mut entities, 0.5).unwrap(),
+            vec![
+                json!(["effectAction", 1, 2, 1, ["hpPct", 50.0, false]]),
+                json!([1, 2, 1])
+            ]
+        );
+        assert_eq!(entities[0]["hpPct"], 50.0);
+    }
+    #[test]
+    fn silence_expiry_returns_skill_reset_notification() {
+        let mut runtime = BuffRuntime::new();
+        let mut entities = vec![
+            json!({"entityId":1,"curSkillId":0,"isManual":true}),
+            json!({"entityId":2}),
+        ];
+        let effect = json!({"type":1,"kindId":1,"effect":"silence","timeout":1,"overlapTimes":1,"extra":{"status":"silence"}});
+        runtime
+            .activate(&mut entities, 1, 2, vec![effect], json!({}), json!(1), &[])
+            .unwrap();
+        runtime.advance(&mut entities, 0.5).unwrap();
+        runtime.advance(&mut entities, 0.5).unwrap();
+        assert_eq!(
+            runtime.advance(&mut entities, 0.5).unwrap(),
+            vec![
+                json!(["effectAction", 1, 1, 1, ["setCurSkill", 0, false]]),
+                json!([1, 1, 1])
+            ]
+        );
+        assert_eq!(entities[0]["silence"], false);
     }
     #[test]
     fn replacing_overlapping_buff_cancels_old_timer() {
