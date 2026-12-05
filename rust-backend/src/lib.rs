@@ -4,6 +4,7 @@ pub mod artifact_upgrade;
 pub mod auth;
 pub mod boxes;
 pub mod catalog;
+pub mod crafting;
 pub mod drops;
 pub mod inventory;
 pub mod inventory_grant;
