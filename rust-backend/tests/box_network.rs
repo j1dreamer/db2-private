@@ -1796,7 +1796,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
     db.execute(
-        "INSERT INTO ops_records VALUES('activity:dream',?1,1,0)",
+        "INSERT INTO ops_records VALUES('activity:dream',?1,1,0) ON CONFLICT(key) DO UPDATE SET data=excluded.data",
         [json!({"enabled":false}).to_string()],
     )
     .unwrap();
@@ -2541,6 +2541,90 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
+    let cfg = json!({"enabled":true,"start":now_ms/1000-100,"end":now_ms/1000+3600,"repeat":"none","options":{"rotation":{"enabled":false},"tiles":[[{"entityId":61001,"count":2,"extra":{}}],[{"entityId":61001,"count":2,"extra":{}}],[{"entityId":61001,"count":2,"extra":{}}],[{"entityId":61001,"count":2,"extra":{}}]],"lap":[{"entityId":93,"count":100,"extra":{}}],"board":{}}});
+    db.execute(
+        "INSERT INTO ops_records VALUES('activity:dream',?1,1,0) ON CONFLICT(key) DO UPDATE SET data=excluded.data",
+        [cfg.to_string()],
+    )
+    .unwrap();
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    let idx = p["bag"]["lastIdx"].as_i64().unwrap() + 1;
+    p["bag"]["lastIdx"] = json!(idx);
+    p["bag"]["items"][idx.to_string()] = json!({"idx":idx,"kindId":95,"count":2});
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    ws.send(Message::Binary(
+        request(149, "logic.playerHandler.dreamRoll", json!({"diyPoint":1})).into(),
+    ))
+    .await
+    .unwrap();
+    let rolled = recv(&mut ws).await;
+    assert_eq!(rolled["code"], 200);
+    assert_eq!(rolled["_temp"]["authoritativePos"], 1);
+    assert_eq!(rolled["_temp"]["entityCountMap"]["61001"], 2);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let saved: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        saved["privateActivities"]["managedDream"]["dream"]["curPos"],
+        1
+    );
+    assert_eq!(saved["privateActivities"]["managedDream"]["times"], 1);
+    assert_eq!(
+        saved["activity"]["dream"]["activityItem"]["rewardMap"]["1"],
+        "61001x2"
+    );
+    assert_eq!(
+        saved["activity"]["dream"]["activityItem"]["rewardMap"]
+            .as_object()
+            .unwrap()
+            .len(),
+        58
+    );
+    assert_eq!(
+        saved["activity"]["map"]["dreamRollQuest"]["privateClaimPeriod"],
+        format!("dream:{}", now_ms / 1000 - 100)
+    );
+    let before = saved["bag"]["items"].clone();
+    ws.send(Message::Binary(
+        request(150, "logic.playerHandler.dreamRoll", json!({"diyPoint":7})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let after: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(after["bag"]["items"], before);
+    assert_eq!(
+        after["privateActivities"]["managedDream"]["dream"]["curPos"],
+        1
+    );
+    ws.send(Message::Binary(
+        request(
+            151,
+            "logic.playerHandler.updateRepeatReceiveActivityTime",
+            json!({}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let refreshed = recv(&mut ws).await;
+    assert_eq!(refreshed["code"], 200);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let refreshed: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        refreshed["privateActivities"]["weekly"]["dream"]["curPos"],
+        1
+    );
     ws.close(None).await.unwrap();
     task.abort();
 }

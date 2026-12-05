@@ -29,6 +29,7 @@ impl From<GrantError> for RewardError {
 }
 pub struct Rewards {
     pub entities: Entities,
+    pub dream_defaults: Value,
     experience: HashMap<i64, Value>,
     vip: HashMap<i64, Value>,
     souls: HashMap<i64, i64>,
@@ -41,8 +42,12 @@ impl Rewards {
                 .map(|v| Ok((v["level"].as_i64().ok_or(RewardError::InvalidProfile)?, v)))
                 .collect()
         }
+        let entities = Entities::load(root)?;
+        let dream_defaults = crate::dream_rotation::defaults(root, &entities)
+            .map_err(|_| RewardError::InvalidProfile)?;
         Ok(Self {
-            entities: Entities::load(root)?,
+            entities,
+            dream_defaults,
             progression: InitialProgress::load(root).map_err(|_| RewardError::InvalidProfile)?,
             experience: by_level(catalog::table(root, "experience")?)?,
             vip: by_level(catalog::table(root, "vip")?)?,

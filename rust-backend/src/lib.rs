@@ -322,3 +322,5 @@ pub mod recruit_backfill;
 pub mod dream_step;
 
 pub mod dream_rotation;
+
+pub mod dream_board;
