@@ -13,7 +13,10 @@ def version(store,key):
  return row[0]if row else 0
 
 def reward_settings(store=None):
- return liveops.record(store,KEY+'rewards',{'stars14':[{'entityId':2,'count':1,'extra':{}}],'stars21':[{'entityId':2,'count':2,'extra':{}}],'expedition':[{'entityId':2,'count':1,'extra':{}}],'sixExpedition':[{'entityId':2,'count':1,'extra':{}}],'voucherExpiryMinute':1439})
+ settings=liveops.record(store,KEY+'rewards',{'stars14':[],'stars21':[],'expedition':[{'entityId':2,'count':1,'extra':{}}],'sixExpedition':[{'entityId':2,'count':1,'extra':{}}],'voucherExpiryMinute':1439})
+ for key,count in (('stars14',10000),('stars21',20000)):
+  settings[key]=[r for r in settings.get(key,[]) if r.get('entityId') not in (1,2)]+[{'entityId':1,'count':count,'extra':{}}]
+ return settings
 
 def daily_active_rewards(store=None):
  from .rules import constants

@@ -17,6 +17,17 @@
                 if(!/^\d+$/.test(id)||!D.bmap||!D.bmap.data||!D.bmap.data[id])return;
                 ['box2','box3'].forEach(function(k){var value=boxes[id][k];if(typeof value==='string'&&value.length<=4096)D.bmap.data[id][k]=value;});
             });
+            // Normal and elite encounters always award the exchange coin, key,
+            // and one of the four letters. Show all possible drops in the native panel.
+            if(D.smap&&D.smap.data&&D.bmap&&D.bmap.data){
+                Object.keys(D.smap.data).forEach(function(id){
+                    var row=D.smap.data[id],parent=row&&D.bmap.data[row.bmapId];
+                    if(!parent||(parent.type!==1&&parent.type!==2)||!Array.isArray(row.showEntityIds))return;
+                    var ids=row.showEntityIds.filter(function(kind){return !!kind;}).slice();
+                    [121,124,125,145,151,157].forEach(function(kind){if(ids.indexOf(kind)<0)ids.push(kind);});
+                    row.showEntityIds=ids;
+                });
+            }
         }
         var socket=R('socket');
         if(!socket.__db2BoxContentGuard&&typeof socket.request==='function'){

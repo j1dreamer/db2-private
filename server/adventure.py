@@ -80,10 +80,16 @@ def reward_plan(smap):
     # private-server rule because its original backend was not supplied.
     result=[]
     for entity,value in zip(smap.get('specifyDropEntityIds') or [],smap.get('specifyDropValues') or []):
-        if entity and value>0:result.append({'entityId':entity,'count':int(value),'extra':{}})
+        if entity and value>0:
+            bmap=maps()[0].get(smap.get('bmapId'))
+            if bmap and bmap.get('type') in (1,2):
+                count=sum(secrets.randbelow(100)<min(int(value),100) for _ in range(NORMAL_ELITE_REWARD_MULTIPLIER))
+                if count:result.append({'entityId':entity,'count':count,'extra':{}})
+            else:result.append({'entityId':entity,'count':int(value),'extra':{}})
     from .gameplay import drops
     for class_id in daily_drop_classes().get(smap['kindId'],[]):result+=drops(class_id)
-    result=[{**r,'count':r['count']*reward_multiplier(smap)} for r in result]
+    if not (maps()[0].get(smap.get('bmapId')) or {}).get('type') in (1,2):
+        result=[{**r,'count':r['count']*reward_multiplier(smap)} for r in result]
     # One coin, one key, and one random letter per completed stage.
     result.extend({'entityId':kind,'count':1,'extra':{}} for kind in (121,124,secrets.choice((125,145,151,157))))
     return result
