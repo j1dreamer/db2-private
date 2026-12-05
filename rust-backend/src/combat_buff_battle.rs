@@ -190,6 +190,24 @@ impl BuffBattle {
         *entities = copy;
         Ok(actions)
     }
+    /// Active effects for an owner, in battle-wide creation order.
+    pub fn snapshot(&self, owner: i64) -> Vec<Value> {
+        let mut entries = Vec::new();
+        for (kind, snapshot) in [
+            (1, self.status.get(&owner).map(StatusEffects::snapshot)),
+            (2, self.numeric.get(&owner).map(StaticEffects::snapshot)),
+        ] {
+            if let Some(snapshot) = snapshot {
+                if let Some(items) = snapshot.as_array() {
+                    for item in items {
+                        entries.push(json!({"id":item["id"],"kind":kind,"effect":item["effect"]}));
+                    }
+                }
+            }
+        }
+        entries.sort_by_key(|entry| entry["id"].as_u64().unwrap_or(0));
+        entries
+    }
 }
 #[cfg(test)]
 mod tests {
