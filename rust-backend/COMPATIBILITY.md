@@ -13,7 +13,8 @@ The reward-grant component supports currencies, player experience, VIP,
 inventory items, new heroes with initial progression, and conversion of
 duplicate heroes into fragments. Equipped and upgraded hero recalculation,
 the soul upgrade, awakening, star/breakthrough, skill upgrade and training RPCs are available in
-the harness. Bulk five-star preview and execution are also available. Mixed batches roll back if
+the harness, as are hero experience and evolution-equipment actions. Bulk five-star
+preview and execution are also available. Mixed batches roll back if
 any reward cannot be handled.
 Ordinary and selectable box operations are exposed through the local-only
 harness after the standard player entry request. Entry includes timestamps,

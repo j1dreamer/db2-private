@@ -24,6 +24,7 @@ pub mod state;
 pub mod storage;
 pub mod task_claim;
 pub mod tasks;
+pub mod team_equipment;
 pub mod training;
 use serde_json::{Map, Value};
 
