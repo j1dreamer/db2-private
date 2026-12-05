@@ -2130,6 +2130,59 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
+    // Recruitment ticket shops open automatically with the matching event.
+    ws.send(Message::Binary(
+        request(
+            88,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["privateOfferShop_auto_x7_daily_black"],"rewardIdxs":[0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let free = recv(&mut ws).await;
+    assert_eq!(free["code"], 200);
+    assert_eq!(free["_temp"]["entityCountMap"]["102"], 50);
+    ws.send(Message::Binary(
+        request(
+            89,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["privateOfferShop_auto_x7_daily_black"],"rewardIdxs":[0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            126,
+            "logic.playerHandler.costTopUpPoint",
+            json!({"goodsId":1499999801}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let ticket = recv(&mut ws).await;
+    assert_eq!(ticket["code"], 200);
+    assert_eq!(ticket["_temp"]["entityCountMap"]["91"], 2);
+    assert_eq!(
+        ticket["activity"]["map"]["privateOfferShop_auto_x7_daily_black"]["rewards"][1]["buyTimes"],
+        1
+    );
+    ws.send(Message::Binary(
+        request(
+            127,
+            "logic.playerHandler.costTopUpPoint",
+            json!({"goodsId":1499999801}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     ws.close(None).await.unwrap();
     task.abort();
 }

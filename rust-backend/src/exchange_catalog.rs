@@ -312,7 +312,7 @@ pub fn buy(
     refresh(player, &configs, now).map_err(|_| WriteError::Rejected)?;
     let offers = crate::goods_catalog::load(tx, now).map_err(|_| WriteError::Rejected)?;
     crate::goods_catalog::refresh(player, &offers, now).map_err(|_| WriteError::Rejected)?;
-    crate::activity_task_claim::refresh(tx, player, now)?;
+    crate::offer_catalog::refresh_all(tx, player, rewards, now)?;
     let player_id = player["id"].as_i64().ok_or(WriteError::Rejected)?;
     tx.execute(
         "INSERT INTO audit(created,action,detail) VALUES(?1,'private_exchange',?2)",

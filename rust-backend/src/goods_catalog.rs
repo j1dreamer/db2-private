@@ -260,22 +260,26 @@ pub fn buy(
     .ok_or(WriteError::Rejected)?;
     let key = id.to_string();
     let displayed = &player["extra"]["goodsList"][&key];
-    if displayed.get("spBannerId").is_some() || displayed.get("privateOfferShopId").is_some() {
+    if displayed.get("spBannerId").is_some() {
         return Err(WriteError::Rejected);
     }
-    let offers = load(tx, now).map_err(|_| WriteError::Rejected)?;
-    let offer = offers.get(&key).ok_or(WriteError::Rejected)?;
+    let is_offer = displayed.get("privateOfferShopId").is_some();
     let voucher_cost = if action == "costTopUpPoint" {
         displayed["needPoint"].as_i64().unwrap_or(0)
     } else {
         0
     };
-    let counts = crate::goods_core::buy(rewards, player, action, args, offer, now)
-        .map_err(|_| WriteError::Rejected)?;
-    refresh(player, &offers, now).map_err(|_| WriteError::Rejected)?;
+    let counts = if is_offer {
+        crate::offer_catalog::buy(tx, rewards, player, action, args, now)?
+    } else {
+        let offers = load(tx, now).map_err(|_| WriteError::Rejected)?;
+        let offer = offers.get(&key).ok_or(WriteError::Rejected)?;
+        crate::goods_core::buy(rewards, player, action, args, offer, now)
+            .map_err(|_| WriteError::Rejected)?
+    };
     let exchanges = crate::exchange_catalog::load(tx).map_err(|_| WriteError::Rejected)?;
     crate::exchange_catalog::refresh(player, &exchanges, now).map_err(|_| WriteError::Rejected)?;
-    crate::activity_task_claim::refresh(tx, player, now)?;
+    crate::offer_catalog::refresh_all(tx, player, rewards, now)?;
     let player_id = player["id"].as_i64().ok_or(WriteError::Rejected)?;
     if voucher_cost > 0 {
         tx.execute("INSERT INTO event_metrics(player,metric,amount,created) VALUES(?1,'voucher_spent',?2,?3)",rusqlite::params![player_id,voucher_cost,now/1000])?;

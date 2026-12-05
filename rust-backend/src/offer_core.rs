@@ -13,7 +13,7 @@ pub enum OfferError {
     Reward,
 }
 
-fn period(shop: &Value, now: i64) -> Result<i64, OfferError> {
+pub(crate) fn period(shop: &Value, now: i64) -> Result<i64, OfferError> {
     let start = shop["start"].as_i64().ok_or(OfferError::Invalid)?;
     let hours = shop
         .get("cycleHours")
@@ -45,7 +45,7 @@ fn key(player: &Value, shop: &Value, row: &Value, now: i64) -> Result<String, Of
         Ok(format!("period:{}:{id}", period(shop, now)?))
     }
 }
-fn used(player: &Value, shop: &Value, row: &Value, now: i64) -> Result<i64, OfferError> {
+pub(crate) fn used(player: &Value, shop: &Value, row: &Value, now: i64) -> Result<i64, OfferError> {
     let shop_id = shop["id"].as_str().ok_or(OfferError::Invalid)?;
     let id = row["id"].as_i64().ok_or(OfferError::Invalid)?.to_string();
     let counts = &player["privateCommerce"]["offerCounts"][shop_id];
@@ -74,7 +74,7 @@ fn used(player: &Value, shop: &Value, row: &Value, now: i64) -> Result<i64, Offe
     }
     Ok(0)
 }
-fn rewards_for(shop: &Value, row: &Value, now: i64) -> Result<Vec<Value>, OfferError> {
+pub(crate) fn rewards_for(shop: &Value, row: &Value, now: i64) -> Result<Vec<Value>, OfferError> {
     let mut result = row["rewards"]
         .as_array()
         .cloned()
@@ -115,6 +115,29 @@ fn rewards_for(shop: &Value, row: &Value, now: i64) -> Result<Vec<Value>, OfferE
         result[0] = item;
     }
     Ok(result)
+}
+pub(crate) fn hero_id(shop: &Value, now: i64) -> Result<i64, OfferError> {
+    let heroes = shop["heroes"]
+        .as_array()
+        .filter(|v| !v.is_empty())
+        .ok_or(OfferError::Invalid)?;
+    let start = shop["start"].as_i64().ok_or(OfferError::Invalid)?;
+    let today = Utc
+        .timestamp_millis_opt(now)
+        .single()
+        .ok_or(OfferError::Invalid)?
+        .checked_add_signed(Duration::hours(7))
+        .ok_or(OfferError::Invalid)?
+        .date_naive();
+    let first = Utc
+        .timestamp_opt(start, 0)
+        .single()
+        .ok_or(OfferError::Invalid)?
+        .checked_add_signed(Duration::hours(7))
+        .ok_or(OfferError::Invalid)?
+        .date_naive();
+    let index = (today - first).num_days().max(0) as usize % heroes.len();
+    heroes[index].as_i64().ok_or(OfferError::Invalid)
 }
 fn finalize(
     rewards: &Rewards,

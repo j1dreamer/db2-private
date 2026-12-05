@@ -37,8 +37,8 @@ Daily and pass voucher refresh is included on player entry and supported game RP
 The activity-point, weekly login, VIP, Dreamland mission, card, save-gem, selectable and recurring-reward panels and their configured reward claims are supported in the harness. The recurring refresh RPC only rebuilds these panels; other activity panels and claim types remain unported.
 Daily activity-point and weekly login catch-up are supported; SP battle-pass catch-up remains unported.
 The exchange2 catalog and the two private ticket/resource exchanges are available in the harness, including web edits and per-period counters. Other commerce catalogs and exchange RPCs remain unported.
-Base private goods and card catalogs and purchases are available in the harness. SP banner goods and custom offer-shop purchases remain unported and fail closed.
-Resolved event-offer purchase, free claims, rotation and limits are implemented as a core component; event shop selection and RPCs remain unported.
+Base private goods, card catalogs and event offer shops are available in the harness. SP banner goods remain unported and fail closed.
+Event offer selection, recruitment-linked default shops, purchases, free claims, rotation and limits are available in the harness. Mixed claim batches combining offer and non-offer panels remain unsupported.
 Other profile refreshes, offline automation, and other inventory operations are
 not ported, so these test RPCs are not production-ready.
 

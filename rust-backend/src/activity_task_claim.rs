@@ -263,6 +263,70 @@ pub fn claim(
     if names.is_empty() || names.len() > 50 || names.len() != indices.len() {
         return Err(WriteError::Rejected);
     }
+    if names.iter().all(|name| {
+        name.as_str().is_some_and(|n| {
+            n.starts_with("privateOfferShop_") || n.starts_with("topUpMoneyNewRole_")
+        })
+    }) {
+        let shops = crate::offer_catalog::load(tx, now).map_err(|_| WriteError::Rejected)?;
+        let mut unique = HashSet::new();
+        let mut totals = Map::new();
+        let mut events = Vec::new();
+        for (name, index) in names.iter().zip(indices) {
+            let name = name.as_str().ok_or(WriteError::Rejected)?;
+            let index = match index {
+                Value::Number(n) => n.as_u64(),
+                Value::String(s) if !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()) => {
+                    s.parse().ok()
+                }
+                _ => None,
+            }
+            .filter(|v| *v <= 1000)
+            .ok_or(WriteError::Rejected)?;
+            if !unique.insert((name.to_owned(), index)) {
+                return Err(WriteError::Rejected);
+            }
+            let shop = shops
+                .iter()
+                .find(|shop| {
+                    let prefix = if shop["kind"] == "newHero" {
+                        "topUpMoneyNewRole_"
+                    } else {
+                        "privateOfferShop_"
+                    };
+                    shop["id"]
+                        .as_str()
+                        .is_some_and(|id| format!("{prefix}{id}") == name)
+                })
+                .ok_or(WriteError::Rejected)?;
+            let received =
+                crate::offer_core::claim_free(rewards, player, shop, index as usize, now)
+                    .map_err(|_| WriteError::Rejected)?;
+            for (key, value) in received.as_object().ok_or(WriteError::Rejected)? {
+                let old = totals
+                    .get(key)
+                    .map_or(Some(0), Value::as_i64)
+                    .ok_or(WriteError::Rejected)?;
+                totals.insert(
+                    key.clone(),
+                    json!(old
+                        .checked_add(value.as_i64().ok_or(WriteError::Rejected)?)
+                        .ok_or(WriteError::Rejected)?),
+                );
+            }
+            events.push(json!([name, index]));
+        }
+        crate::offer_catalog::refresh_all(tx, player, rewards, now)?;
+        let id = player["id"].as_i64().ok_or(WriteError::Rejected)?;
+        tx.execute(
+            "INSERT INTO audit(created,action,detail) VALUES(?1,'claim_events',?2)",
+            params![
+                now / 1000,
+                json!({"player":id,"events":events,"rewards":totals}).to_string()
+            ],
+        )?;
+        return Ok(Value::Object(totals));
+    }
     let mut selected = Vec::new();
     let mut unique = HashSet::new();
     let mut entries = Vec::new();

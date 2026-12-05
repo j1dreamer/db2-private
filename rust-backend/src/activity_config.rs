@@ -8,7 +8,7 @@ pub enum ConfigError {
     Overflow,
 }
 
-fn description(items: &Value) -> Result<String, ConfigError> {
+pub(crate) fn description(items: &Value) -> Result<String, ConfigError> {
     let rows = items.as_array().ok_or(ConfigError::Invalid)?;
     let mut parts = Vec::new();
     for row in rows {
