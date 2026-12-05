@@ -15,6 +15,7 @@ pub mod gear;
 pub mod inventory;
 pub mod inventory_grant;
 pub mod item_use;
+pub mod map_actions;
 pub mod map_rewards;
 pub mod network;
 pub mod player_ops;

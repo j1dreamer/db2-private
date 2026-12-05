@@ -46,6 +46,8 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let path = dir.path().join("game.sqlite3");
     let mut profile = json!({"id":1,"serverId":1,"guildId":0,"honourPoint":20,"honourReceivedMap":{},"extra":{},"level":100,"power":0,"vip":{"level":0},"smapStarMap":{},"task":{"daily":{},"main":{},"achievement":{},"dailyActivePoint":40,"weeklyActivePoint":0,"achievementPoint":0,"receivedPointMap":{"daily":{},"weekly":{}}},"actionPoint":60,"skillPoint":10,"timesMaxMap":{"actionPoint":60,"skillPoint":10},"nextRecoverTimeMap":{"actionPoint":0,"skillPoint":0},"coin":5000010,"gem":5000,"costGem":0,"friendshipUnlockMap":{},"bag":{"lastIdx":18,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"},"2":{"idx":2,"kindId":21003,"count":1},"3":{"idx":3,"kindId":351,"count":1,"dropListDesc":"101x3"},"4":{"idx":4,"kindId":351,"count":1,"dropListDesc":"121x1","selectCount":1},"5":{"idx":5,"kindId":70101,"count":1,"star":1,"increaseTimes":0},"6":{"idx":6,"kindId":80101,"count":100},"7":{"idx":7,"kindId":50010,"count":130},"8":{"idx":8,"kindId":902,"count":1,"level":1,"star":1,"skillLevel":1,"experience":0,"nextLevelExp":100,"attr":{"hp":40,"atk":0,"def":0,"mdef":0},"power":34},"9":{"idx":9,"kindId":108,"count":200},"10":{"idx":10,"kindId":60001,"count":1,"skillInfo":{"critRate":{"level":1}},"cacheSkillInfo":{}},"11":{"idx":11,"kindId":60007,"count":100},"12":{"idx":12,"kindId":61011,"count":1,"level":1,"attrValue":0.001},"13":{"idx":13,"kindId":61201,"count":20},"14":{"idx":14,"kindId":61001,"count":20},"15":{"idx":15,"kindId":20001,"count":3},"16":{"idx":16,"kindId":31,"count":100},"17":{"idx":17,"kindId":39,"count":100},"18":{"idx":18,"kindId":50550,"count":100}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
     profile["endless"] = json!({"topPassId":3,"otherTopPassIdMap":{},"fruitMapBuyTimes":0,"setPursuitTeamTimesMap":{},"pursuitTeamMap":{}});
+    profile["smapStarMap"] = json!({"1":{"101":{"10102":3,"10104":3,"10106":3,"10108":3,"10110":3,"10112":3,"10114":3}}});
+    profile["bmapBoxReceivedMap"] = json!({});
     let tables = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -123,6 +125,9 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
                 team_equipment: Some(team_equipment),
                 evolution: Some(evolution),
                 gear: Some(gear),
+                map_actions: Some(Arc::new(
+                    db2_protocol::map_actions::MapActions::load(&tables).unwrap(),
+                )),
                 endless_sweep: Some(Arc::new(
                     db2_protocol::endless::EndlessSweep::load(&tables).unwrap(),
                 )),
@@ -740,6 +745,35 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         .unwrap(),
         1
     );
+    ws.send(Message::Binary(
+        request(
+            48,
+            "logic.smapHandler.receiveBmapAward",
+            json!({"bmapId":101,"star":14}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let chest = recv(&mut ws).await;
+    assert_eq!(chest["code"], 200);
+    assert_eq!(chest["_temp"]["entityCountMap"]["1"], 10000);
+    ws.send(Message::Binary(
+        request(
+            49,
+            "logic.smapHandler.receiveBmapAward",
+            json!({"bmapId":101,"star":14}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    let saved: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["bmapBoxReceivedMap"]["101"]["14"], true);
     ws.close(None).await.unwrap();
     task.abort();
 }

@@ -12,7 +12,9 @@ use crate::{
     endless,
     friendship::Friendships,
     gear::Gear,
-    item_use, package, packages,
+    item_use,
+    map_actions::MapActions,
+    package, packages,
     player_ops::PlayerOps,
     request, response,
     rewards::Rewards,
@@ -63,6 +65,7 @@ pub struct AppState {
     pub player_ops: Option<Arc<PlayerOps>>,
     pub combat_inputs: Option<Arc<CombatInputs>>,
     pub endless_sweep: Option<Arc<endless::EndlessSweep>>,
+    pub map_actions: Option<Arc<MapActions>>,
     pub friendships: Option<Arc<Friendships>>,
 }
 #[derive(Deserialize)]
@@ -296,6 +299,31 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                             tokio::task::spawn_blocking(move || {
                                 experimental_player_ops_rpc(
                                     &db, &rewards, &tasks, &ops, account, player_id, &route, &args,
+                                )
+                            })
+                            .await
+                            .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý"}))
+                        }
+                        "logic.smapHandler.receiveBmapAward"
+                        | "logic.smapHandler.buyMapType5Times"
+                            if uid.is_some()
+                                && selected.is_some()
+                                && state.rewards.is_some()
+                                && state.tasks.is_some()
+                                && state.map_actions.is_some() =>
+                        {
+                            let db = state.database.clone();
+                            let rewards = state.rewards.as_ref().unwrap().clone();
+                            let tasks = state.tasks.as_ref().unwrap().clone();
+                            let actions = state.map_actions.as_ref().unwrap().clone();
+                            let account = uid.unwrap();
+                            let player_id = selected.unwrap();
+                            let route = req.route.clone();
+                            let args = req.body.clone();
+                            tokio::task::spawn_blocking(move || {
+                                experimental_map_actions_rpc(
+                                    &db, &rewards, &tasks, &actions, account, player_id, &route,
+                                    &args,
                                 )
                             })
                             .await
@@ -1494,4 +1522,73 @@ fn experimental_endless_ops_rpc(
         state::delta(&before, p, route, temp).map_err(|_| WriteError::Rejected)
     });
     result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể thực hiện thao tác Xà Đạo"}))
+}
+
+fn experimental_map_actions_rpc(
+    path: &std::path::Path,
+    rewards: &Rewards,
+    tasks: &Tasks,
+    actions: &MapActions,
+    account: i64,
+    player_id: i64,
+    route: &str,
+    args: &serde_json::Map<String, Value>,
+) -> Value {
+    use rusqlite::OptionalExtension;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(v) => v.as_millis() as i64,
+        Err(_) => return json!({"code":500,"msg":"Thời gian không hợp lệ"}),
+    };
+    let mut db = match ProfileStore::open(path) {
+        Ok(v) => v,
+        Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
+    };
+    let result = db.mutate(account, now / 1000, |tx, p| {
+        if p["id"].as_i64() != Some(player_id) {
+            return Err(WriteError::Rejected);
+        }
+        state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        tasks
+            .refresh_from_db(tx, &rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
+        let before = p.clone();
+        let action = route.rsplit('.').next().ok_or(WriteError::Rejected)?;
+        let settings = if action == "receiveBmapAward" {
+            let data: Option<String> = tx
+                .query_row(
+                    "SELECT data FROM ops_records WHERE key='economy:rewards'",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            match data {
+                Some(x) => serde_json::from_str(&x).map_err(|_| WriteError::Rejected)?,
+                None => json!({}),
+            }
+        } else {
+            json!({})
+        };
+        let temp = actions
+            .apply(rewards, p, action, args, &settings, now)
+            .map_err(|_| WriteError::Rejected)?
+            .as_object()
+            .cloned()
+            .ok_or(WriteError::Rejected)?;
+        if action == "receiveBmapAward" {
+            tx.execute(
+                "INSERT INTO audit(created,action,detail) VALUES(?1,'bmap_box',?2)",
+                rusqlite::params![
+                    now / 1000,
+                    json!({"player":player_id,"bmap":args.get("bmapId"),"star":args.get("star")})
+                        .to_string()
+                ],
+            )?;
+        }
+        tasks
+            .refresh_from_db(tx, &rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
+        state::delta(&before, p, route, temp).map_err(|_| WriteError::Rejected)
+    });
+    result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể nhận thưởng hoặc mua lượt ải"}))
 }
