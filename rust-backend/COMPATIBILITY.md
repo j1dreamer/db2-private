@@ -38,6 +38,7 @@ The activity-point, weekly login, VIP, Dreamland mission, card, save-gem, select
 Custom-event schedule windows, progress, panels and tier claims are connected in the harness, including mixed-batch rollback and claim history. Built-in and custom event icon and lobby visibility settings are also refreshed.
 Dreamland board refresh, rotating pools, dice draws and the linked dice-shop panel are connected in the harness, including managed event progress, per-day shop limits and transactional reward delivery.
 The five configurable eight-slot event wheels are connected in the harness, including single-use local boosts and non-repeating paid-wheel slots.
+SP wish weighted draws, pity counters and ticket/gem payment have standalone implementations; banner panels, claims, ranking settlement and the wish RPC remain unconnected.
 Daily activity-point and weekly login catch-up are supported; SP battle-pass catch-up remains unported.
 Star Sign and the Frieza, X7 Black Goku and Goku Saiyan score draws and milestone rewards are available in the harness with editable pools, persisted period progress and recruitment score recording. The experimental harness runs one-time existing-player score backfill before periodically settling recruitment rankings with transactional mailbox delivery.
 The exchange2 catalog and the two private ticket/resource exchanges are available in the harness, including web edits and per-period counters. Other commerce catalogs and exchange RPCs remain unported.

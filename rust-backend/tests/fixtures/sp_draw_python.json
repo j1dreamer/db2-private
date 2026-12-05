@@ -1,0 +1,207 @@
+[
+  {
+    "name": "pity",
+    "pool": [
+      {
+        "entityId": 105504,
+        "count": 1,
+        "extra": {
+          "star": 3
+        },
+        "weight": 2
+      },
+      {
+        "entityId": 20001,
+        "count": 20,
+        "extra": {},
+        "weight": 3
+      },
+      {
+        "entityId": 23001,
+        "count": 30,
+        "extra": {},
+        "weight": 5
+      }
+    ],
+    "luck": 1,
+    "times": 4,
+    "count": 3,
+    "maximum": 3,
+    "randoms": [
+      9,
+      1
+    ],
+    "awards": [
+      {
+        "entityId": 23001,
+        "count": 30,
+        "extra": {}
+      },
+      {
+        "entityId": 105504,
+        "count": 1,
+        "extra": {
+          "star": 3
+        }
+      },
+      {
+        "entityId": 105504,
+        "count": 1,
+        "extra": {
+          "star": 3
+        }
+      }
+    ],
+    "afterLuck": 0,
+    "afterTimes": 7
+  },
+  {
+    "name": "natural",
+    "pool": [
+      {
+        "entityId": 105504,
+        "count": 1,
+        "extra": {
+          "star": 3
+        },
+        "weight": 2
+      },
+      {
+        "entityId": 20001,
+        "count": 20,
+        "extra": {},
+        "weight": 3
+      },
+      {
+        "entityId": 23001,
+        "count": 30,
+        "extra": {},
+        "weight": 5
+      }
+    ],
+    "luck": 0,
+    "times": 0,
+    "count": 3,
+    "maximum": 5,
+    "randoms": [
+      1,
+      5,
+      2
+    ],
+    "awards": [
+      {
+        "entityId": 105504,
+        "count": 1,
+        "extra": {
+          "star": 3
+        }
+      },
+      {
+        "entityId": 23001,
+        "count": 30,
+        "extra": {}
+      },
+      {
+        "entityId": 20001,
+        "count": 20,
+        "extra": {}
+      }
+    ],
+    "afterLuck": 2,
+    "afterTimes": 3
+  },
+  {
+    "name": "all_normal",
+    "pool": [
+      {
+        "entityId": 105504,
+        "count": 1,
+        "extra": {
+          "star": 3
+        },
+        "weight": 2
+      },
+      {
+        "entityId": 20001,
+        "count": 20,
+        "extra": {},
+        "weight": 3
+      },
+      {
+        "entityId": 23001,
+        "count": 30,
+        "extra": {},
+        "weight": 5
+      }
+    ],
+    "luck": 0,
+    "times": 5,
+    "count": 3,
+    "maximum": 10,
+    "randoms": [
+      9,
+      4,
+      2
+    ],
+    "awards": [
+      {
+        "entityId": 23001,
+        "count": 30,
+        "extra": {}
+      },
+      {
+        "entityId": 20001,
+        "count": 20,
+        "extra": {}
+      },
+      {
+        "entityId": 20001,
+        "count": 20,
+        "extra": {}
+      }
+    ],
+    "afterLuck": 3,
+    "afterTimes": 8
+  },
+  {
+    "name": "pity_first",
+    "pool": [
+      {
+        "entityId": 105504,
+        "count": 1,
+        "extra": {
+          "star": 3
+        },
+        "weight": 2
+      },
+      {
+        "entityId": 20001,
+        "count": 20,
+        "extra": {},
+        "weight": 3
+      },
+      {
+        "entityId": 23001,
+        "count": 30,
+        "extra": {},
+        "weight": 5
+      }
+    ],
+    "luck": 2,
+    "times": 99,
+    "count": 1,
+    "maximum": 3,
+    "randoms": [],
+    "awards": [
+      {
+        "entityId": 105504,
+        "count": 1,
+        "extra": {
+          "star": 3
+        }
+      }
+    ],
+    "afterLuck": 0,
+    "afterTimes": 100
+  }
+]
