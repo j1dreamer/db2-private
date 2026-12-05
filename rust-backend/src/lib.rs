@@ -262,3 +262,5 @@ pub mod combat_static_lifecycle;
 pub mod combat_buff_battle;
 
 pub mod combat_buff_runtime;
+
+pub mod combat_periodic_energy_runtime;

@@ -9,6 +9,7 @@ pub enum PeriodicEnergyError {
     Energy,
     Character,
 }
+#[derive(Clone)]
 pub struct PeriodicEnergy {
     pub schedule: DynamicSchedule,
     data: Value,
