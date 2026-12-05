@@ -29,16 +29,24 @@ struct PeriodicEntry {
     data: Value,
     effect: PeriodicEnergy,
 }
+#[derive(Clone)]
+struct SpecialEntry {
+    owner: i64,
+    name: String,
+    data: Value,
+}
 fn sync_group(
     groups: &mut HashMap<i64, Vec<String>>,
     battle: &BuffBattle,
     periodic: &HashMap<u64, PeriodicEntry>,
+    special: &HashMap<u64, SpecialEntry>,
     owner: i64,
     name: &str,
 ) {
-    if !periodic
-        .values()
-        .any(|p| p.owner == owner && p.name == name)
+    if !special.values().any(|p| p.owner == owner && p.name == name)
+        && !periodic
+            .values()
+            .any(|p| p.owner == owner && p.name == name)
         && !battle.snapshot(owner).iter().any(|v| v["effect"] == name)
     {
         if let Some(order) = groups.get_mut(&owner) {
@@ -54,6 +62,7 @@ pub struct BuffRuntime {
     local: HashMap<(i64, i64, u64), u64>,
     callbacks: HashMap<u64, Callback>,
     periodic: HashMap<u64, PeriodicEntry>,
+    special: HashMap<u64, SpecialEntry>,
     groups: HashMap<i64, Vec<String>>,
 }
 impl BuffRuntime {
@@ -64,9 +73,13 @@ impl BuffRuntime {
         self.auto = enabled;
     }
     fn group_exists(&self, owner: i64, name: &str) -> bool {
-        self.periodic
+        self.special
             .values()
             .any(|p| p.owner == owner && p.name == name)
+            || self
+                .periodic
+                .values()
+                .any(|p| p.owner == owner && p.name == name)
             || self
                 .battle
                 .snapshot(owner)
@@ -112,6 +125,13 @@ impl BuffRuntime {
                     None
                 }
             }));
+            matches.extend(state.special.iter().filter_map(|(id, p)| {
+                if p.owner == owner && crate::combat_truth::loose_equal(&p.data[field], &query[1]) {
+                    Some((*id, 4, p.name.clone()))
+                } else {
+                    None
+                }
+            }));
             let order = state.groups.get(&owner).cloned().unwrap_or_default();
             if matches.iter().any(|(_, _, name)| !order.contains(name)) {
                 return Err(BuffRuntimeError::Invalid);
@@ -145,7 +165,7 @@ impl BuffRuntime {
                         }
                         state.periodic.remove(&id);
                     }
-                } else {
+                } else if kind != 4 {
                     let actions = state
                         .battle
                         .clear_exact(&mut copy, owner, kind, id)
@@ -209,7 +229,7 @@ impl BuffRuntime {
         let mut groups = serde_json::Map::new();
         let mut events = Vec::new();
         for definition in defs {
-            let result = if definition["type"] == 3 {
+            let result = if definition["type"] == 3 || definition["type"] == 4 {
                 let target_entity = copy
                     .iter()
                     .find(|e| e["entityId"].as_i64() == Some(recipient))
@@ -243,7 +263,14 @@ impl BuffRuntime {
                 let output = sequence.finish().map_err(|_| BuffRuntimeError::Battle)?;
                 if let Some(command) = command {
                     let owner = command[2].as_i64().ok_or(BuffRuntimeError::Invalid)?;
-                    let id = state.add_periodic(&copy, owner, attacker, command[4].clone())?;
+                    let id = if command[4]["type"] == 3 {
+                        state.add_periodic(&copy, owner, attacker, command[4].clone())?
+                    } else {
+                        let (id, actions) =
+                            state.add_remove_special(&mut copy, owner, command[4].clone())?;
+                        events.extend(actions);
+                        id
+                    };
                     if command[1].as_u64() != Some(id) {
                         return Err(BuffRuntimeError::Invalid);
                     }
@@ -367,10 +394,10 @@ impl BuffRuntime {
         if defs.len() != 1 {
             return Err(BuffRuntimeError::Invalid);
         }
-        if defs
-            .iter()
-            .any(|d| self.periodic.values().any(|p| d["effect"] == p.name))
-        {
+        if defs.iter().any(|d| {
+            self.periodic.values().any(|p| d["effect"] == p.name)
+                || self.special.values().any(|p| d["effect"] == p.name)
+        }) {
             return Err(BuffRuntimeError::Unsupported);
         }
         let name = defs[0]["effect"]
@@ -416,6 +443,62 @@ impl BuffRuntime {
         *entities = copy;
         Ok(result)
     }
+    fn add_remove_special(
+        &mut self,
+        entities: &mut Vec<Value>,
+        owner: i64,
+        data: Value,
+    ) -> Result<(u64, Vec<Value>), BuffRuntimeError> {
+        if data["type"] != 4
+            || data["effect"] != "removeBuff"
+            || data["timeout"].as_f64() != Some(0.0)
+            || crate::combat_truth::truth(&data["extra"]["useActivateIds"])
+            || crate::combat_truth::truth(&data["extra"]["clearActivateIds"])
+        {
+            return Err(BuffRuntimeError::Unsupported);
+        }
+        if entities
+            .iter()
+            .filter(|e| e["entityId"].as_i64() == Some(owner))
+            .count()
+            != 1
+        {
+            return Err(BuffRuntimeError::Invalid);
+        }
+        let name = data["effect"]
+            .as_str()
+            .ok_or(BuffRuntimeError::Invalid)?
+            .to_owned();
+        if self
+            .periodic
+            .values()
+            .any(|p| p.owner == owner && p.name == name)
+            || self
+                .battle
+                .snapshot(owner)
+                .iter()
+                .any(|v| v["effect"] == name)
+        {
+            return Err(BuffRuntimeError::Unsupported);
+        }
+        let mut state = self.clone();
+        let mut copy = entities.clone();
+        let id = state.battle.next_id;
+        state.battle.next_id = id.checked_add(1).ok_or(BuffRuntimeError::Invalid)?;
+        state.append_group(owner, &name);
+        state.special.insert(
+            id,
+            SpecialEntry {
+                owner,
+                name,
+                data: data.clone(),
+            },
+        );
+        let events = state.remove_effect_callback(&mut copy, owner, &data)?;
+        *self = state;
+        *entities = copy;
+        Ok((id, events))
+    }
     /// Add a periodic energy buff, respecting same-type overlap and permanent
     /// effects. Cross-type effect groups remain unsupported.
     pub fn add_periodic(
@@ -436,10 +519,14 @@ impl BuffRuntime {
             .ok_or(BuffRuntimeError::Invalid)?
             .to_owned();
         if self
-            .battle
-            .snapshot(owner)
-            .iter()
-            .any(|e| e["effect"] == name)
+            .special
+            .values()
+            .any(|p| p.owner == owner && p.name == name)
+            || self
+                .battle
+                .snapshot(owner)
+                .iter()
+                .any(|e| e["effect"] == name)
         {
             return Err(BuffRuntimeError::Unsupported);
         }
@@ -548,6 +635,7 @@ impl BuffRuntime {
         let local = &mut state.local;
         let callbacks = &mut state.callbacks;
         let periodic = &mut state.periodic;
+        let special = &state.special;
         let groups = &mut state.groups;
         let auto = state.auto;
         state
@@ -567,7 +655,7 @@ impl BuffRuntime {
                         battle
                             .expire(&mut copy, owner, kind, buff_id)
                             .map_err(|_| SchedulerError::Invalid)?;
-                        sync_group(groups, battle, periodic, owner, &name);
+                        sync_group(groups, battle, periodic, special, owner, &name);
                         fired.push(json!([owner, kind, buff_id]));
                     }
                     Callback::Delay(buff) => {
@@ -628,7 +716,14 @@ impl BuffRuntime {
                     Callback::Expire(buff) => {
                         callbacks.remove(&id);
                         let expired = periodic.remove(&buff).ok_or(SchedulerError::Invalid)?;
-                        sync_group(groups, battle, periodic, expired.owner, &expired.name);
+                        sync_group(
+                            groups,
+                            battle,
+                            periodic,
+                            special,
+                            expired.owner,
+                            &expired.name,
+                        );
                         let cancel: Vec<u64> = callbacks
                             .iter()
                             .filter_map(|(id, cb)| match cb {
