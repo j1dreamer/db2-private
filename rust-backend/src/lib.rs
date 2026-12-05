@@ -6,6 +6,7 @@ pub mod awakening;
 pub mod boxes;
 pub mod capsule;
 pub mod catalog;
+pub mod combat_ai;
 pub mod combat_character;
 pub mod combat_formula;
 pub mod combat_input;
