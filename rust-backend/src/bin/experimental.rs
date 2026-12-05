@@ -28,6 +28,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             database: canonical,
             host: local.ip().to_string(),
             port: local.port(),
+            evolution: std::env::var("DB2_RUST_TEST_TABLES")
+                .ok()
+                .and_then(|p| {
+                    db2_protocol::role_evolution::Evolution::load(std::path::Path::new(&p)).ok()
+                })
+                .map(std::sync::Arc::new),
             team_equipment: std::env::var("DB2_RUST_TEST_TABLES")
                 .ok()
                 .and_then(|p| {

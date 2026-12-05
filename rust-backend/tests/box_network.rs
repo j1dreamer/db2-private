@@ -10,6 +10,7 @@ use db2_protocol::{
     package, packages,
     progression::InitialProgress,
     rewards::Rewards,
+    role_evolution::Evolution,
     role_star::RoleStar,
     ship_upgrade::ShipProgress,
     soul::SoulProgress,
@@ -95,6 +96,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let training = Arc::new(Training::load(&tables).unwrap());
     let stars = Arc::new(RoleStar::load(&tables).unwrap());
     let team_equipment = Arc::new(TeamEquipment::load(&tables).unwrap());
+    let evolution = Arc::new(Evolution::load(&tables).unwrap());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let dbpath = path.clone();
@@ -116,6 +118,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
                 training: Some(training),
                 stars: Some(stars),
                 team_equipment: Some(team_equipment),
+                evolution: Some(evolution),
             }),
         )
         .await
@@ -519,18 +522,33 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         equip["team"]["roles"]["3"]["equipments"]["evlItem_1"]["level"],
         2
     );
+    ws.send(Message::Binary(
+        request(38, "logic.teamHandler.resetRole", json!({"teamIndex":3})).into(),
+    ))
+    .await
+    .unwrap();
+    let reset_role = recv(&mut ws).await;
+    assert_eq!(reset_role["code"], 200);
+    assert_eq!(reset_role["_temp"]["entityCountMap"]["101"], 420110);
+    assert_eq!(reset_role["team"]["roles"]["3"]["star"], 2);
+    ws.send(Message::Binary(
+        request(39, "logic.teamHandler.resetRole", json!({"teamIndex":3})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     let db = Connection::open(&path).unwrap();
     let stored: String = db
         .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
         .unwrap();
     let stored: Value = serde_json::from_str(&stored).unwrap();
-    assert_eq!(stored["coin"], 945_128);
-    assert_eq!(stored["team"]["roles"]["3"]["level"], 3);
+    assert_eq!(stored["coin"], 1_365_238);
+    assert_eq!(stored["team"]["roles"]["3"]["level"], 1);
     assert_eq!(
         stored["team"]["roles"]["3"]["equipments"]["evlItem_1"]["level"],
-        2
+        1
     );
-    assert_eq!(stored["team"]["roles"]["3"]["star"], 4);
+    assert_eq!(stored["team"]["roles"]["3"]["star"], 2);
     assert_eq!(stored["skillPoint"], 9);
     assert_eq!(
         db.query_row(
@@ -545,7 +563,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(stored["bag"]["items"]["10"]["skillInfo"], rolled);
     assert_eq!(stored["bag"]["items"]["11"]["count"], 80);
     assert_eq!(stored["team"]["roles"]["3"]["kindId"], 100102);
-    assert_eq!(stored["bag"]["items"]["7"]["count"], 30);
+    assert_eq!(stored["bag"]["items"]["7"]["count"], 100);
     assert_eq!(stored["bag"]["items"]["8"]["level"], 2);
     assert_eq!(stored["bag"]["items"]["9"]["count"], 100);
     assert_eq!(
@@ -568,8 +586,8 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert!(stored["bag"]["items"].get("12").is_none());
     assert_eq!(stored["bag"]["items"]["13"]["count"], 20);
     assert_eq!(stored["bag"]["items"]["14"]["count"], 18);
-    assert_eq!(stored["gem"], 1900);
-    assert_eq!(stored["costGem"], 3100);
+    assert_eq!(stored["gem"], 1700);
+    assert_eq!(stored["costGem"], 3300);
     assert_eq!(stored["team"]["roles"]["2"]["awakeLevel"], 1);
     assert_eq!(stored["bag"]["items"]["18"]["count"], 10);
     assert_eq!(stored["bag"]["items"]["5"]["star"], 2);
@@ -581,7 +599,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
             |r| r.get::<_, i64>(0)
         )
         .unwrap(),
-        3100
+        3300
     );
     assert!(stored["bag"]["items"].get("2").is_none());
     assert_eq!(stored["task"]["receivedPointMap"]["daily"]["30"], true);
@@ -592,7 +610,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(
         db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        25
+        26
     );
     assert_eq!(
         db.query_row("SELECT value FROM task_counters", [], |r| r

@@ -14,7 +14,7 @@ inventory items, new heroes with initial progression, and conversion of
 duplicate heroes into fragments. Equipped and upgraded hero recalculation,
 the soul upgrade, awakening, star/breakthrough, skill upgrade and training RPCs are available in
 the harness, as are hero experience and evolution-equipment actions. Bulk five-star
-preview and execution are also available. Mixed batches roll back if
+preview and execution, hero reset, and role/skill evolution are also available. Mixed batches roll back if
 any reward cannot be handled.
 Ordinary and selectable box operations are exposed through the local-only
 harness after the standard player entry request. Entry includes timestamps,

@@ -14,6 +14,7 @@ pub mod item_use;
 pub mod network;
 pub mod progression;
 pub mod rewards;
+pub mod role_evolution;
 pub mod role_recalc;
 pub mod role_star;
 pub mod sell;
