@@ -140,7 +140,7 @@ impl BuffBattle {
                     return Err(BuffBattleError::Unsupported);
                 }
                 for action in actions {
-                    events.push(json!([owner, kind, action]));
+                    events.push(json!([owner, kind, id, action]));
                 }
             }
         }

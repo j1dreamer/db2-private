@@ -102,6 +102,7 @@ impl BattleTimer {
 }
 
 /// Original scheduler callback timing, independent of the scheduler's target map.
+#[derive(Clone)]
 pub struct ScheduledTimer {
     pub interval: f64,
     pub delay: f64,
