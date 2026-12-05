@@ -262,10 +262,10 @@ def apply(store,p):
   if name=='dream'and options:
    from .activities import EVENT_TILES
    tiles=options['tiles']
-   if [desc(row) for row in tiles]==['101x5000','20001x5','93x10','23001x5']:
-    from .item_actions import description
-    tiles=[description(x) for x in ('333x1','50670x10','50680x10','50320x10')]
-   target['fillReward']=desc(options['lap']);target['rewardMap']={str(i):'event'if i in EVENT_TILES else desc(tiles[(i-1)%4])for i in range(1,59)}
+   previous=[desc(row) for row in tiles]
+   use_default=previous in (['101x5000','20001x5','93x10','23001x5'],['333x1','50670x10','50680x10','50320x10'])
+   from .dream_rotation import default_tile
+   target['fillReward']=desc(options['lap']);target['rewardMap']={str(i):'event'if i in EVENT_TILES else default_tile(i) if use_default else desc(tiles[(i-1)%4])for i in range(1,59)}
    target['rewardMap'].update({key:'event'if value=='event'else desc(value)for key,value in options.get('board',{}).items()})
  # Old custom DTOs are removed with a tombstone by state.delta when disabled/deleted.
  for key in p.get('privateManagedEventIds',[]):maps.pop(key,None)

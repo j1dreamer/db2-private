@@ -98,7 +98,8 @@ def refresh(store,p):
         if name in RECRUIT_TICKETS or name=='scorePointStarSign':info[name]['activityItem']['rdDropListDesc']=','.join(liveops.desc([r])+'_W'+str(r['weight']) for r in liveops.score_pool(store,name))
         p.setdefault('rankScores',{})[name+'_score']=value
     p['rankScores']['sp_wish_times']=weekly['spTimes']
-    dream=weekly['dream'];p['activity']['dream']={**dream,'activityItem':{'start_time':ws,'end_time':we,'fillReward':'93x100','rewardMap':{str(i):'event'if i in EVENT_TILES else ['333x1','50670x10','50680x10','50320x10'][(i-1)%4]for i in range(1,59)}}}
+    from .dream_rotation import default_tile
+    dream=weekly['dream'];p['activity']['dream']={**dream,'activityItem':{'start_time':ws,'end_time':we,'fillReward':'93x100','rewardMap':{str(i):'event'if i in EVENT_TILES else default_tile(i) for i in range(1,59)}}}
     liveops.apply(store,p)
     from .dream_rotation import apply as apply_dream_rotation
     apply_dream_rotation(store,p)

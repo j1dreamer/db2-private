@@ -7,6 +7,9 @@ from .state import integer
 from .item_actions import description
 
 EXTRA_TYPES=('fragment','fruitFragment','shipFragment','stone','fruit','starSign','evolutionItem','artifact','capsule','treasure','ship')
+DEFAULT_SEEDS=('333x1','50670x10','102x500','341x3','120x2','20001x10','50680x10','325x1','119x2','21001x10','50320x10','60007x100')
+
+def default_tile(position):return DEFAULT_SEEDS[(int(position)-1)%len(DEFAULT_SEEDS)]
 
 @lru_cache(maxsize=1)
 def defaults():
@@ -15,7 +18,7 @@ def defaults():
  loot=lambda rows:[{'entityId':kind,'count':count,'extra':{}} for kind,count in rows]
  return {'enabled':True,'step':604800,'heroes':heroes,'artifacts':artifacts,
   'boxes':loot([(i,1) for i in (311,312,313,314,315,321,322,323,324,325,331,332,341,342,343,354,702,712,729,730)]),
-  'tickets':loot([(101,100000),(102,100),(93,50),(119,2),(120,2),(91,2),(92,2),(61003,2),(94,2),(95,1),(113,2),(114,1),(117,1),(1,500),(2,200),(60007,100)]),
+  'tickets':loot([(101,100000),(102,500),(93,50),(119,2),(120,2),(91,2),(92,2),(61003,2),(94,2),(95,1),(113,2),(114,1),(117,1),(1,500),(2,200),(60007,100)]),
   'materials':loot([(20001,30),(20002,10),(20003,3),(21001,30),(21002,10),(21003,3),(23001,30),(23002,20)]),
   'extra':{typ:sorted(r['kindId'] for r in entities().values() if r.get('type')==typ) for typ in EXTRA_TYPES}}
 
