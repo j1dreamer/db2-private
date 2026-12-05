@@ -80,7 +80,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     profile["team"]["roles"]["2"] = role;
     {
         let db = Connection::open(&path).unwrap();
-        db.execute_batch("CREATE TABLE accounts(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password TEXT NOT NULL);CREATE TABLE sessions(token TEXT PRIMARY KEY,account INTEGER,expires INTEGER NOT NULL);CREATE TABLE players(id INTEGER PRIMARY KEY,account INTEGER UNIQUE,data TEXT NOT NULL);CREATE TABLE event_metrics(player INTEGER,metric TEXT,amount INTEGER,created INTEGER);CREATE TABLE audit(id INTEGER PRIMARY KEY,created INTEGER,action TEXT,detail TEXT);CREATE TABLE task_counters(player INTEGER,name TEXT,period TEXT,value INTEGER,PRIMARY KEY(player,name,period));CREATE TABLE chat_messages(id INTEGER PRIMARY KEY,kind INTEGER,scope INTEGER,data TEXT);CREATE TABLE task_claims(player INTEGER,task INTEGER,period TEXT,PRIMARY KEY(player,task,period));CREATE TABLE ops_records(key TEXT PRIMARY KEY,data TEXT,version INTEGER,updated INTEGER);").unwrap();
+        db.execute_batch("CREATE TABLE accounts(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password TEXT NOT NULL);CREATE TABLE sessions(token TEXT PRIMARY KEY,account INTEGER,expires INTEGER NOT NULL);CREATE TABLE players(id INTEGER PRIMARY KEY,account INTEGER UNIQUE,data TEXT NOT NULL);CREATE TABLE event_metrics(player INTEGER,metric TEXT,amount INTEGER,created INTEGER);CREATE TABLE audit(id INTEGER PRIMARY KEY,created INTEGER,action TEXT,detail TEXT);CREATE TABLE task_counters(player INTEGER,name TEXT,period TEXT,value INTEGER,PRIMARY KEY(player,name,period));CREATE TABLE chat_messages(id INTEGER PRIMARY KEY,kind INTEGER,scope INTEGER,data TEXT);CREATE TABLE task_claims(player INTEGER,task INTEGER,period TEXT,PRIMARY KEY(player,task,period));CREATE TABLE ops_records(key TEXT PRIMARY KEY,data TEXT,version INTEGER,updated INTEGER);CREATE TABLE adventure_runs(player INTEGER PRIMARY KEY,data TEXT,expires INTEGER);").unwrap();
         db.execute(
             "INSERT INTO chat_messages(kind,scope,data) VALUES(1,1,?1)",
             [r#"{"words":"xin chào"}"#],
@@ -841,6 +841,46 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(
         db.query_row(
             "SELECT sum(amount) FROM event_metrics WHERE metric='adventure_wins'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    ws.send(Message::Binary(
+        request(
+            52,
+            "logic.smapHandler.beginSmap",
+            json!({"smapId":10102,"teamIndexs":[2]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let first = recv(&mut ws).await;
+    assert_eq!(first["code"], 200);
+    let seed = first["_temp"]["seed"].clone();
+    ws.send(Message::Binary(
+        request(
+            53,
+            "logic.smapHandler.beginSmap",
+            json!({"smapId":10102,"teamIndexs":[2]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let repeat = recv(&mut ws).await;
+    assert_eq!(repeat["code"], 200);
+    assert_eq!(repeat["_temp"]["seed"], seed);
+    let data: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let data: Value = serde_json::from_str(&data).unwrap();
+    assert_eq!(data["smapTimesMap"]["1"]["101"]["10102"], 2);
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM audit WHERE action='begin_smap'",
             [],
             |r| r.get::<_, i64>(0)
         )

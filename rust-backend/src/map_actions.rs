@@ -392,3 +392,130 @@ impl MapActions {
         n(b, "type")
     }
 }
+
+impl MapActions {
+    /// Prepare a server-owned adventure run. Persistence and replay verification are separate.
+    pub fn begin_with(
+        &self,
+        rewards: &Rewards,
+        combat: &crate::combat_input::CombatInputs,
+        p: &mut Value,
+        args: &Map<String, Value>,
+        prior: Option<&Value>,
+        now: i64,
+        below: &mut impl FnMut(u64) -> u64,
+    ) -> Result<Value, MapActionError> {
+        let sid = args
+            .get("smapId")
+            .and_then(Value::as_i64)
+            .filter(|v| (1..=1_000_000_000).contains(v))
+            .ok_or(MapActionError::Invalid)?;
+        let mut copy = p.clone();
+        self.stage
+            .check(&rewards.entities, &copy, sid, now)
+            .map_err(|_| MapActionError::Invalid)?;
+        let (b, s) = self.stage.maps(sid).map_err(|_| MapActionError::Invalid)?;
+        let typ = n(b, "type")?;
+        let bid = n(b, "kindId")?;
+        let indices = crate::combat_input::CombatInputs::validate_team(
+            &copy,
+            args.get("teamIndexs").unwrap_or(&Value::Null),
+            5,
+        )
+        .map_err(|_| MapActionError::Invalid)?;
+        if bid == 303 {
+            let allowed = rewards.entities.constants()["client"]["CONSTS"]["FEMALE_CLASS_IDS"]
+                .as_array()
+                .ok_or(MapActionError::Data)?;
+            for idx in &indices {
+                let kind = copy["team"]["roles"][idx]["kindId"]
+                    .as_i64()
+                    .ok_or(MapActionError::Data)?;
+                let role = rewards
+                    .entities
+                    .get(kind)
+                    .map_err(|_| MapActionError::Data)?;
+                if !allowed.contains(&role["classId"]) {
+                    return Err(MapActionError::Invalid);
+                }
+            }
+        }
+        let zone = s["mobZone2"]
+            .as_array()
+            .filter(|v| !v.is_empty())
+            .or_else(|| s["mobZone1"].as_array())
+            .ok_or(MapActionError::Data)?;
+        let mob = zone
+            .last()
+            .and_then(Value::as_i64)
+            .ok_or(MapActionError::Data)?;
+        let mut abandoned = false;
+        if let Some(prior) = prior.filter(|x| x["expires"].as_i64().is_some_and(|v| v > now / 1000))
+        {
+            let run = &prior["data"];
+            if run["smapId"].as_i64() == Some(sid) && run["indices"] == json!(indices) {
+                let show = run["rewards"]
+                    .as_array()
+                    .ok_or(MapActionError::Data)?
+                    .iter()
+                    .map(|r| r["entityId"].clone())
+                    .collect::<Vec<_>>();
+                return Ok(
+                    json!({"run":run,"reuse":true,"abandoned":false,"temp":{"seed":run["seed"],"showEntityIdsMap":{mob.to_string():show}}}),
+                );
+            }
+            abandoned = true;
+        }
+        let (maximum, current) = self
+            .stage
+            .limit(&copy, sid)
+            .map_err(|_| MapActionError::Data)?;
+        if maximum.is_some_and(|m| current + 1 > m) {
+            return Err(MapActionError::Invalid);
+        }
+        let ap = s["actionPoint"].as_i64().unwrap_or(0);
+        let available = n(&copy, "actionPoint")?;
+        if available < ap {
+            return Err(MapActionError::Insufficient);
+        }
+        copy["actionPoint"] = json!(available - ap);
+        let counters = copy["smapTimesMap"]
+            .as_object_mut()
+            .ok_or(MapActionError::Data)?;
+        let chapter = counters
+            .entry(typ.to_string())
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or(MapActionError::Data)?
+            .entry(bid.to_string())
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or(MapActionError::Data)?;
+        let used = chapter
+            .get(&sid.to_string())
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        chapter.insert(sid.to_string(), json!(used + 1));
+        crate::state::refresh_time(&mut copy, now).map_err(|_| MapActionError::Data)?;
+        let seed = below(2147483646) + 1;
+        if seed > 2147483646 {
+            return Err(MapActionError::Data);
+        }
+        let plan = self
+            .plans
+            .plan_with(s, below)
+            .map_err(|_| MapActionError::Data)?;
+        let team = combat
+            .build(&rewards.entities, &copy, &json!(indices), &json!([]), now)
+            .map_err(|_| MapActionError::Data)?;
+        let show = plan
+            .iter()
+            .map(|r| r["entityId"].clone())
+            .collect::<Vec<_>>();
+        let run = json!({"smapId":sid,"indices":indices,"team":team,"snapshot":copy,"rewards":plan,"seed":seed});
+        *p = copy;
+        Ok(
+            json!({"run":run,"reuse":false,"abandoned":abandoned,"temp":{"seed":seed,"showEntityIdsMap":{mob.to_string():show}}}),
+        )
+    }
+}
