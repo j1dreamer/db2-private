@@ -230,3 +230,5 @@ mod tests {
         assert_eq!(push("", &json!({})), Err(ProtocolError::InvalidPushRoute));
     }
 }
+
+pub mod combat_special;
