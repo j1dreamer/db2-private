@@ -1954,6 +1954,62 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         .unwrap();
     let p: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(p["gem"], 380);
+    // Private exchange uses web prices and weekly limits, including multi-item costs.
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    let mut idx = p["bag"]["lastIdx"].as_i64().unwrap();
+    for kind in [121, 125, 145, 151] {
+        idx += 1;
+        p["bag"]["items"][idx.to_string()] = json!({"idx":idx,"kindId":kind,"count":100});
+    }
+    p["bag"]["lastIdx"] = json!(idx);
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    let edits = json!({"privateTicketExchange":{"enabled":true,"list":[{"id":90001,"needDesc":"121x7","getDesc":"119x2","maxBuyTimes":1}]},"privateResourceExchange":{"enabled":true,"list":[{"id":90150,"needDesc":"125x1,145x1,151x1","getDesc":"2x1000","maxBuyTimes":1}]}});
+    db.execute(
+        "INSERT INTO ops_records VALUES('economy:exchanges',?1,1,0)",
+        [edits.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(77, "logic.playerHandler.exchange2Buy", json!({"id":90001})).into(),
+    ))
+    .await
+    .unwrap();
+    let exchange = recv(&mut ws).await;
+    assert_eq!(exchange["code"], 200);
+    assert_eq!(exchange["_temp"]["entityCountMap"]["119"], 2);
+    assert_eq!(exchange["_temp"]["privateLocalPurchase"], true);
+    let offer = exchange["activity"]["exchange2"]["list"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == 90001)
+        .unwrap();
+    assert_eq!(offer["needDesc"], "121x7");
+    assert_eq!(offer["buyTimes"], 1);
+    ws.send(Message::Binary(
+        request(78, "logic.playerHandler.exchange2Buy", json!({"id":90001})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(79, "logic.playerHandler.exchange2Buy", json!({"id":90150})).into(),
+    ))
+    .await
+    .unwrap();
+    let exchange = recv(&mut ws).await;
+    assert_eq!(exchange["code"], 200);
+    assert_eq!(exchange["_temp"]["entityCountMap"]["2"], 1000);
+    ws.send(Message::Binary(
+        request(80, "logic.playerHandler.exchange2Buy", json!({"id":90150})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     ws.close(None).await.unwrap();
     task.abort();
 }

@@ -292,3 +292,5 @@ pub mod activity_dream_card;
 pub mod activity_save_select;
 
 pub mod exchange_core;
+
+pub mod exchange_catalog;
