@@ -284,3 +284,5 @@ pub mod activity_config;
 pub mod activity_task_claim;
 
 pub mod activity_login;
+
+pub mod activity_vip;

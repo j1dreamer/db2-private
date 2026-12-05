@@ -1675,6 +1675,56 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         .unwrap(),
         2
     );
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    p["vip"]["level"] = json!(5);
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    let vip_cfg = json!({"enabled":true,"rewards":[[{"entityId":121,"count":4,"extra":{}}]],"extraTiers":[{"needMap":{"vipLevel":5},"items":[{"entityId":121,"count":6,"extra":{}}]}]});
+    db.execute(
+        "INSERT INTO ops_records VALUES('activity:upgradeVip',?1,1,0)",
+        [vip_cfg.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            61,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["upgradeVip","upgradeVip"],"rewardIdxs":[0,16]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let vip = recv(&mut ws).await;
+    assert_eq!(vip["code"], 200);
+    assert_eq!(vip["_temp"]["entityCountMap"]["121"], 10);
+    assert_eq!(
+        vip["activity"]["map"]["upgradeVip"]["rewards"][16]["status"],
+        3
+    );
+    ws.send(Message::Binary(
+        request(
+            62,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["upgradeVip"],"rewardIdxs":[16]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM activity_claims WHERE name='upgradeVip' AND period='lifetime'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        2
+    );
     ws.close(None).await.unwrap();
     task.abort();
 }

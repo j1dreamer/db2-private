@@ -1,7 +1,7 @@
 //! Restricted activity reward claims: activity points, weekly login, recurring rewards.
 use crate::{
-    activity_config, activity_daily, activity_login, activity_repeat, drops, rewards::Rewards,
-    storage::WriteError,
+    activity_config, activity_daily, activity_login, activity_repeat, activity_vip, drops,
+    rewards::Rewards, storage::WriteError,
 };
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::{json, Map, Value};
@@ -61,6 +61,9 @@ pub fn refresh(tx: &Transaction<'_>, player: &mut Value, now: i64) -> Result<(),
             .ok_or(WriteError::Rejected)?
             .shift_remove("privateLogin");
     }
+    activity_vip::refresh(player).map_err(|_| WriteError::Rejected)?;
+    activity_config::apply_vip(player, &config(tx, "upgradeVip")?, now)
+        .map_err(|_| WriteError::Rejected)?;
     activity_repeat::refresh(player, now).map_err(|_| WriteError::Rejected)?;
     activity_config::apply_repeat(player, &config(tx, "endless_reward")?, now)
         .map_err(|_| WriteError::Rejected)
@@ -94,7 +97,12 @@ pub fn claim(
     for (name, index) in names.iter().zip(indices) {
         let name = name
             .as_str()
-            .filter(|n| matches!(*n, "task_active" | "privateLogin" | "endless_reward"))
+            .filter(|n| {
+                matches!(
+                    *n,
+                    "task_active" | "privateLogin" | "upgradeVip" | "endless_reward"
+                )
+            })
             .ok_or(WriteError::Rejected)?;
         let index = match index {
             Value::Number(n) => n.as_u64(),
@@ -111,7 +119,7 @@ pub fn claim(
         let panel = &player["activity"]["map"][name];
         let start = panel["start_time"].as_i64().ok_or(WriteError::Rejected)?;
         let end = panel["end_time"].as_i64().ok_or(WriteError::Rejected)?;
-        if now < start || now >= end {
+        if (start != -1 || end != -1) && (now < start || now >= end) {
             return Err(WriteError::Rejected);
         }
         let row = panel["rewards"]

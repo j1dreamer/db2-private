@@ -42,6 +42,10 @@ pub fn apply_login(player: &mut Value, config: &Value, now_ms: i64) -> Result<()
     apply_panel(player, config, now_ms, "privateLogin")
 }
 
+pub fn apply_vip(player: &mut Value, config: &Value, now_ms: i64) -> Result<(), ConfigError> {
+    apply_panel(player, config, now_ms, "upgradeVip")
+}
+
 pub fn apply_repeat(player: &mut Value, config: &Value, now_ms: i64) -> Result<(), ConfigError> {
     apply_panel(player, config, now_ms, "endless_reward")
 }
@@ -53,6 +57,14 @@ fn apply_panel(
     name: &str,
 ) -> Result<(), ConfigError> {
     let mut copy = player.clone();
+    let period = copy["activity"]["map"][name]["privateClaimPeriod"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
+    let claimed = copy["privateActivities"]["claims"][name][&period]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     let target = copy["activity"]["map"][name]
         .as_object_mut()
         .ok_or(ConfigError::Invalid)?;
@@ -133,7 +145,7 @@ fn apply_panel(
     }
     if let Some(needs) = config
         .get("tierNeeds")
-        .filter(|_| name == "task_active" || name == "privateLogin")
+        .filter(|_| name == "task_active" || name == "privateLogin" || name == "upgradeVip")
     {
         for (i, need) in needs
             .as_array()
@@ -155,6 +167,30 @@ fn apply_panel(
             row["needMap"] = need.clone();
             if row["status"] != 3 {
                 row["status"] = json!(if ready { 2 } else { 1 });
+            }
+        }
+    }
+    if name == "upgradeVip" {
+        if let Some(tiers) = config.get("extraTiers") {
+            for tier in tiers.as_array().ok_or(ConfigError::Invalid)? {
+                let need = tier["needMap"].as_object().ok_or(ConfigError::Invalid)?;
+                let mut ready = true;
+                for (key, threshold) in need {
+                    let required = threshold.as_i64().ok_or(ConfigError::Invalid)?;
+                    let current = reach
+                        .get(key)
+                        .map_or(Some(0), Value::as_i64)
+                        .ok_or(ConfigError::Invalid)?;
+                    ready &= current >= required;
+                }
+                let status = if claimed.contains(&json!(rewards.len())) {
+                    3
+                } else if ready {
+                    2
+                } else {
+                    1
+                };
+                rewards.push(json!({"dropListDesc":description(&tier["items"])?,"needMap":need,"status":status,"desc":""}));
             }
         }
     }
