@@ -7,6 +7,7 @@ pub mod boxes;
 pub mod capsule;
 pub mod catalog;
 pub mod combat_input;
+pub mod combat_rng;
 pub mod crafting;
 pub mod drops;
 pub mod endless;
