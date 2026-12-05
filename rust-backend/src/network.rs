@@ -7,6 +7,7 @@ use crate::{
     rewards::Rewards,
     state,
     storage::{ProfileReader, ProfileStore, WriteError},
+    tasks::Tasks,
 };
 use axum::{
     extract::{
@@ -28,6 +29,7 @@ pub struct AppState {
     pub port: u16,
     /// Only populated for local migration tests. Not a production game service.
     pub rewards: Option<Arc<Rewards>>,
+    pub tasks: Option<Arc<Tasks>>,
 }
 #[derive(Deserialize)]
 struct Credentials {
@@ -156,8 +158,16 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                             let db = state.database.clone();
                             let account = uid.unwrap();
                             let expected = req.body.get("playerId").and_then(Value::as_i64);
+                            let task_engine = state.tasks.clone();
+                            let reward_catalog = state.rewards.clone();
                             let result = tokio::task::spawn_blocking(move || {
-                                experimental_player_entry(&db, account, expected)
+                                experimental_player_entry(
+                                    &db,
+                                    account,
+                                    expected,
+                                    task_engine.as_deref(),
+                                    reward_catalog.as_deref(),
+                                )
                             })
                             .await;
                             match result {
@@ -179,9 +189,16 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                             let player_id = selected.unwrap();
                             let route = req.route.clone();
                             let args = req.body.clone();
+                            let task_engine = state.tasks.clone();
                             tokio::task::spawn_blocking(move || {
                                 experimental_box_rpc(
-                                    &db, &rewards, account, player_id, &route, &args,
+                                    &db,
+                                    &rewards,
+                                    account,
+                                    player_id,
+                                    &route,
+                                    &args,
+                                    task_engine.as_deref(),
                                 )
                             })
                             .await
@@ -220,6 +237,7 @@ fn experimental_box_rpc(
     player_id: i64,
     route: &str,
     args: &serde_json::Map<String, Value>,
+    tasks: Option<&Tasks>,
 ) -> Value {
     use std::time::{SystemTime, UNIX_EPOCH};
     let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
@@ -243,6 +261,7 @@ fn experimental_box_rpc(
     };
     let result=db.mutate(account,now/1000,|tx,player|{
         if player["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}
+        if let Some(t)=tasks {state::refresh_time(player,now).map_err(|_|WriteError::Rejected)?;t.refresh_from_db(tx,&rewards.entities,player,now).map_err(|_|WriteError::Rejected)?;}
         let before=player.clone();let item_id=before.pointer("/bag/items").and_then(|v|v.get(index.to_string())).and_then(|v|v["kindId"].as_i64()).ok_or(WriteError::Rejected)?;
         let temp=if route.ends_with("useItem"){
             let received=boxes::open(rewards,player,index,count,now).map_err(|_|WriteError::Rejected)?;
@@ -260,6 +279,7 @@ fn experimental_box_rpc(
         let action=route.rsplit('.').next().ok_or(WriteError::Rejected)?;
         tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",rusqlite::params![now/1000,action,detail.to_string()])?;
         if action=="useItem" {let key=format!("useItem{item_id}Count");tx.execute("INSERT INTO task_counters VALUES(?1,?2,'*',?3) ON CONFLICT(player,name,period) DO UPDATE SET value=value+excluded.value",rusqlite::params![player_id,key,count])?;}
+        if let Some(t)=tasks {t.refresh_from_db(tx,&rewards.entities,player,now).map_err(|_|WriteError::Rejected)?;}
         state::delta(&before,player,route,temp).map_err(|_|WriteError::Rejected)
     });
     result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể mở rương"}))
@@ -270,6 +290,8 @@ fn experimental_player_entry(
     path: &std::path::Path,
     account: i64,
     expected: Option<i64>,
+    tasks: Option<&Tasks>,
+    rewards: Option<&Rewards>,
 ) -> Result<(i64, String), WriteError> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     use chrono::{TimeZone, Utc};
@@ -293,6 +315,7 @@ fn experimental_player_entry(
     let mut store = ProfileStore::open(path)?;
     let (id,data)=store.mutate(account,now/1000,|tx,p|{
         let id=p["id"].as_i64().ok_or(WriteError::Rejected)?;if Some(id)!=expected{return Err(WriteError::Rejected)}
+        if let (Some(t),Some(r))=(tasks,rewards){state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;t.refresh_from_db(tx,&r.entities,p,now).map_err(|_|WriteError::Rejected)?;}
         p["atime"]=json!(now);p["privateOnlineClock"]=json!(now);
         let extra=p.get_mut("extra").and_then(Value::as_object_mut).ok_or(WriteError::InvalidProfile)?;extra.insert("serverTime".into(),json!(now));extra.insert("serverTimeStr".into(),json!(formatted));
         let mut view=p.clone();let server=p.get("serverId").and_then(Value::as_i64).ok_or(WriteError::InvalidProfile)?;let guild=p.get("guildId").and_then(Value::as_i64).ok_or(WriteError::InvalidProfile)?;

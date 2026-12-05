@@ -36,6 +36,7 @@ async fn authenticated_connector_and_unported_route_fail_closed() {
                 host: addr.ip().to_string(),
                 port: addr.port(),
                 rewards: None,
+                tasks: None,
             }),
         )
         .await

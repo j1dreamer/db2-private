@@ -4,6 +4,7 @@ use db2_protocol::{
     network::{router, AppState},
     package, packages,
     rewards::Rewards,
+    tasks::Tasks,
 };
 use futures_util::{SinkExt, StreamExt};
 use rusqlite::Connection;
@@ -29,10 +30,10 @@ async fn recv(
 async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("game.sqlite3");
-    let profile = json!({"id":1,"serverId":1,"guildId":0,"extra":{},"coin":10,"costGem":0,"bag":{"lastIdx":1,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
+    let profile = json!({"id":1,"serverId":1,"guildId":0,"extra":{},"level":1,"power":0,"vip":{"level":0},"smapStarMap":{},"task":{"daily":{},"main":{},"achievement":{}},"actionPoint":60,"skillPoint":10,"timesMaxMap":{"actionPoint":60,"skillPoint":10},"nextRecoverTimeMap":{"actionPoint":0,"skillPoint":0},"coin":10,"costGem":0,"bag":{"lastIdx":1,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
     {
         let db = Connection::open(&path).unwrap();
-        db.execute_batch("CREATE TABLE accounts(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password TEXT NOT NULL);CREATE TABLE sessions(token TEXT PRIMARY KEY,account INTEGER,expires INTEGER NOT NULL);CREATE TABLE players(id INTEGER PRIMARY KEY,account INTEGER UNIQUE,data TEXT NOT NULL);CREATE TABLE event_metrics(player INTEGER,metric TEXT,amount INTEGER,created INTEGER);CREATE TABLE audit(id INTEGER PRIMARY KEY,created INTEGER,action TEXT,detail TEXT);CREATE TABLE task_counters(player INTEGER,name TEXT,period TEXT,value INTEGER,PRIMARY KEY(player,name,period));CREATE TABLE chat_messages(id INTEGER PRIMARY KEY,kind INTEGER,scope INTEGER,data TEXT);").unwrap();
+        db.execute_batch("CREATE TABLE accounts(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password TEXT NOT NULL);CREATE TABLE sessions(token TEXT PRIMARY KEY,account INTEGER,expires INTEGER NOT NULL);CREATE TABLE players(id INTEGER PRIMARY KEY,account INTEGER UNIQUE,data TEXT NOT NULL);CREATE TABLE event_metrics(player INTEGER,metric TEXT,amount INTEGER,created INTEGER);CREATE TABLE audit(id INTEGER PRIMARY KEY,created INTEGER,action TEXT,detail TEXT);CREATE TABLE task_counters(player INTEGER,name TEXT,period TEXT,value INTEGER,PRIMARY KEY(player,name,period));CREATE TABLE chat_messages(id INTEGER PRIMARY KEY,kind INTEGER,scope INTEGER,data TEXT);CREATE TABLE task_claims(player INTEGER,task INTEGER,period TEXT);").unwrap();
         db.execute(
             "INSERT INTO chat_messages(kind,scope,data) VALUES(1,1,?1)",
             [r#"{"words":"xin chào"}"#],
@@ -55,6 +56,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         .unwrap()
         .join("tables");
     let rewards = Arc::new(Rewards::load(&tables).unwrap());
+    let tasks = Arc::new(Tasks::load(&tables).unwrap());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let dbpath = path.clone();
@@ -66,6 +68,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
                 host: addr.ip().to_string(),
                 port: addr.port(),
                 rewards: Some(rewards),
+                tasks: Some(tasks),
             }),
         )
         .await
@@ -130,6 +133,8 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         json!([{"words":"xin chào"}])
     );
     assert!(decoded["atime"].as_i64().unwrap() > 0);
+    assert!(!decoded["task"]["daily"].as_object().unwrap().is_empty());
+    assert!(decoded["privateDay"].is_string());
     let action = request(
         4,
         "logic.playerHandler.useItem",
