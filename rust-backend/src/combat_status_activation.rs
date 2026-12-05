@@ -1,7 +1,8 @@
-//! Restricted integration of buff activation with status lifecycle. Other buff
-//! types and nested callbacks remain the responsibility of the battle engine.
+//! Restricted status activation across a battle's entities. Other buff types,
+//! nested activations, and scheduler dispatch require the full battle engine.
 use crate::{combat_activate::ActivationSequence, combat_status::StatusEffects};
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 #[derive(Debug)]
 pub enum StatusActivationError {
     Invalid,
@@ -11,55 +12,44 @@ pub enum StatusActivationError {
 }
 #[derive(Clone)]
 pub struct StatusBattle {
-    pub target: StatusEffects,
-    pub attacker: StatusEffects,
+    effects: HashMap<i64, StatusEffects>,
     pub next_id: u64,
-    target_id: Option<Value>,
-    attacker_id: Option<Value>,
 }
 impl Default for StatusBattle {
     fn default() -> Self {
         Self::new()
     }
 }
+fn index(entities: &[Value], id: i64) -> Result<usize, StatusActivationError> {
+    let mut found = entities
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c["entityId"].as_i64() == Some(id));
+    let i = found.next().ok_or(StatusActivationError::Invalid)?.0;
+    if found.next().is_some() {
+        return Err(StatusActivationError::Invalid);
+    }
+    Ok(i)
+}
 impl StatusBattle {
     pub fn new() -> Self {
         Self {
-            target: StatusEffects::default(),
-            attacker: StatusEffects::default(),
+            effects: HashMap::new(),
             next_id: 1,
-            target_id: None,
-            attacker_id: None,
         }
     }
-    /// Executes status-only activations atomically. The supplied random values are
-    /// used in sequence; callbacks requiring further activations are unsupported.
+    /// Executes one status-only activation atomically. Timer events include the
+    /// owner ID so the engine can distinguish per-entity timer IDs.
     pub fn activate(
         &mut self,
-        target: &mut Value,
-        attacker: &mut Value,
+        entities: &mut Vec<Value>,
+        target_id: i64,
+        attacker_id: i64,
         defs: Vec<Value>,
         skill: Value,
         level: Value,
         rolls: &[f64],
     ) -> Result<Value, StatusActivationError> {
-        if target["entityId"].is_null()
-            || attacker["entityId"].is_null()
-            || target["entityId"] == attacker["entityId"]
-        {
-            return Err(StatusActivationError::Invalid);
-        }
-        if self
-            .target_id
-            .as_ref()
-            .is_some_and(|id| *id != target["entityId"])
-            || self
-                .attacker_id
-                .as_ref()
-                .is_some_and(|id| *id != attacker["entityId"])
-        {
-            return Err(StatusActivationError::Invalid);
-        }
         if defs.iter().any(|d| {
             d["type"] != json!(1)
                 || crate::combat_truth::truth(&d["extra"]["useActivateIds"])
@@ -67,14 +57,28 @@ impl StatusBattle {
         }) {
             return Err(StatusActivationError::Unsupported);
         }
+        let mut seen = HashSet::new();
+        for entity in entities.iter() {
+            let id = entity["entityId"]
+                .as_i64()
+                .ok_or(StatusActivationError::Invalid)?;
+            if !seen.insert(id) {
+                return Err(StatusActivationError::Invalid);
+            }
+        }
+        let ti = index(entities, target_id)?;
+        let ai = index(entities, attacker_id)?;
         let mut state = self.clone();
-        state.target_id = Some(target["entityId"].clone());
-        state.attacker_id = Some(attacker["entityId"].clone());
-        let mut t = target.clone();
-        let mut a = attacker.clone();
-        let mut seq =
-            ActivationSequence::new(t.clone(), a.clone(), defs, skill, level, state.next_id)
-                .map_err(|_| StatusActivationError::Activation)?;
+        let mut copy = entities.clone();
+        let mut seq = ActivationSequence::new(
+            copy[ti].clone(),
+            copy[ai].clone(),
+            defs,
+            skill,
+            level,
+            state.next_id,
+        )
+        .map_err(|_| StatusActivationError::Activation)?;
         let mut events = Vec::new();
         let mut n = 0;
         while !seq.is_done() {
@@ -93,21 +97,15 @@ impl StatusBattle {
                 .map_err(|_| StatusActivationError::Activation)?
             {
                 let id = cmd[1].as_u64().ok_or(StatusActivationError::Invalid)?;
+                let owner = cmd[2].as_i64().ok_or(StatusActivationError::Invalid)?;
+                let i = index(&copy, owner)?;
                 let mut actions = Vec::new();
-                let owner = &cmd[2];
-                if *owner == t["entityId"] {
-                    state
-                        .target
-                        .apply_assigned(&mut t, &cmd[4], id, &mut actions)
-                        .map_err(|_| StatusActivationError::Status)?;
-                } else if *owner == a["entityId"] {
-                    state
-                        .attacker
-                        .apply_assigned(&mut a, &cmd[4], id, &mut actions)
-                        .map_err(|_| StatusActivationError::Status)?;
-                } else {
-                    return Err(StatusActivationError::Invalid);
-                }
+                state
+                    .effects
+                    .entry(owner)
+                    .or_default()
+                    .apply_assigned(&mut copy[i], &cmd[4], id, &mut actions)
+                    .map_err(|_| StatusActivationError::Status)?;
                 for action in actions {
                     events.push(json!([owner, action]));
                 }
@@ -120,11 +118,35 @@ impl StatusBattle {
             .as_u64()
             .ok_or(StatusActivationError::Invalid)?;
         *self = state;
-        *target = t;
-        *attacker = a;
+        *entities = copy;
         Ok(
             json!({"recipient":result["recipient"],"buffInfos":result["buffInfos"],"events":events,"rollsUsed":n}),
         )
+    }
+    /// Expire the assigned buff on its owner, preserving state if validation fails.
+    pub fn expire(
+        &mut self,
+        entities: &mut Vec<Value>,
+        owner: i64,
+        buff_id: u64,
+    ) -> Result<Vec<Value>, StatusActivationError> {
+        let i = index(entities, owner)?;
+        let mut state = self.clone();
+        let mut copy = entities.clone();
+        let effects = state
+            .effects
+            .get_mut(&owner)
+            .ok_or(StatusActivationError::Invalid)?;
+        let mut events = Vec::new();
+        effects
+            .expire(&mut copy[i], buff_id, &mut events)
+            .map_err(|_| StatusActivationError::Status)?;
+        *self = state;
+        *entities = copy;
+        Ok(events)
+    }
+    pub fn snapshot(&self, owner: i64) -> Option<Value> {
+        self.effects.get(&owner).map(StatusEffects::snapshot)
     }
 }
 #[cfg(test)]
@@ -134,35 +156,72 @@ mod tests {
         json!({"type":1,"kindId":id,"effect":name,"effectId":0,"wordId":0,"isAttacker":attacker,"hitRate":hit,"timeout":2,"overlapTimes":1,"extra":{"status":name}})
     }
     #[test]
-    fn applies_statuses_with_global_ids_and_redirect() {
-        let mut state = StatusBattle::new();
-        let mut t = json!({"entityId":1});
-        let mut a = json!({"entityId":2});
-        let defs = vec![
-            status(1, "dizziness", 0, 0.0),
-            status(2, "invincible", 1, 0.5),
-            status(3, "silence", 0, 0.0),
+    fn different_entities_keep_independent_statuses_and_global_ids() {
+        let mut b = StatusBattle::new();
+        let mut c = vec![
+            json!({"entityId":1}),
+            json!({"entityId":2}),
+            json!({"entityId":3}),
         ];
-        let out = state
-            .activate(&mut t, &mut a, defs, json!({}), json!(1), &[0.9])
-            .unwrap();
-        assert_eq!(t["dizziness"], true);
-        assert_eq!(t["silence"], true);
-        assert!(a.get("invincible").is_none());
-        assert_eq!(state.next_id, 4);
-        assert_eq!(out["buffInfos"]["1"][1]["buffId"], 3);
+        b.activate(
+            &mut c,
+            1,
+            2,
+            vec![
+                status(1, "dizziness", 0, 0.0),
+                status(2, "invincible", 1, 0.0),
+            ],
+            json!({}),
+            json!(1),
+            &[],
+        )
+        .unwrap();
+        b.activate(
+            &mut c,
+            3,
+            1,
+            vec![status(3, "silence", 0, 0.0)],
+            json!({}),
+            json!(1),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(c[0]["dizziness"], true);
+        assert_eq!(c[1]["invincible"], true);
+        assert_eq!(c[2]["silence"], true);
+        assert_eq!(b.next_id, 4);
+        b.expire(&mut c, 2, 2).unwrap();
+        assert_eq!(c[1]["invincible"], false);
+        assert_eq!(c[0]["dizziness"], true);
     }
     #[test]
-    fn unsupported_or_invalid_activation_is_atomic() {
-        let mut state = StatusBattle::new();
-        let mut t = json!({"entityId":1});
-        let mut a = json!({"entityId":2});
-        let before = (t.clone(), a.clone());
+    fn same_attacker_and_target_share_one_effect_store() {
+        let mut b = StatusBattle::new();
+        let mut c = vec![json!({"entityId":1})];
+        b.activate(
+            &mut c,
+            1,
+            1,
+            vec![status(1, "dizziness", 1, 0.0)],
+            json!({}),
+            json!(1),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(c[0]["dizziness"], true);
+        assert_eq!(b.snapshot(1).unwrap().as_array().unwrap().len(), 1);
+    }
+    #[test]
+    fn rejects_invalid_work_without_partial_changes() {
+        let mut b = StatusBattle::new();
+        let mut c = vec![json!({"entityId":1}), json!({"entityId":2})];
+        let before = c.clone();
         let defs = vec![status(1, "dizziness", 0, 0.0), status(2, "repeled", 0, 0.0)];
-        assert!(state
-            .activate(&mut t, &mut a, defs, json!({}), json!(1), &[])
+        assert!(b
+            .activate(&mut c, 1, 2, defs, json!({}), json!(1), &[])
             .is_err());
-        assert_eq!((t, a), before);
-        assert_eq!(state.next_id, 1);
+        assert_eq!(c, before);
+        assert_eq!(b.next_id, 1);
+        assert!(b.snapshot(1).is_none());
     }
 }
