@@ -267,6 +267,10 @@ def apply(store,p):
    from .dream_rotation import default_tile
    target['fillReward']=desc(options['lap']);target['rewardMap']={str(i):'event'if i in EVENT_TILES else default_tile(i) if use_default else desc(tiles[(i-1)%4])for i in range(1,59)}
    target['rewardMap'].update({key:'event'if value=='event'else desc(value)for key,value in options.get('board',{}).items()})
+ apply_custom(store,p,now)
+
+def apply_custom(store,p,now=None):
+ now=time.time() if now is None else now;maps=p['activity']['map']
  # Old custom DTOs are removed with a tombstone by state.delta when disabled/deleted.
  for key in p.get('privateManagedEventIds',[]):maps.pop(key,None)
  ids=[]

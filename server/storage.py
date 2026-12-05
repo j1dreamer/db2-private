@@ -191,6 +191,25 @@ class Store:
         from .lobby import refresh as refresh_lobby
         if refresh_lobby(self,data):self.save(data)
         return data
+    def player_for_response(self,account):
+        """Refresh task counters after a synchronous inventory/team action.
+
+        The action already ran the full player refresh in its transaction. Read
+        the committed result and refresh only task state, including counters
+        recorded by its audit, before constructing the response.
+        """
+        with self.transaction():
+            row=self.db.execute('SELECT data FROM players WHERE account=?',(account,)).fetchone()
+            if not row:return None
+            data=json.loads(row['data'])
+            from .tasks import refresh
+            from .liveops import apply_custom
+            from .state import fingerprint
+            before_events=fingerprint((data['activity']['map'],data.get('privateManagedEventIds',[])))
+            changed=refresh(self,data)
+            apply_custom(self,data)
+            if changed or before_events!=fingerprint((data['activity']['map'],data.get('privateManagedEventIds',[]))):self.save(data)
+            return data
     def create_player(self,account,name):
         from .profile import new_profile
         if not isinstance(name,str) or not 1<=len(name)<=20:raise ValueError('Tên nhân vật 1–20 ký tự')

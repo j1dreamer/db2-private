@@ -310,7 +310,13 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
                             store.audit('unsupported_route',{'route':route,'account':uid})
                         if ident:
                             if uid and ws in selected_players and result.get('code')==200 and route.startswith(('logic.','chat.')):
-                                current=store.player(uid)
+                                # Team, bag and item handlers already performed the full
+                                # refresh. Their committed audit may change task
+                                # counters; update those without refreshing every
+                                # activity a second time.
+                                if route in team_actions.ROUTES or route in team_actions.PRIVATE_ROUTES or route in bag_actions.ROUTES or route in item_actions.ROUTES:
+                                    current=store.player_for_response(uid)
+                                else:current=store.player(uid)
                                 if current:
                                     result['task']=current['task']
                                     from .liveops import progress_events
