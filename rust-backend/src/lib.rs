@@ -6,6 +6,7 @@ pub mod awakening;
 pub mod boxes;
 pub mod capsule;
 pub mod catalog;
+pub mod chat;
 pub mod combat_actions;
 pub mod combat_ai;
 pub mod combat_ai_manager;

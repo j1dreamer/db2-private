@@ -82,6 +82,7 @@ struct Credentials {
 #[derive(Clone, Debug)]
 struct MailNotice {
     account: i64,
+    event: String,
     body: Value,
 }
 
@@ -89,14 +90,14 @@ async fn mail_notification_pump(path: PathBuf, notices: broadcast::Sender<MailNo
     loop {
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         let db = path.clone();
-        let batch = tokio::task::spawn_blocking(move || -> rusqlite::Result<Vec<(i64, i64, Value)>> {
+        let batch = tokio::task::spawn_blocking(move || -> rusqlite::Result<Vec<(i64, i64, String, Value)>> {
             let conn = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-            let mut stmt = conn.prepare("SELECT id,account,data FROM notifications WHERE event='onNewMail' ORDER BY id LIMIT 100")?;
-            let rows = stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?)))?;
+            let mut stmt = conn.prepare("SELECT id,account,event,data FROM notifications WHERE event IN ('onNewMail','onChat') ORDER BY id LIMIT 100")?;
+            let rows = stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?)))?;
             let mut out = Vec::new();
             for row in rows {
-                let (id, account, raw) = row?;
-                if let Ok(body) = serde_json::from_str(&raw) { out.push((id, account, body)); }
+                let (id, account, event, raw) = row?;
+                if let Ok(body) = serde_json::from_str(&raw) { out.push((id, account, event, body)); }
             }
             Ok(out)
         }).await;
@@ -104,9 +105,10 @@ async fn mail_notification_pump(path: PathBuf, notices: broadcast::Sender<MailNo
         if batch.is_empty() {
             continue;
         }
-        for (_, account, body) in &batch {
+        for (_, account, event, body) in &batch {
             let _ = notices.send(MailNotice {
                 account: *account,
+                event: event.clone(),
                 body: body.clone(),
             });
         }
@@ -121,7 +123,7 @@ async fn mail_notification_pump(path: PathBuf, notices: broadcast::Sender<MailNo
             let tx = conn.transaction()?;
             for id in ids {
                 tx.execute(
-                    "DELETE FROM notifications WHERE id=?1 AND event='onNewMail'",
+                    "DELETE FROM notifications WHERE id=?1 AND event IN ('onNewMail','onChat')",
                     [id],
                 )?;
             }
@@ -204,7 +206,11 @@ async fn connection(
             notification = notices.recv() => {
                 if let Ok(notice) = notification {
                     if selected.is_some() && uid == Some(notice.account) {
-                        if let Some(id) = notice.body["mail"]["_id"].as_str() {
+                        if notice.event == "onChat" {
+                            if let Ok(frame) = crate::push("onChat", &notice.body) {
+                                if socket.send(Message::Binary(frame.into())).await.is_err() { break; }
+                            }
+                        } else if let Some(id) = notice.body["mail"]["_id"].as_str() {
                             if mail_seen.insert(id.to_owned()) {
                                 if let Ok(frame) = crate::push("onNewMail", &notice.body) {
                                     if socket.send(Message::Binary(frame.into())).await.is_err() { break; }
@@ -305,6 +311,20 @@ async fn connection(
                                 }
                                 _ => json!({"code":500,"msg":"Không tìm thấy nhân vật"}),
                             }
+                        }
+                        "logic.playerHandler.sendChat" | "chat.chatHandler.getGuildLast"
+                            if uid.is_some() && selected.is_some() =>
+                        {
+                            let db = state.database.clone();
+                            let account = uid.unwrap();
+                            let player_id = selected.unwrap();
+                            let route = req.route.clone();
+                            let args = req.body.clone();
+                            tokio::task::spawn_blocking(move || {
+                                experimental_chat_rpc(&db, account, player_id, &route, &args)
+                            })
+                            .await
+                            .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý chat"}))
                         }
                         "logic.playerHandler.useItem"
                         | "logic.playerHandler.selectBoxReward"
@@ -899,6 +919,31 @@ async fn connection(
             }
         }
     }
+}
+
+fn experimental_chat_rpc(
+    path: &std::path::Path,
+    account: i64,
+    player_id: i64,
+    route: &str,
+    args: &serde_json::Map<String, Value>,
+) -> Value {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(v) => v.as_millis() as i64,
+        Err(_) => return json!({"code":500,"msg":"Thời gian không hợp lệ"}),
+    };
+    let mut db = match ProfileStore::open(path) {
+        Ok(v) => v,
+        Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
+    };
+    db.mutate(account, now / 1000, |tx, player| {
+        if player["id"].as_i64() != Some(player_id) {
+            return Err(WriteError::Rejected);
+        }
+        crate::chat::execute(tx, player, route, args, now)
+    })
+    .unwrap_or_else(|_| json!({"code":500,"msg":"Chat không hợp lệ hoặc gửi quá nhanh"}))
 }
 
 /// Test-only bridge. Full login, profile refresh, task refresh and other routes are not yet ported.
