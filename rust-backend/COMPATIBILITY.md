@@ -34,6 +34,7 @@ are supported in the harness, along with validated inventory sales.
 Mailbox reading and reward claims, and transactional sending, are available in the harness. The local harness delivers onNewMail notifications to connected sessions; other notification events remain unported.
 Player rename, including free first rename and Unicode-aware uniqueness, is available in the harness.
 Daily and pass voucher refresh is included on player entry and supported game RPCs. Gift-code redemption and pass activation are available in the harness.
+The activity-point panel and its configured reward claims are supported in the harness; other activity panels and claim types remain unported.
 Other profile refreshes, offline automation, and other inventory operations are
 not ported, so these test RPCs are not production-ready.
 

@@ -106,6 +106,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         .unwrap();
         db.execute_batch("CREATE TABLE notifications(id INTEGER PRIMARY KEY,account INTEGER,event TEXT NOT NULL,data TEXT NOT NULL)").unwrap();
         db.execute_batch("CREATE TABLE giftcodes(code TEXT PRIMARY KEY,gem INTEGER NOT NULL,expires INTEGER NOT NULL,max_uses INTEGER NOT NULL); CREATE TABLE redemptions(code TEXT,player INTEGER,PRIMARY KEY(code,player));").unwrap();
+        db.execute_batch("CREATE TABLE activity_claims(player INTEGER,name TEXT,period TEXT,idx INTEGER,PRIMARY KEY(player,name,period,idx));").unwrap();
     }
     let auth = AccountStore::open(&path).unwrap();
     auth.register("tester", "password").unwrap();
@@ -1324,6 +1325,121 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let saved: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(saved["name"], "Rồng 2");
     assert_eq!(saved["privateRenameCount"], 2);
+    // Daily activity claim: web-configured prizes, mixed-batch rollback, and repeat protection.
+    let mut cfg = json!({"enabled":true,"rewards":[[{"entityId":121,"count":3,"extra":{}}],[{"entityId":121,"count":1,"extra":{}}]],"tierNeeds":[{"taskActivePoint":0},{"taskActivePoint":0},{"taskActivePoint":90},{"taskActivePoint":100},{"taskActivePoint":100}]});
+    db.execute(
+        "INSERT INTO ops_records VALUES('activity:task_active',?1,1,0)",
+        [cfg.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            113,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["task_active","unknown"],"rewardIdxs":[0,0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM activity_claims", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    ws.send(Message::Binary(
+        request(
+            114,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["task_active","task_active"],"rewardIdxs":[0,0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    cfg["rewards"][1] = json!([{"entityId":999999999,"count":1,"extra":{}}]);
+    db.execute(
+        "UPDATE ops_records SET data=?1 WHERE key='activity:task_active'",
+        [cfg.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            118,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["task_active","task_active"],"rewardIdxs":[0,1]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM activity_claims", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    cfg["rewards"][1] = json!([{"entityId":121,"count":1,"extra":{}}]);
+    db.execute(
+        "UPDATE ops_records SET data=?1 WHERE key='activity:task_active'",
+        [cfg.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            115,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["task_active"],"rewardIdxs":[0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let reward = recv(&mut ws).await;
+    assert_eq!(reward["code"], 200);
+    assert_eq!(reward["_temp"]["entityCountMap"]["121"], 3);
+    assert_eq!(
+        reward["activity"]["map"]["task_active"]["rewards"][0]["status"],
+        3
+    );
+    ws.send(Message::Binary(
+        request(
+            116,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["task_active"],"rewardIdxs":[0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    cfg["enabled"] = json!(false);
+    db.execute(
+        "UPDATE ops_records SET data=?1 WHERE key='activity:task_active'",
+        [cfg.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            117,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["task_active"],"rewardIdxs":[1]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM activity_claims", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
     ws.close(None).await.unwrap();
     task.abort();
 }

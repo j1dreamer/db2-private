@@ -280,3 +280,5 @@ pub mod activity_repeat;
 pub mod activity_daily;
 
 pub mod activity_config;
+
+pub mod activity_task_claim;
