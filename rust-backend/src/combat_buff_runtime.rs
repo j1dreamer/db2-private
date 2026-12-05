@@ -30,6 +30,7 @@ struct PeriodicEntry {
 #[derive(Clone, Default)]
 pub struct BuffRuntime {
     pub battle: BuffBattle,
+    auto: bool,
     scheduler: CombatScheduler,
     local: HashMap<(i64, i64, u64), u64>,
     callbacks: HashMap<u64, Callback>,
@@ -38,6 +39,9 @@ pub struct BuffRuntime {
 impl BuffRuntime {
     pub fn new() -> Self {
         Self::default()
+    }
+    pub fn set_auto(&mut self, enabled: bool) {
+        self.auto = enabled;
     }
     fn consume(&mut self, events: &Value) -> Result<(), BuffRuntimeError> {
         for e in events.as_array().ok_or(BuffRuntimeError::Invalid)? {
@@ -228,6 +232,7 @@ impl BuffRuntime {
         let local = &mut state.local;
         let callbacks = &mut state.callbacks;
         let periodic = &mut state.periodic;
+        let auto = state.auto;
         state
             .scheduler
             .update(dt, |scheduler, id| {
@@ -253,11 +258,14 @@ impl BuffRuntime {
                     }
                     Callback::Periodic(buff) => {
                         let entry = periodic.get_mut(&buff).ok_or(SchedulerError::Invalid)?;
-                        entry
+                        let actions = entry
                             .effect
-                            .tick(&mut copy, false)
+                            .tick(&mut copy, auto)
                             .map_err(|_| SchedulerError::Invalid)?;
                         fired.push(json!([entry.owner, 3, buff]));
+                        for action in actions {
+                            fired.push(json!(["periodicAction", action[0], action[1]]));
+                        }
                     }
                     Callback::Expire(buff) => {
                         callbacks.remove(&id);

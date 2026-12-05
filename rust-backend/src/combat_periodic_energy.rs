@@ -92,7 +92,15 @@ impl PeriodicEnergy {
                 if op == "recoverMp" && ev[0] == "setMp" {
                     ev.as_array_mut().ok_or(PeriodicEnergyError::Invalid)?.pop();
                 }
-                events.push(ev);
+                if ev[0] == "autoClearControl" {
+                    // Clearing control buffs needs the complete effect dispatcher.
+                    return Err(PeriodicEnergyError::Invalid);
+                }
+                if ev[0] == "setCurSkill" {
+                    copy[matches[0]]["curSkillId"] = ev[1].clone();
+                    copy[matches[0]]["isManual"] = serde_json::json!(false);
+                }
+                events.push(serde_json::json!([id, ev]));
             }
         }
         *entities = copy;
@@ -137,6 +145,20 @@ mod tests {
         let before = bad.clone();
         assert!(p.tick(&mut bad, false).is_err());
         assert_eq!(before, bad);
+        assert_eq!(p.schedule.times, 0);
+    }
+    #[test]
+    fn unsupported_auto_control_clear_does_not_consume_tick() {
+        let data = json!({"dynamicType":4,"timeout":4,"skillLevel":1,"extra":{"times":1,"mp":20}});
+        let mut actor = role(1, 1, 90, false);
+        actor["mpSkillId"] = json!(123);
+        actor["fightSkills"] = json!({"123":{"data":{"autoClearControl":true}}});
+        let mut p = PeriodicEnergy::new(data, json!(1), &actor).unwrap();
+        p.activate_interval();
+        let mut entities = vec![actor];
+        let before = entities.clone();
+        assert!(p.tick(&mut entities, true).is_err());
+        assert_eq!(entities, before);
         assert_eq!(p.schedule.times, 0);
     }
 }
