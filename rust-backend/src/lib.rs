@@ -258,3 +258,5 @@ pub mod combat_helper;
 pub mod combat_status_activation;
 
 pub mod combat_static_lifecycle;
+
+pub mod combat_buff_battle;

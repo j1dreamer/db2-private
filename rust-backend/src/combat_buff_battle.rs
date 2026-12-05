@@ -1,0 +1,240 @@
+//! Restricted integration for ordinary status and numeric buffs across entities.
+//! The engine must dispatch timeout events and nontrivial callbacks; unsupported
+//! nested/interleaved callbacks are rejected until the complete replay exists.
+use crate::{
+    combat_activate::ActivationSequence, combat_static_lifecycle::StaticEffects,
+    combat_status::StatusEffects,
+};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+#[derive(Debug)]
+pub enum BuffBattleError {
+    Invalid,
+    Unsupported,
+    Activation,
+    Effect,
+}
+#[derive(Clone)]
+pub struct BuffBattle {
+    status: HashMap<i64, StatusEffects>,
+    numeric: HashMap<i64, StaticEffects>,
+    pub next_id: u64,
+}
+impl Default for BuffBattle {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+fn idx(entities: &[Value], id: i64) -> Result<usize, BuffBattleError> {
+    entities
+        .iter()
+        .position(|v| v["entityId"].as_i64() == Some(id))
+        .ok_or(BuffBattleError::Invalid)
+}
+fn contains(snapshot: Option<Value>, effect: &Value) -> bool {
+    snapshot
+        .and_then(|v| v.as_array().cloned())
+        .is_some_and(|a| a.iter().any(|v| v["effect"] == *effect))
+}
+impl BuffBattle {
+    pub fn new() -> Self {
+        Self {
+            status: HashMap::new(),
+            numeric: HashMap::new(),
+            next_id: 1,
+        }
+    }
+    /// Execute ordinary buffs in order, returning scheduler commands tagged with
+    /// entity and effect family. Rejects actions needing immediate engine callbacks.
+    pub fn activate(
+        &mut self,
+        entities: &mut Vec<Value>,
+        target: i64,
+        attacker: i64,
+        defs: Vec<Value>,
+        skill: Value,
+        level: Value,
+        rolls: &[f64],
+    ) -> Result<Value, BuffBattleError> {
+        let mut seen = HashSet::new();
+        for e in entities.iter() {
+            let id = e["entityId"].as_i64().ok_or(BuffBattleError::Invalid)?;
+            if !seen.insert(id) {
+                return Err(BuffBattleError::Invalid);
+            }
+        }
+        if defs.iter().any(|d| {
+            !matches!(d["type"].as_i64(), Some(1 | 2))
+                || crate::combat_truth::truth(&d["extra"]["useActivateIds"])
+                || crate::combat_truth::truth(&d["extra"]["clearActivateIds"])
+        }) {
+            return Err(BuffBattleError::Unsupported);
+        }
+        let ti = idx(entities, target)?;
+        let ai = idx(entities, attacker)?;
+        let mut copy = entities.clone();
+        let mut state = self.clone();
+        let mut sequence = ActivationSequence::new(
+            copy[ti].clone(),
+            copy[ai].clone(),
+            defs,
+            skill,
+            level,
+            state.next_id,
+        )
+        .map_err(|_| BuffBattleError::Activation)?;
+        let mut events = Vec::new();
+        let mut used = 0;
+        while !sequence.is_done() {
+            let roll = if sequence
+                .needs_roll()
+                .map_err(|_| BuffBattleError::Activation)?
+            {
+                let n = *rolls.get(used).ok_or(BuffBattleError::Invalid)?;
+                used += 1;
+                Some(n)
+            } else {
+                None
+            };
+            if let Some(cmd) = sequence
+                .step(roll)
+                .map_err(|_| BuffBattleError::Activation)?
+            {
+                let owner = cmd[2].as_i64().ok_or(BuffBattleError::Invalid)?;
+                let id = cmd[1].as_u64().ok_or(BuffBattleError::Invalid)?;
+                let kind = cmd[4]["type"].as_i64().ok_or(BuffBattleError::Invalid)?;
+                let i = idx(&copy, owner)?;
+                let mut actions = Vec::new();
+                if kind == 1 {
+                    if contains(
+                        state.numeric.get(&owner).map(StaticEffects::snapshot),
+                        &cmd[4]["effect"],
+                    ) {
+                        return Err(BuffBattleError::Unsupported);
+                    }
+                    state
+                        .status
+                        .entry(owner)
+                        .or_default()
+                        .apply_assigned(&mut copy[i], &cmd[4], id, &mut actions)
+                        .map_err(|_| BuffBattleError::Effect)?;
+                } else {
+                    if contains(
+                        state.status.get(&owner).map(StatusEffects::snapshot),
+                        &cmd[4]["effect"],
+                    ) {
+                        return Err(BuffBattleError::Unsupported);
+                    }
+                    let source = copy[idx(&copy, attacker)?].clone();
+                    actions = state
+                        .numeric
+                        .entry(owner)
+                        .or_default()
+                        .apply(&mut copy[i], &source, &cmd[4], id)
+                        .map_err(|_| BuffBattleError::Effect)?;
+                }
+                if actions
+                    .iter()
+                    .any(|a| a[0] != "setTimeout" && a[0] != "clearTimeout")
+                {
+                    return Err(BuffBattleError::Unsupported);
+                }
+                for action in actions {
+                    events.push(json!([owner, kind, action]));
+                }
+            }
+        }
+        let result = sequence.finish().map_err(|_| BuffBattleError::Activation)?;
+        state.next_id = result["nextId"].as_u64().ok_or(BuffBattleError::Invalid)?;
+        *self = state;
+        *entities = copy;
+        Ok(
+            json!({"recipient":result["recipient"],"buffInfos":result["buffInfos"],"events":events,"rollsUsed":used}),
+        )
+    }
+    pub fn expire(
+        &mut self,
+        entities: &mut Vec<Value>,
+        owner: i64,
+        kind: i64,
+        id: u64,
+    ) -> Result<Vec<Value>, BuffBattleError> {
+        let i = idx(entities, owner)?;
+        let mut copy = entities.clone();
+        let mut state = self.clone();
+        let mut actions = Vec::new();
+        match kind {
+            1 => state
+                .status
+                .get_mut(&owner)
+                .ok_or(BuffBattleError::Invalid)?
+                .expire(&mut copy[i], id, &mut actions)
+                .map_err(|_| BuffBattleError::Effect)?,
+            2 => {
+                actions = state
+                    .numeric
+                    .get_mut(&owner)
+                    .ok_or(BuffBattleError::Invalid)?
+                    .expire(&mut copy[i], id)
+                    .map_err(|_| BuffBattleError::Effect)?
+            }
+            _ => return Err(BuffBattleError::Invalid),
+        }
+        if actions
+            .iter()
+            .any(|a| a[0] != "setTimeout" && a[0] != "clearTimeout")
+        {
+            return Err(BuffBattleError::Unsupported);
+        }
+        *self = state;
+        *entities = copy;
+        Ok(actions)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn status() -> Value {
+        json!({"type":1,"kindId":1,"effect":"dizziness","isAttacker":0,"timeout":2,"overlapTimes":1,"extra":{"status":"dizziness"}})
+    }
+    fn buff() -> Value {
+        json!({"type":2,"kindId":2,"effect":"attackBuff","isAttacker":0,"timeout":2,"overlapTimes":1,"extra":{"symbol":"+","growth":0,"atk":10}})
+    }
+    #[test]
+    fn applies_and_expires_mixed_buff_types() {
+        let mut b = BuffBattle::new();
+        let mut c = vec![json!({"entityId":1,"atk":100}), json!({"entityId":2})];
+        let r = b
+            .activate(
+                &mut c,
+                1,
+                2,
+                vec![status(), buff()],
+                json!({}),
+                json!(1),
+                &[],
+            )
+            .unwrap();
+        assert_eq!(c[0]["atk"], 110.0);
+        assert_eq!(c[0]["dizziness"], true);
+        assert_eq!(r["events"][0][1], 1);
+        assert_eq!(r["events"][1][1], 2);
+        b.expire(&mut c, 1, 2, 2).unwrap();
+        assert_eq!(c[0]["atk"], 100.0);
+        b.expire(&mut c, 1, 1, 1).unwrap();
+        assert_eq!(c[0]["dizziness"], false);
+    }
+    #[test]
+    fn mixed_effect_groups_and_callbacks_fail_without_partial_mutation() {
+        let mut b = BuffBattle::new();
+        let mut c = vec![json!({"entityId":1,"atk":100}), json!({"entityId":2})];
+        let before = c.clone();
+        let mut same = buff();
+        same["effect"] = json!("dizziness");
+        assert!(b
+            .activate(&mut c, 1, 2, vec![status(), same], json!({}), json!(1), &[])
+            .is_err());
+        assert_eq!(c, before);
+        assert_eq!(b.next_id, 1);
+    }
+}
