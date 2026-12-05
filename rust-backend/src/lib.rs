@@ -11,6 +11,7 @@ pub mod progression;
 pub mod rewards;
 pub mod state;
 pub mod storage;
+pub mod task_claim;
 pub mod tasks;
 use serde_json::{Map, Value};
 

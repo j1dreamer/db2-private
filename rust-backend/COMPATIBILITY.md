@@ -15,9 +15,10 @@ duplicate heroes into fragments. Recalculation of previously upgraded heroes
 is not yet ported. Mixed batches roll back if any reward cannot be handled.
 Ordinary and selectable box operations are exposed through the local-only
 harness after the standard player entry request. Entry includes timestamps,
-chat history, daily counters and task-chain refresh. Other profile refreshes,
-task reward claims, offline automation, and other item operations are not ported,
-so these test RPCs are not production-ready.
+chat history, daily counters and task-chain refresh. Task and activity-point
+claim RPCs are available in the same isolated harness, including editable
+daily rewards. Other profile refreshes, offline automation, and other item
+operations are not ported, so these test RPCs are not production-ready.
 
 A complete port must retain the current client protocol, all 342 route
 contracts, SQLite transactions and migrations, scheduler, item and economy

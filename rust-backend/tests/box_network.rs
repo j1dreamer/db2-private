@@ -4,6 +4,7 @@ use db2_protocol::{
     network::{router, AppState},
     package, packages,
     rewards::Rewards,
+    task_claim::Claims,
     tasks::Tasks,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -30,10 +31,10 @@ async fn recv(
 async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("game.sqlite3");
-    let profile = json!({"id":1,"serverId":1,"guildId":0,"extra":{},"level":1,"power":0,"vip":{"level":0},"smapStarMap":{},"task":{"daily":{},"main":{},"achievement":{}},"actionPoint":60,"skillPoint":10,"timesMaxMap":{"actionPoint":60,"skillPoint":10},"nextRecoverTimeMap":{"actionPoint":0,"skillPoint":0},"coin":10,"costGem":0,"bag":{"lastIdx":1,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
+    let profile = json!({"id":1,"serverId":1,"guildId":0,"extra":{},"level":1,"power":0,"vip":{"level":0},"smapStarMap":{},"task":{"daily":{},"main":{},"achievement":{},"dailyActivePoint":40,"weeklyActivePoint":0,"achievementPoint":0,"receivedPointMap":{"daily":{},"weekly":{}}},"actionPoint":60,"skillPoint":10,"timesMaxMap":{"actionPoint":60,"skillPoint":10},"nextRecoverTimeMap":{"actionPoint":0,"skillPoint":0},"coin":10,"costGem":0,"bag":{"lastIdx":1,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
     {
         let db = Connection::open(&path).unwrap();
-        db.execute_batch("CREATE TABLE accounts(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password TEXT NOT NULL);CREATE TABLE sessions(token TEXT PRIMARY KEY,account INTEGER,expires INTEGER NOT NULL);CREATE TABLE players(id INTEGER PRIMARY KEY,account INTEGER UNIQUE,data TEXT NOT NULL);CREATE TABLE event_metrics(player INTEGER,metric TEXT,amount INTEGER,created INTEGER);CREATE TABLE audit(id INTEGER PRIMARY KEY,created INTEGER,action TEXT,detail TEXT);CREATE TABLE task_counters(player INTEGER,name TEXT,period TEXT,value INTEGER,PRIMARY KEY(player,name,period));CREATE TABLE chat_messages(id INTEGER PRIMARY KEY,kind INTEGER,scope INTEGER,data TEXT);CREATE TABLE task_claims(player INTEGER,task INTEGER,period TEXT);").unwrap();
+        db.execute_batch("CREATE TABLE accounts(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password TEXT NOT NULL);CREATE TABLE sessions(token TEXT PRIMARY KEY,account INTEGER,expires INTEGER NOT NULL);CREATE TABLE players(id INTEGER PRIMARY KEY,account INTEGER UNIQUE,data TEXT NOT NULL);CREATE TABLE event_metrics(player INTEGER,metric TEXT,amount INTEGER,created INTEGER);CREATE TABLE audit(id INTEGER PRIMARY KEY,created INTEGER,action TEXT,detail TEXT);CREATE TABLE task_counters(player INTEGER,name TEXT,period TEXT,value INTEGER,PRIMARY KEY(player,name,period));CREATE TABLE chat_messages(id INTEGER PRIMARY KEY,kind INTEGER,scope INTEGER,data TEXT);CREATE TABLE task_claims(player INTEGER,task INTEGER,period TEXT,PRIMARY KEY(player,task,period));CREATE TABLE ops_records(key TEXT PRIMARY KEY,data TEXT,version INTEGER,updated INTEGER);").unwrap();
         db.execute(
             "INSERT INTO chat_messages(kind,scope,data) VALUES(1,1,?1)",
             [r#"{"words":"xin chào"}"#],
@@ -57,6 +58,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         .join("tables");
     let rewards = Arc::new(Rewards::load(&tables).unwrap());
     let tasks = Arc::new(Tasks::load(&tables).unwrap());
+    let claims = Arc::new(Claims::load(&tables).unwrap());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let dbpath = path.clone();
@@ -69,6 +71,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
                 port: addr.port(),
                 rewards: Some(rewards),
                 tasks: Some(tasks),
+                claims: Some(claims),
             }),
         )
         .await
@@ -160,19 +163,45 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
+    let claim = request(
+        7,
+        "logic.playerHandler.receiveTaskActiveAward",
+        json!({"type":"daily","point":"30"}),
+    );
+    ws.send(Message::Binary(claim.clone().into()))
+        .await
+        .unwrap();
+    let claimed = recv(&mut ws).await;
+    assert_eq!(claimed["code"], 200);
+    assert_eq!(claimed["_temp"]["entityCountMap"]["101"], 1_500_000);
+    ws.send(Message::Binary(claim.into())).await.unwrap();
+    assert_eq!(recv(&mut ws).await, claimed);
+    ws.send(Message::Binary(
+        request(
+            8,
+            "logic.playerHandler.receiveTaskActiveAward",
+            json!({"type":"daily","point":30}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     let db = Connection::open(&path).unwrap();
     let stored: String = db
         .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
         .unwrap();
     let stored: Value = serde_json::from_str(&stored).unwrap();
-    assert_eq!(stored["coin"], 15);
+    assert_eq!(stored["coin"], 1_500_015);
+    assert_eq!(stored["task"]["receivedPointMap"]["daily"]["30"], true);
     assert!(stored["atime"].as_i64().unwrap() > 0);
     assert!(stored["extra"].get("chat").is_none());
-    assert!(stored["bag"]["items"].as_object().unwrap().is_empty());
+    assert!(stored["bag"]["items"].get("1").is_none());
+    assert!(!stored["bag"]["items"].as_object().unwrap().is_empty());
     assert_eq!(
         db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        1
+        2
     );
     assert_eq!(
         db.query_row("SELECT value FROM task_counters", [], |r| r

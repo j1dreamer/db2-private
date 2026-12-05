@@ -37,6 +37,7 @@ async fn authenticated_connector_and_unported_route_fail_closed() {
                 port: addr.port(),
                 rewards: None,
                 tasks: None,
+                claims: None,
             }),
         )
         .await

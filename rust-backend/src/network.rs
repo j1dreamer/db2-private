@@ -7,6 +7,7 @@ use crate::{
     rewards::Rewards,
     state,
     storage::{ProfileReader, ProfileStore, WriteError},
+    task_claim::Claims,
     tasks::Tasks,
 };
 use axum::{
@@ -30,6 +31,7 @@ pub struct AppState {
     /// Only populated for local migration tests. Not a production game service.
     pub rewards: Option<Arc<Rewards>>,
     pub tasks: Option<Arc<Tasks>>,
+    pub claims: Option<Arc<Claims>>,
 }
 #[derive(Deserialize)]
 struct Credentials {
@@ -204,6 +206,31 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                             .await
                             .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý"}))
                         }
+                        "logic.playerHandler.receiveTaskAward"
+                        | "logic.playerHandler.receiveTaskActiveAward"
+                            if uid.is_some()
+                                && selected.is_some()
+                                && state.rewards.is_some()
+                                && state.tasks.is_some()
+                                && state.claims.is_some() =>
+                        {
+                            let db = state.database.clone();
+                            let rewards = state.rewards.as_ref().unwrap().clone();
+                            let tasks = state.tasks.as_ref().unwrap().clone();
+                            let claims = state.claims.as_ref().unwrap().clone();
+                            let account = uid.unwrap();
+                            let player_id = selected.unwrap();
+                            let route = req.route.clone();
+                            let args = req.body.clone();
+                            tokio::task::spawn_blocking(move || {
+                                experimental_task_rpc(
+                                    &db, &rewards, &tasks, &claims, account, player_id, &route,
+                                    &args,
+                                )
+                            })
+                            .await
+                            .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý"}))
+                        }
                         _ if uid.is_none() => json!({"code":500,"msg":"Chưa đăng nhập"}),
                         _ if req.route.starts_with("logic.") && selected.is_none() => {
                             json!({"code":500,"msg":"Chưa chọn nhân vật"})
@@ -327,4 +354,38 @@ fn experimental_player_entry(
         let bytes=serde_json::to_vec(&view)?;let mut zipped=GzEncoder::new(Vec::new(),Compression::default());zipped.write_all(&bytes).map_err(|_|WriteError::Rejected)?;let data=zipped.finish().map_err(|_|WriteError::Rejected)?;Ok((id,STANDARD.encode(data)))
     })?;
     Ok((id, data))
+}
+
+fn experimental_task_rpc(
+    path: &std::path::Path,
+    rewards: &Rewards,
+    tasks: &Tasks,
+    claims: &Claims,
+    account: i64,
+    player_id: i64,
+    route: &str,
+    args: &serde_json::Map<String, Value>,
+) -> Value {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(v) => v.as_millis() as i64,
+        Err(_) => return json!({"code":500,"msg":"Thời gian không hợp lệ"}),
+    };
+    let mut db = match ProfileStore::open(path) {
+        Ok(v) => v,
+        Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
+    };
+    let result = db.mutate(account, now / 1000, |tx, p| {
+        if p["id"].as_i64() != Some(player_id) {
+            return Err(WriteError::Rejected);
+        }
+        state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        tasks
+            .refresh_from_db(tx, &rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
+        claims
+            .handle(tx, tasks, rewards, p, route, args, now)
+            .map_err(|_| WriteError::Rejected)
+    });
+    result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể nhận thưởng nhiệm vụ"}))
 }
