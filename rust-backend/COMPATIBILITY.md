@@ -11,8 +11,9 @@ background jobs. Do not deploy it as a replacement.
 
 The reward-grant component supports currencies, player experience, VIP,
 inventory items, new heroes with initial progression, and conversion of
-duplicate heroes into fragments. Recalculation of previously upgraded heroes
-is not yet ported. Mixed batches roll back if any reward cannot be handled.
+duplicate heroes into fragments. Equipped and upgraded hero recalculation and
+the soul upgrade RPC are available in the harness. Mixed batches roll back if
+any reward cannot be handled.
 Ordinary and selectable box operations are exposed through the local-only
 harness after the standard player entry request. Entry includes timestamps,
 chat history, daily counters and task-chain refresh. Task and activity-point

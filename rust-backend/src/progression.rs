@@ -177,15 +177,15 @@ impl InitialProgress {
         Ok(role)
     }
 }
-fn number(v: &Value) -> Result<f64, ProgressError> {
+pub(crate) fn number(v: &Value) -> Result<f64, ProgressError> {
     v.as_f64()
         .filter(|n| n.is_finite())
         .ok_or(ProgressError::Data)
 }
-fn integer(v: &Value) -> Result<i64, ProgressError> {
+pub(crate) fn integer(v: &Value) -> Result<i64, ProgressError> {
     v.as_i64().ok_or(ProgressError::Data)
 }
-fn add_attrs(
+pub(crate) fn add_attrs(
     target: &mut Map<String, Value>,
     extra: &Map<String, Value>,
 ) -> Result<(), ProgressError> {
@@ -194,7 +194,7 @@ fn add_attrs(
     }
     Ok(())
 }
-fn add_attr(
+pub(crate) fn add_attr(
     target: &mut Map<String, Value>,
     key: &str,
     value: &Value,
