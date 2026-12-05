@@ -328,6 +328,10 @@ pub fn refresh_all(
     crate::goods_catalog::refresh(player, &offers, now).map_err(|_| WriteError::Rejected)?;
     let exchange = crate::exchange4::load_named(tx, "exchange")?;
     crate::exchange4::refresh_named(player, &exchange, "exchange", now)?;
+    for name in ["privateGuild", "privateRuins"] {
+        let cfg = crate::exchange4::load_named_at(tx, name, now)?;
+        crate::exchange4::refresh_named(player, &cfg, name, now)?;
+    }
     let exchange4 = crate::exchange4::load(tx)?;
     crate::exchange4::refresh(player, &exchange4, now)?;
     crate::activity_task_claim::refresh(tx, player, now)?;

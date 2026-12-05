@@ -2766,7 +2766,15 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         [json!({"banners":[banner]}).to_string()],
     )
     .unwrap();
-    db.execute("INSERT OR REPLACE INTO ops_records VALUES('economy:exchanges',?1,1,0)", [json!({"exchange":{"enabled":true,"moneyId":2,"list":[{"id":45001,"entityId":61002,"count":3,"price":1,"maxBuyTimes":1,"extra":{}}]},"exchange4":{"moneyId":2,"list":[{"id":44001,"entityId":61001,"count":3,"price":1,"maxBuyTimes":1,"extra":{}}]}}).to_string()]).unwrap();
+    db.execute("INSERT OR REPLACE INTO ops_records VALUES('economy:exchanges',?1,1,0)", [json!({"exchange":{"enabled":true,"moneyId":2,"list":[{"id":45001,"entityId":61002,"count":3,"price":1,"maxBuyTimes":1,"extra":{}}]},"exchange4":{"moneyId":2,"list":[{"id":44001,"entityId":61001,"count":3,"price":1,"maxBuyTimes":1,"extra":{}}]},"privateRuins":{"moneyId":2,"exchangeId":2,"list":[{"id":44010,"entityId":61003,"count":3,"price":1,"maxBuyTimes":1,"extra":{}}]}}).to_string()]).unwrap();
+    db.execute(
+        "INSERT OR REPLACE INTO ops_records VALUES('activity:dream',?1,1,0)",
+        [
+            json!({"enabled":true,"start":now_ms/1000-100,"end":now_ms/1000+3600,"repeat":"none"})
+                .to_string(),
+        ],
+    )
+    .unwrap();
     db.execute(
         "DELETE FROM event_metrics WHERE metric='adventure_wins'",
         [],
@@ -2848,6 +2856,30 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(exchange["_temp"]["entityCountMap"]["61002"], 3);
     ws.send(Message::Binary(
         request(194, "logic.playerHandler.exchangeBuy", json!({"id":45001})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            195,
+            "logic.playerHandler.exchange",
+            json!({"exchangeId":2,"id":44010}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let ruins = recv(&mut ws).await;
+    assert_eq!(ruins["code"], 200);
+    assert_eq!(ruins["_temp"]["entityCountMap"]["61003"], 3);
+    ws.send(Message::Binary(
+        request(
+            196,
+            "logic.playerHandler.exchange",
+            json!({"exchangeId":2,"id":44010}),
+        )
+        .into(),
     ))
     .await
     .unwrap();

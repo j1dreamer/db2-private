@@ -22,12 +22,22 @@ pub fn load(tx: &Transaction<'_>) -> Result<Value, WriteError> {
 }
 
 pub fn load_named(tx: &Transaction<'_>, name: &str) -> Result<Value, WriteError> {
+    load_named_at(tx, name, 0)
+}
+
+pub fn load_named_at(tx: &Transaction<'_>, name: &str, now: i64) -> Result<Value, WriteError> {
     let mut cfg = match name {
         "exchange4" => {
             json!({"moneyId":105,"list":[{"id":1,"entityId":23001,"count":10,"price":100,"maxBuyTimes":5,"extra":{}}]})
         }
         "exchange" => {
             json!({"enabled":false,"moneyId":113,"list":[{"id":1,"entityId":20001,"count":5,"price":1,"maxBuyTimes":10,"extra":{}}]})
+        }
+        "privateGuild" => {
+            json!({"moneyId":107,"exchangeId":1,"name":"Vật phẩm bang","isDreamExchange":false,"list":[{"id":1,"entityId":21001,"count":5,"price":100,"maxBuyTimes":5,"extra":{}}]})
+        }
+        "privateRuins" => {
+            json!({"moneyId":93,"exchangeId":2,"name":"Ancient Ruins Exchange","limitPeriod":"event","isDreamExchange":true,"enabled":true,"list":[{"id":2,"entityId":724,"count":1,"price":200,"maxBuyTimes":10,"extra":{}},{"id":4,"entityId":60005,"count":1,"price":150,"maxBuyTimes":5,"extra":{}},{"id":5,"entityId":60006,"count":1,"price":666,"maxBuyTimes":3,"extra":{}},{"id":6,"entityId":60007,"count":2000,"price":100,"maxBuyTimes":20,"extra":{}}]})
         }
         _ => return Err(WriteError::Rejected),
     };
@@ -36,6 +46,52 @@ pub fn load_named(tx: &Transaction<'_>, name: &str) -> Result<Value, WriteError>
         cfg.as_object_mut()
             .ok_or(WriteError::Rejected)?
             .extend(edit.as_object().ok_or(WriteError::Rejected)?.clone());
+    }
+    if name == "privateRuins" {
+        let dream: Option<String> = tx
+            .query_row(
+                "SELECT data FROM ops_records WHERE key='activity:dream'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let dream = dream
+            .map(|s| serde_json::from_str::<Value>(&s).map_err(WriteError::from))
+            .transpose()?
+            .unwrap_or_else(|| json!({}));
+        if dream.get("start").is_some() {
+            let w = crate::custom_event_rules::window(&dream, now.div_euclid(1000))
+                .map_err(|_| WriteError::Rejected)?;
+            cfg["start"] = json!(w.start);
+            cfg["end"] = json!(w.end);
+            cfg["repeat"] = json!("none");
+            cfg["until"] = json!(0);
+            cfg["enabled"] = json!(cfg["enabled"].as_bool().unwrap_or(true) && w.active);
+        } else if now > 0 {
+            let local = chrono::Utc
+                .timestamp_millis_opt(now)
+                .single()
+                .ok_or(WriteError::Rejected)?
+                .checked_add_signed(chrono::Duration::hours(7))
+                .ok_or(WriteError::Rejected)?;
+            let monday = local
+                .date_naive()
+                .checked_sub_signed(chrono::Duration::days(
+                    local.weekday().num_days_from_monday() as i64,
+                ))
+                .ok_or(WriteError::Rejected)?;
+            let start = monday
+                .and_hms_opt(0, 0, 0)
+                .ok_or(WriteError::Rejected)?
+                .and_utc()
+                .timestamp();
+            cfg["start"] = json!(start);
+            cfg["end"] = json!(start.checked_add(604800).ok_or(WriteError::Rejected)?);
+            cfg["repeat"] = json!("none");
+            cfg["until"] = json!(0);
+        }
+        cfg["limitPeriod"] = json!("event");
+        cfg["privateDreamLinked"] = json!(true);
     }
     Ok(cfg)
 }
@@ -167,10 +223,30 @@ pub fn refresh_named(p: &mut Value, cfg: &Value, name: &str, now: i64) -> Result
         .or_insert(json!("Vật phẩm đổi trong server riêng"));
     object.entry("resId").or_insert(json!(126));
     object.entry("priority").or_insert(json!(300));
-    p["activity"]
-        .as_object_mut()
-        .ok_or(WriteError::Rejected)?
-        .insert(name.into(), value);
+    if name == "privateGuild" || name == "privateRuins" {
+        if name == "privateRuins" && !active {
+            value["isDreamExchange"] = json!(false);
+        }
+        p["activity"]
+            .as_object_mut()
+            .ok_or(WriteError::Rejected)?
+            .entry("exchangeMap")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or(WriteError::Rejected)?
+            .insert(
+                cfg["exchangeId"]
+                    .as_i64()
+                    .ok_or(WriteError::Rejected)?
+                    .to_string(),
+                value,
+            );
+    } else {
+        p["activity"]
+            .as_object_mut()
+            .ok_or(WriteError::Rejected)?
+            .insert(name.into(), value);
+    }
     Ok(())
 }
 
@@ -206,7 +282,7 @@ pub fn buy_named(
         .and_then(Value::as_i64)
         .filter(|id| *id > 0)
         .ok_or(WriteError::Rejected)?;
-    let cfg = load_named(tx, name)?;
+    let cfg = load_named_at(tx, name, now)?;
     let money = cfg["moneyId"].as_i64().ok_or(WriteError::Rejected)?;
     let mut resolved = cfg.clone();
     for row in resolved["list"]
@@ -231,4 +307,35 @@ pub fn buy_named(
         ],
     )?;
     Ok(counts)
+}
+
+pub fn buy_dream_or_guild(
+    tx: &Transaction<'_>,
+    p: &mut Value,
+    rewards: &Rewards,
+    args: &Map<String, Value>,
+    now: i64,
+) -> Result<Value, WriteError> {
+    let group = args
+        .get("exchangeId")
+        .and_then(Value::as_i64)
+        .filter(|v| (1..=2).contains(v))
+        .ok_or(WriteError::Rejected)?;
+    let name = if group == 1 {
+        "privateGuild"
+    } else {
+        "privateRuins"
+    };
+    if name == "privateGuild" && p.get("guildId").and_then(Value::as_i64).unwrap_or(0) <= 0 {
+        return Err(WriteError::Rejected);
+    }
+    buy_named(
+        tx,
+        p,
+        rewards,
+        args,
+        name,
+        "logic.playerHandler.exchange",
+        now,
+    )
 }

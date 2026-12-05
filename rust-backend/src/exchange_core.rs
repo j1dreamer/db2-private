@@ -26,6 +26,8 @@ pub fn buy(
         "exchange"
             | "exchange2"
             | "exchange4"
+            | "privateGuild"
+            | "privateRuins"
             | "privateTicketExchange"
             | "privateResourceExchange"
             | "spWishExchange"
