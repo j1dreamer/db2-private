@@ -2,6 +2,7 @@
 //! This is a migration component, not yet a standalone game server.
 pub mod artifact_upgrade;
 pub mod auth;
+pub mod awakening;
 pub mod boxes;
 pub mod capsule;
 pub mod catalog;

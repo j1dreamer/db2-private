@@ -42,6 +42,7 @@ async fn authenticated_connector_and_unported_route_fail_closed() {
                 crafting: None,
                 ships: None,
                 souls: None,
+                awakening: None,
             }),
         )
         .await

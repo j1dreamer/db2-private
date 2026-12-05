@@ -2,6 +2,7 @@
 //! Local prototype only: validates socket deduplication and transactional persistence.
 use db2_protocol::{
     auth::AccountStore,
+    awakening::Awakening,
     crafting::Crafting,
     drops::DropTables,
     inventory_grant::Entities,
@@ -38,14 +39,14 @@ async fn recv(
 async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("game.sqlite3");
-    let mut profile = json!({"id":1,"serverId":1,"guildId":0,"honourPoint":20,"honourReceivedMap":{},"extra":{},"level":1,"power":0,"vip":{"level":0},"smapStarMap":{},"task":{"daily":{},"main":{},"achievement":{},"dailyActivePoint":40,"weeklyActivePoint":0,"achievementPoint":0,"receivedPointMap":{"daily":{},"weekly":{}}},"actionPoint":60,"skillPoint":10,"timesMaxMap":{"actionPoint":60,"skillPoint":10},"nextRecoverTimeMap":{"actionPoint":0,"skillPoint":0},"coin":10,"gem":5000,"costGem":0,"friendshipUnlockMap":{},"bag":{"lastIdx":17,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"},"2":{"idx":2,"kindId":21003,"count":1},"3":{"idx":3,"kindId":351,"count":1,"dropListDesc":"101x3"},"4":{"idx":4,"kindId":351,"count":1,"dropListDesc":"121x1","selectCount":1},"5":{"idx":5,"kindId":70101,"count":1,"star":1,"increaseTimes":0},"6":{"idx":6,"kindId":80101,"count":100},"7":{"idx":7,"kindId":50010,"count":50},"8":{"idx":8,"kindId":902,"count":1,"level":1,"star":1,"skillLevel":1,"experience":0,"nextLevelExp":100,"attr":{"hp":40,"atk":0,"def":0,"mdef":0},"power":34},"9":{"idx":9,"kindId":108,"count":200},"10":{"idx":10,"kindId":60001,"count":1,"skillInfo":{"critRate":{"level":1}},"cacheSkillInfo":{}},"11":{"idx":11,"kindId":60007,"count":100},"12":{"idx":12,"kindId":61011,"count":1,"level":1,"attrValue":0.001},"13":{"idx":13,"kindId":61201,"count":20},"14":{"idx":14,"kindId":61001,"count":20},"15":{"idx":15,"kindId":20001,"count":3},"16":{"idx":16,"kindId":31,"count":100},"17":{"idx":17,"kindId":39,"count":100}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
+    let mut profile = json!({"id":1,"serverId":1,"guildId":0,"honourPoint":20,"honourReceivedMap":{},"extra":{},"level":1,"power":0,"vip":{"level":0},"smapStarMap":{},"task":{"daily":{},"main":{},"achievement":{},"dailyActivePoint":40,"weeklyActivePoint":0,"achievementPoint":0,"receivedPointMap":{"daily":{},"weekly":{}}},"actionPoint":60,"skillPoint":10,"timesMaxMap":{"actionPoint":60,"skillPoint":10},"nextRecoverTimeMap":{"actionPoint":0,"skillPoint":0},"coin":5000010,"gem":5000,"costGem":0,"friendshipUnlockMap":{},"bag":{"lastIdx":18,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"},"2":{"idx":2,"kindId":21003,"count":1},"3":{"idx":3,"kindId":351,"count":1,"dropListDesc":"101x3"},"4":{"idx":4,"kindId":351,"count":1,"dropListDesc":"121x1","selectCount":1},"5":{"idx":5,"kindId":70101,"count":1,"star":1,"increaseTimes":0},"6":{"idx":6,"kindId":80101,"count":100},"7":{"idx":7,"kindId":50010,"count":50},"8":{"idx":8,"kindId":902,"count":1,"level":1,"star":1,"skillLevel":1,"experience":0,"nextLevelExp":100,"attr":{"hp":40,"atk":0,"def":0,"mdef":0},"power":34},"9":{"idx":9,"kindId":108,"count":200},"10":{"idx":10,"kindId":60001,"count":1,"skillInfo":{"critRate":{"level":1}},"cacheSkillInfo":{}},"11":{"idx":11,"kindId":60007,"count":100},"12":{"idx":12,"kindId":61011,"count":1,"level":1,"attrValue":0.001},"13":{"idx":13,"kindId":61201,"count":20},"14":{"idx":14,"kindId":61001,"count":20},"15":{"idx":15,"kindId":20001,"count":3},"16":{"idx":16,"kindId":31,"count":100},"17":{"idx":17,"kindId":39,"count":100},"18":{"idx":18,"kindId":50550,"count":100}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
     let tables = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
         .join("tables");
     let entities = Entities::load(&tables).unwrap();
     let init = InitialProgress::load(&tables).unwrap();
-    let mut role = init.create(&entities, &profile, 105501, 2, 5).unwrap();
+    let mut role = init.create(&entities, &profile, 105501, 2, 20).unwrap();
     role["level"] = json!(50);
     profile["team"]["roles"]["2"] = role;
     {
@@ -79,6 +80,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let crafting = Arc::new(Crafting::load(&tables).unwrap());
     let ships = Arc::new(ShipProgress::load(&tables).unwrap());
     let souls = Arc::new(SoulProgress::load(&tables).unwrap());
+    let awakening = Arc::new(Awakening::load(&tables).unwrap());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let dbpath = path.clone();
@@ -96,6 +98,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
                 crafting: Some(crafting),
                 ships: Some(ships),
                 souls: Some(souls),
+                awakening: Some(awakening),
             }),
         )
         .await
@@ -171,7 +174,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         .await
         .unwrap();
     let first = recv(&mut ws).await;
-    assert_eq!(first["coin"], 15);
+    assert_eq!(first["coin"], 5_000_015);
     assert!(first["bag"]["items"]["1"].is_null());
     assert_eq!(first["_temp"]["entityCountMap"]["101"], 5);
     ws.send(Message::Binary(action.into())).await.unwrap();
@@ -396,6 +399,34 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let soul = recv(&mut ws).await;
     assert_eq!(soul["code"], 200);
     assert_eq!(soul["team"]["roles"]["2"]["soulLevelMap"]["1"], 1);
+    let rate = "logic.teamHandler.increaseAwakeLevelUpgradeSuccessRate";
+    for id in 27..=29 {
+        ws.send(Message::Binary(
+            request(id, rate, json!({"teamIndex":2})).into(),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(recv(&mut ws).await["code"], 200);
+    }
+    ws.send(Message::Binary(
+        request(30, rate, json!({"teamIndex":2})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            31,
+            "logic.teamHandler.upgradeRoleAwakeLevel",
+            json!({"teamIndex":2}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let awake = recv(&mut ws).await;
+    assert_eq!(awake["code"], 200);
+    assert_eq!(awake["_temp"]["isSuccess"], true);
     let db = Connection::open(&path).unwrap();
     let stored: String = db
         .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
@@ -429,8 +460,10 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert!(stored["bag"]["items"].get("12").is_none());
     assert_eq!(stored["bag"]["items"]["13"]["count"], 20);
     assert_eq!(stored["bag"]["items"]["14"]["count"], 18);
-    assert_eq!(stored["gem"], 3700);
-    assert_eq!(stored["costGem"], 1300);
+    assert_eq!(stored["gem"], 1900);
+    assert_eq!(stored["costGem"], 3100);
+    assert_eq!(stored["team"]["roles"]["2"]["awakeLevel"], 1);
+    assert_eq!(stored["bag"]["items"]["18"]["count"], 10);
     assert_eq!(stored["bag"]["items"]["5"]["star"], 2);
     assert_eq!(stored["bag"]["items"]["6"]["count"], 80);
     assert_eq!(
@@ -440,7 +473,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
             |r| r.get::<_, i64>(0)
         )
         .unwrap(),
-        1300
+        3100
     );
     assert!(stored["bag"]["items"].get("2").is_none());
     assert_eq!(stored["task"]["receivedPointMap"]["daily"]["30"], true);
@@ -451,7 +484,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert_eq!(
         db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        16
+        20
     );
     assert_eq!(
         db.query_row("SELECT value FROM task_counters", [], |r| r
