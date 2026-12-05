@@ -283,9 +283,6 @@ pub fn claim(
                 | "saveGemUpgradeLevelFree"
                 | "privateSelect"
         );
-        if name.starts_with("spEvent_") {
-            return Err(WriteError::Rejected);
-        }
         let index = match index {
             Value::Number(n) => n.as_u64(),
             Value::String(v) if !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit()) => {
@@ -329,6 +326,8 @@ pub fn claim(
                 .ok_or(WriteError::Rejected)?;
             crate::offer_core::claim_free(rewards, player, shop, *index as usize, now)
                 .map_err(|_| WriteError::Rejected)?
+        } else if name.starts_with("spEvent_") {
+            crate::sp_panels::claim(tx, player, rewards, name, *index as usize, now)?
         } else if !is_builtin {
             crate::custom_events::claim(tx, rewards, player, name, *index as usize, now)?
         } else {

@@ -178,6 +178,9 @@ pub fn refresh(
         .ok_or(WriteError::Rejected)?
         .insert("sp_wish_times".into(), json!(rank_times));
     crate::sp_offers::refresh(p, active_for_offers.as_ref(), entities)?;
+    if let Some(banner) = active_for_offers.as_ref() {
+        crate::sp_panels::refresh(tx, p, banner, entities)?;
+    }
     Ok(())
 }
 

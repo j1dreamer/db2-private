@@ -332,3 +332,5 @@ pub mod sp_wish_core;
 pub mod sp_banner;
 
 pub mod sp_offers;
+
+pub mod sp_panels;

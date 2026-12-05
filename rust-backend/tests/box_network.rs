@@ -2760,7 +2760,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let p: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(p["bag"]["items"][idx.to_string()]["count"], 2);
     assert_eq!(p["activity"]["dial"]["payData"]["todayGetFull"], true);
-    let banner = json!({"id":"test-sp","name":"SP thử","enabled":true,"start":now_ms/1000-100,"end":now_ms/1000+3600,"roleId":105504,"ticketId":11,"maxLuck":2,"costGem":300,"dailyGemLimit":10,"pool":[{"entityId":105504,"count":1,"extra":{"star":3},"weight":1},{"entityId":61001,"count":1,"extra":{},"weight":99}],"ranking":[],"offers":[{"costGem":10,"currency":"voucher","limit":1,"rewards":[{"entityId":11,"count":1,"extra":{}}]}],"loginUnlockGem":5,"loginUnlockCurrency":"gem","passUnlockGem":5,"passUnlockCurrency":"voucher"});
+    let banner = json!({"id":"test-sp","name":"SP thử","enabled":true,"start":now_ms/1000-100,"end":now_ms/1000+3600,"roleId":105504,"ticketId":11,"maxLuck":2,"costGem":300,"dailyGemLimit":10,"pool":[{"entityId":105504,"count":1,"extra":{"star":3},"weight":1},{"entityId":61001,"count":1,"extra":{},"weight":99}],"ranking":[],"offers":[{"costGem":10,"currency":"voucher","limit":1,"rewards":[{"entityId":11,"count":1,"extra":{}}]}],"loginUnlockGem":5,"loginUnlockCurrency":"gem","passUnlockGem":5,"passUnlockCurrency":"voucher","login":[{"target":1,"base":[{"entityId":11,"count":2,"extra":{}}],"advanced":[{"entityId":61001,"count":3,"extra":{}}]}],"pass":[{"target":0,"base":[{"entityId":61002,"count":4,"extra":{}}],"advanced":[{"entityId":61001,"count":5,"extra":{}}]}],"topup":[{"target":10,"rewards":[{"entityId":11,"count":3,"extra":{}}]}],"heroReward":[{"entityId":601,"count":1,"extra":{}}]});
     db.execute(
         "INSERT INTO ops_records VALUES('sp-banners',?1,1,0)",
         [json!({"banners":[banner]}).to_string()],
@@ -2802,6 +2802,25 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         6
     );
     assert_eq!(saved["rankScores"]["sp_wish_times"], 6);
+    assert_eq!(
+        saved["activity"]["map"]["spEvent_test-sp_login"]["rewards"][0]["status"],
+        2
+    );
+    assert_eq!(
+        saved["activity"]["map"]["spEvent_test-sp_loginAdvanced"]["rewards"][0]["status"],
+        1
+    );
+    ws.send(Message::Binary(
+        request(
+            179,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["spEvent_test-sp_loginAdvanced"],"rewardIdxs":[0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     let offer_id = db2_protocol::sp_offers::base_id("test-sp");
     assert_eq!(
         saved["extra"]["goodsList"][offer_id.to_string()]["needPoint"],
@@ -2892,6 +2911,59 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         unlocked["privateActivities"]["spCampaigns"]["test-sp"]["credit"],
         15
     );
+    assert_eq!(
+        unlocked["activity"]["map"]["spEvent_test-sp_loginAdvanced"]["rewards"][0]["status"],
+        2
+    );
+    assert_eq!(
+        unlocked["activity"]["map"]["spEvent_test-sp_topup"]["rewards"][0]["status"],
+        2
+    );
+    assert_eq!(
+        unlocked["activity"]["map"]["spEvent_test-sp_heroReward"]["rewards"][0]["status"],
+        2
+    );
+    ws.send(Message::Binary(
+        request(
+            180,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["spEvent_test-sp_login","unknown"],"rewardIdxs":[0,0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(request(181,"logic.playerHandler.receiveActivityAward",json!({"activityNames":["spEvent_test-sp_login","spEvent_test-sp_pass","spEvent_test-sp_topup","spEvent_test-sp_loginAdvanced"],"rewardIdxs":[0,0,0,0]})).into())).await.unwrap();
+    let claimed = recv(&mut ws).await;
+    assert_eq!(claimed["code"], 200);
+    assert_eq!(claimed["_temp"]["entityCountMap"]["11"], 5);
+    assert_eq!(claimed["_temp"]["entityCountMap"]["61002"], 4);
+    assert_eq!(claimed["_temp"]["entityCountMap"]["61001"], 3);
+    ws.send(Message::Binary(
+        request(
+            182,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["spEvent_test-sp_login"],"rewardIdxs":[0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            183,
+            "logic.playerHandler.receiveActivityAward",
+            json!({"activityNames":["spEvent_test-sp_heroReward"],"rewardIdxs":[0]}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let hero_reward = recv(&mut ws).await;
+    assert_eq!(hero_reward["code"], 200);
+    assert_eq!(hero_reward["_temp"]["entityCountMap"]["601"], 1);
     db.execute("UPDATE ops_records SET data=?1 WHERE key='sp-banners'",[json!({"banners":[{"id":"test-sp","enabled":true,"start":now_ms/1000-1000,"end":now_ms/1000-10}]}).to_string()]).unwrap();
     ws.send(Message::Binary(
         request(
