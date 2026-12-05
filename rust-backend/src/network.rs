@@ -304,6 +304,32 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                             .await
                             .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý"}))
                         }
+                        "logic.smapHandler.endSmap"
+                            if uid.is_some()
+                                && selected.is_some()
+                                && state.rewards.is_some()
+                                && state.tasks.is_some()
+                                && state.map_actions.is_some()
+                                && state.combat_inputs.is_some() =>
+                        {
+                            let db = state.database.clone();
+                            let rewards = state.rewards.as_ref().unwrap().clone();
+                            let tasks = state.tasks.as_ref().unwrap().clone();
+                            let actions = state.map_actions.as_ref().unwrap().clone();
+                            let combat = state.combat_inputs.as_ref().unwrap().clone();
+                            let account = uid.unwrap();
+                            let player_id = selected.unwrap();
+                            let route = req.route.clone();
+                            let args = req.body.clone();
+                            tokio::task::spawn_blocking(move || {
+                                experimental_end_smap_loss_rpc(
+                                    &db, &rewards, &tasks, &actions, &combat, account, player_id,
+                                    &route, &args,
+                                )
+                            })
+                            .await
+                            .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý"}))
+                        }
                         "logic.smapHandler.beginSmap"
                             if uid.is_some()
                                 && selected.is_some()
@@ -1664,4 +1690,40 @@ fn experimental_begin_smap_rpc(
   state::delta(&before,p,route,temp).map_err(|_|WriteError::Rejected)
  });
     result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể bắt đầu ải"}))
+}
+
+// Losses only. Winning outcomes remain unavailable until a Rust replay engine verifies them.
+fn experimental_end_smap_loss_rpc(
+    path: &std::path::Path,
+    rewards: &Rewards,
+    tasks: &Tasks,
+    actions: &MapActions,
+    combat: &CombatInputs,
+    account: i64,
+    player_id: i64,
+    route: &str,
+    args: &serde_json::Map<String, Value>,
+) -> Value {
+    use rusqlite::OptionalExtension;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(v) => v.as_millis() as i64,
+        Err(_) => return json!({"code":500,"msg":"Thời gian không hợp lệ"}),
+    };
+    let mut db = match ProfileStore::open(path) {
+        Ok(v) => v,
+        Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
+    };
+    let result=db.mutate(account,now/1000,|tx,p|{
+  if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}
+  state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
+  let before=p.clone();let row:Option<(String,i64)>=tx.query_row("SELECT data,expires FROM adventure_runs WHERE player=?1",[player_id],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+  let (data,expires)=row.ok_or(WriteError::Rejected)?;let run:Value=serde_json::from_str(&data)?;
+  let verified=actions.prepare_finish(rewards,combat,p,args,&run,expires,now).map_err(|_|WriteError::Rejected)?;
+  if verified["star"]!=0{return Err(WriteError::Rejected)}
+  if tx.execute("DELETE FROM adventure_runs WHERE player=?1 AND data=?2",rusqlite::params![player_id,data])?!=1{return Err(WriteError::Rejected)}
+  tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,'end_smap',?2)",rusqlite::params![now/1000,json!({"player":player_id,"smap":run["smapId"],"star":0,"verificationMs":0,"prefetched":false}).to_string()])?;
+  state::delta(&before,p,route,serde_json::Map::from_iter([("entityCountMap".into(),json!({})),("star".into(),json!(0))])).map_err(|_|WriteError::Rejected)
+ });
+    result.unwrap_or_else(|_| json!({"code":500,"msg":"Trận chưa được xác minh"}))
 }

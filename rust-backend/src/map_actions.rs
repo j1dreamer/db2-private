@@ -519,3 +519,73 @@ impl MapActions {
         )
     }
 }
+
+impl MapActions {
+    /// Validate a completed run and prepare trusted inputs for a future Rust replay engine.
+    /// A caller must not grant a winning reward without independently verifying this payload.
+    pub fn prepare_finish(
+        &self,
+        rewards: &Rewards,
+        combat: &crate::combat_input::CombatInputs,
+        p: &Value,
+        args: &Map<String, Value>,
+        run: &Value,
+        expires: i64,
+        now: i64,
+    ) -> Result<Value, MapActionError> {
+        let star = args
+            .get("star")
+            .and_then(Value::as_i64)
+            .filter(|v| (0..=3).contains(v))
+            .ok_or(MapActionError::Invalid)?;
+        let tick = args
+            .get("tickNumber")
+            .and_then(Value::as_i64)
+            .filter(|v| (0..=10000).contains(v))
+            .ok_or(MapActionError::Invalid)?;
+        let seed = args
+            .get("seed")
+            .and_then(Value::as_i64)
+            .filter(|v| (1..=2147483647).contains(v))
+            .ok_or(MapActionError::Invalid)?;
+        if expires.checked_mul(1000).ok_or(MapActionError::Data)? < now
+            || run["seed"].as_i64() != Some(seed)
+        {
+            return Err(MapActionError::Invalid);
+        }
+        let indices = crate::combat_input::CombatInputs::validate_team(
+            p,
+            args.get("teamIndexs").unwrap_or(&Value::Null),
+            5,
+        )
+        .map_err(|_| MapActionError::Invalid)?;
+        if run["indices"] != json!(indices) {
+            return Err(MapActionError::Invalid);
+        }
+        let empty = json!({});
+        let mut first = args.get("manualRecordMap1").unwrap_or(&empty).clone();
+        let mut second = args.get("manualRecordMap2").unwrap_or(&empty).clone();
+        crate::combat_input::validate_records(&first).map_err(|_| MapActionError::Invalid)?;
+        crate::combat_input::validate_records(&second).map_err(|_| MapActionError::Invalid)?;
+        let ships = args.get("shipIdxs").unwrap_or(&Value::Null);
+        let mut team = combat
+            .build(
+                &rewards.entities,
+                &run["snapshot"],
+                &json!(indices),
+                ships,
+                now,
+            )
+            .map_err(|_| MapActionError::Invalid)?;
+        team["roles"] = run["team"]["roles"].clone();
+        let sid = n(run, "smapId")?;
+        let (_, map) = self.stage.maps(sid).map_err(|_| MapActionError::Invalid)?;
+        if map["mobZoneCount"] == 1 {
+            first = second;
+            second = json!({});
+        }
+        Ok(
+            json!({"star":star,"tickNumber":tick,"payload":{"team":team,"smapId":sid,"seed":seed,"manualRecordMap1":first,"manualRecordMap2":second}}),
+        )
+    }
+}

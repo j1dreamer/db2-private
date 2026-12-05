@@ -887,6 +887,53 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         .unwrap(),
         1
     );
+    ws.send(Message::Binary(
+        request(
+            54,
+            "logic.smapHandler.endSmap",
+            json!({"teamIndexs":[2],"seed":seed,"tickNumber":20,"star":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM adventure_runs", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    ws.send(Message::Binary(
+        request(
+            55,
+            "logic.smapHandler.endSmap",
+            json!({"teamIndexs":[2],"seed":seed,"tickNumber":20,"star":0}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let loss = recv(&mut ws).await;
+    assert_eq!(loss["code"], 200);
+    assert_eq!(loss["_temp"]["entityCountMap"], json!({}));
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM adventure_runs", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    ws.send(Message::Binary(
+        request(
+            56,
+            "logic.smapHandler.endSmap",
+            json!({"teamIndexs":[2],"seed":seed,"tickNumber":20,"star":0}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     ws.close(None).await.unwrap();
     task.abort();
 }
