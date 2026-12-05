@@ -3,6 +3,7 @@
 pub mod artifact_upgrade;
 pub mod auth;
 pub mod boxes;
+pub mod capsule;
 pub mod catalog;
 pub mod crafting;
 pub mod drops;

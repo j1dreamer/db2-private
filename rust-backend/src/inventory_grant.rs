@@ -131,7 +131,7 @@ pub(crate) fn ship_attrs(item: &mut Value, row: &Value) -> Result<(), GrantError
     item["power"] = json!(power as i64);
     Ok(())
 }
-fn model(
+pub(crate) fn model(
     entities: &Entities,
     kind: i64,
     extra: &Value,
