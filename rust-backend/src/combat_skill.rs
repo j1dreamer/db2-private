@@ -148,3 +148,160 @@ pub fn shake(
     }
     Ok(json!({"result":result,"commands":commands}))
 }
+
+/// Select skill targets using trusted area entities and the engine RNG. A draw
+/// is bounded to avoid a malformed battle state causing an infinite retry.
+pub fn targets_with(
+    skill: &mut Value,
+    actor: &Value,
+    initial: &Value,
+    entities: &Value,
+    mut random: impl FnMut(usize) -> usize,
+) -> Result<Vec<Value>, SkillError> {
+    let data = skill["data"].clone();
+    let typ = data["targetType"]
+        .as_i64()
+        .filter(|v| (1..=8).contains(v))
+        .ok_or(SkillError::Invalid)?;
+    let count = data["targetCount"]
+        .as_u64()
+        .filter(|v| *v <= 100)
+        .ok_or(SkillError::Invalid)? as usize;
+    let same = truthy(&data["isSameTeam"]);
+    let missile = truthy(&skill["isMissile"]);
+    let mut target = if same && !missile {
+        actor.clone()
+    } else {
+        initial.clone()
+    };
+    let team = if same {
+        actor["teamId"].clone()
+    } else {
+        let t = actor["teamId"].as_i64().ok_or(SkillError::Invalid)?;
+        let opponent = if t == 1 { 2 } else { 1 };
+        json!(if truthy(&actor["confused"]) {
+            if opponent == 1 {
+                2
+            } else {
+                1
+            }
+        } else {
+            opponent
+        })
+    };
+    let mut out: Vec<Value> = Vec::new();
+    let mut skip = json!({});
+    if truthy(&data["isNoSelf"]) {
+        let id = actor["entityId"].to_string();
+        let id = actor["entityId"].as_str().unwrap_or(&id);
+        skip[id] = json!(true);
+    }
+    match typ {
+        1 => {
+            if count == 1 {
+                out.push(target.clone())
+            }
+        }
+        2 | 3 | 6 | 7 | 8 => {
+            if typ == 3 {
+                let all = crate::combat_target::lookup(entities, &json!({"teamId":team}))
+                    .map_err(|_| SkillError::Invalid)?;
+                let available =
+                    crate::combat_target::lookup(entities, &json!({"teamId":team,"isShip":null}))
+                        .map_err(|_| SkillError::Invalid)?
+                        .len();
+                let mut i = 0usize;
+                let mut attempts = 0usize;
+                while i < count {
+                    attempts += 1;
+                    if attempts > 10000 || all.is_empty() {
+                        return Err(SkillError::Invalid);
+                    }
+                    let idx = random(all.len());
+                    let selected = all.get(idx).ok_or(SkillError::Invalid)?;
+                    let duplicate = out.iter().any(|e| e["entityId"] == selected["entityId"]);
+                    if duplicate || truthy(&selected["isShip"]) {
+                        if available > out.len() {
+                            continue;
+                        }
+                    } else {
+                        out.push(selected.clone())
+                    }
+                    i += 1;
+                }
+            } else {
+                let mode = if typ == 2 || typ == 6 { "min" } else { "max" };
+                let field = if typ == 6 || typ == 8 {
+                    "mpPct"
+                } else {
+                    "hpPct"
+                };
+                for _ in 0..count {
+                    let selected =
+                        crate::combat_target::estimate(entities, &team, mode, field, &skip, same)
+                            .map_err(|_| SkillError::Invalid)?;
+                    if let Some(e) = selected {
+                        if !out.iter().any(|v| v["entityId"] == e["entityId"])
+                            && !truthy(&e["isShip"])
+                        {
+                            let id = e["entityId"].to_string();
+                            let id = e["entityId"].as_str().unwrap_or(&id);
+                            skip[id] = json!(true);
+                            out.push(e)
+                        }
+                    }
+                }
+            }
+        }
+        4 | 5 => {
+            let mode = if typ == 5 { "max" } else { "min" };
+            for _ in 0..count {
+                let selected =
+                    crate::combat_target::distance_estimate(entities, &team, actor, &skip, mode)
+                        .map_err(|_| SkillError::Invalid)?;
+                if let Some(e) = selected {
+                    if !out.iter().any(|v| v["entityId"] == e["entityId"]) && !truthy(&e["isShip"])
+                    {
+                        let id = e["entityId"].to_string();
+                        let id = e["entityId"].as_str().unwrap_or(&id);
+                        skip[id] = json!(true);
+                        out.push(e)
+                    }
+                }
+            }
+        }
+        _ => return Err(SkillError::Invalid),
+    }
+    if out.len() == 1 {
+        target = out[0].clone();
+        if target.is_null() {
+            return Ok(Vec::new());
+        }
+    }
+    let ax = num(actor, "x")?;
+    let ay = num(actor, "y")?;
+    let tx = num(&target, "x")?;
+    let ty = num(&target, "y")?;
+    let offset = num(&data, "offsetDistance")?
+        * (if ax - tx > 0.0 { -1.0 } else { 1.0 })
+        * (if truthy(&data["isTargetOffset"]) {
+            -1.0
+        } else {
+            1.0
+        });
+    let position = if truthy(&skill["position"]) {
+        skill["position"].clone()
+    } else if truthy(&data["isTargetOffset"]) {
+        json!({"x":tx+offset,"y":ty})
+    } else {
+        json!({"x":ax+offset,"y":ay})
+    };
+    skill["position"] = position.clone();
+    if typ == 1 && count != 1 {
+        let options = json!({"isLine":data["isLine"],"direction":if tx-ax>0.0{"right"}else{"left"},"pos":position,"teamId":team,"range":data["range"],"targetCount":count});
+        out = crate::combat_target::by_position(entities, &options)
+            .map_err(|_| SkillError::Invalid)?;
+    }
+    out.retain(|e| !truthy(&e["isShip"]));
+    Ok(out)
+}
