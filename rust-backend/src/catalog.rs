@@ -1,5 +1,5 @@
 //! Read shipped data tables and construct the original level-one role model.
-//! The dynamic smap extension and the full player initializer are not ported.
+//! The full player initializer remains unported.
 use serde_json::{json, Map, Value};
 use std::{fs, path::Path};
 
@@ -27,9 +27,6 @@ pub fn table(root: &Path, name: &str) -> Result<Vec<Value>, CatalogError> {
     if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
         return Err(CatalogError::InvalidName);
     }
-    if name == "smap" {
-        return Err(CatalogError::UnsupportedTable);
-    }
     let raw: Value = serde_json::from_slice(&fs::read(root.join(format!("{name}Data.json")))?)?;
     let rows = raw.as_array().ok_or(CatalogError::Malformed)?;
     let header = rows
@@ -48,7 +45,53 @@ pub fn table(root: &Path, name: &str) -> Result<Vec<Value>, CatalogError> {
         }
         result.push(Value::Object(obj));
     }
+    if name == "smap" {
+        extend_endless(&mut result)?;
+    }
     Ok(result)
+}
+fn extend_endless(rows: &mut Vec<Value>) -> Result<(), CatalogError> {
+    let template = rows
+        .iter()
+        .find(|r| r["bmapId"] == 401 && r["no"] == 3700)
+        .cloned()
+        .ok_or(CatalogError::Malformed)?;
+    let ids: std::collections::HashSet<i64> =
+        rows.iter().filter_map(|r| r["kindId"].as_i64()).collect();
+    if (3701..=5000).any(|n| ids.contains(&(40000 + n))) {
+        return Err(CatalogError::Malformed);
+    }
+    let lengths: Vec<usize> = ["mobZone1", "mobZone2"]
+        .iter()
+        .map(|key| {
+            template[*key]
+                .as_array()
+                .map(Vec::len)
+                .ok_or(CatalogError::Malformed)
+        })
+        .collect::<Result<_, _>>()?;
+    if lengths[1] == 0 {
+        return Err(CatalogError::Malformed);
+    }
+    for n in 3701..=5000 {
+        let mut row = template.clone();
+        row["kindId"] = json!(40000 + n);
+        row["no"] = json!(n);
+        row["coin"] = json!(371900 + 100 * (n - 3700));
+        for zone in 1..=2 {
+            row[format!("mobZone{zone}")] = json!((1..=lengths[zone - 1])
+                .map(|i| 90000000 + n * 100 + zone as i64 * 10 + i as i64)
+                .collect::<Vec<_>>());
+        }
+        row["showMobIds"] = row["mobZone2"].clone();
+        row["showBossId"] = row["mobZone2"]
+            .as_array()
+            .and_then(|v| v.last())
+            .cloned()
+            .ok_or(CatalogError::Malformed)?;
+        rows.push(row);
+    }
+    Ok(())
 }
 fn num(row: &Value, key: &str) -> Result<f64, CatalogError> {
     row.get(key)
@@ -125,14 +168,27 @@ pub fn character(
 mod tests {
     use super::*;
     #[test]
-    fn invalid_names_and_dynamic_tables_fail_closed() {
+    fn invalid_names_fail_closed() {
         assert!(matches!(
             table(Path::new("."), "../role"),
             Err(CatalogError::InvalidName)
         ));
+    }
+    #[test]
+    fn endless_extension_builds_1300_unique_floors() {
+        let mut rows = vec![
+            json!({"kindId":43700,"bmapId":401,"no":3700,"coin":371900,"mobZone1":[1,2],"mobZone2":[3,4],"showMobIds":[3,4],"showBossId":4}),
+        ];
+        extend_endless(&mut rows).unwrap();
+        assert_eq!(rows.len(), 1301);
+        assert_eq!(rows[1]["kindId"], 43701);
+        assert_eq!(rows[1]["coin"], 372000);
+        assert_eq!(rows[1]["mobZone2"], json!([90370121, 90370122]));
+        assert_eq!(rows[1300]["no"], 5000);
+        assert_eq!(rows[1300]["coin"], 501900);
         assert!(matches!(
-            table(Path::new("."), "smap"),
-            Err(CatalogError::UnsupportedTable)
+            extend_endless(&mut rows),
+            Err(CatalogError::Malformed)
         ));
     }
     #[test]
