@@ -44,6 +44,23 @@ impl BuffRuntime {
     pub fn set_auto(&mut self, enabled: bool) {
         self.auto = enabled;
     }
+    /// Resolve game-table IDs before applying the mixed activation batch.
+    pub fn activate_catalog(
+        &mut self,
+        entities: &mut Vec<Value>,
+        target: i64,
+        attacker: i64,
+        entries: &[Value],
+        catalog: &crate::combat_activate::BuffCatalog<'_>,
+        skill: Value,
+        level: Value,
+        rolls: &[f64],
+    ) -> Result<Value, BuffRuntimeError> {
+        let definitions = catalog
+            .resolve(entries)
+            .map_err(|_| BuffRuntimeError::Invalid)?;
+        self.activate_mixed(entities, target, attacker, definitions, skill, level, rolls)
+    }
     /// Activate status, numeric and periodic-energy effects in original order.
     /// The entire batch is rolled back if an unsupported callback is encountered.
     pub fn activate_mixed(
@@ -452,6 +469,29 @@ mod tests {
     use super::*;
     fn buff(timeout: i64, overlap: i64) -> Value {
         json!({"type":2,"kindId":1,"effect":"attackBuff","timeout":timeout,"overlapTimes":overlap,"extra":{"symbol":"+","growth":0,"atk":10}})
+    }
+    #[test]
+    fn unknown_catalog_id_does_not_change_state() {
+        let mut b = BuffRuntime::new();
+        let mut c = vec![json!({"entityId":1}), json!({"entityId":2})];
+        let original = c.clone();
+        let rows = vec![json!({"kindId":5})];
+        let catalog = crate::combat_activate::BuffCatalog::new(&rows);
+        assert!(b
+            .activate_catalog(
+                &mut c,
+                1,
+                2,
+                &[json!(999)],
+                &catalog,
+                json!({}),
+                json!(1),
+                &[]
+            )
+            .is_err());
+        assert_eq!(c, original);
+        assert_eq!(b.battle.next_id, 1);
+        assert_eq!(b.timer_count(), 0);
     }
     #[test]
     fn timers_apply_then_expire_in_scheduler_ticks() {
