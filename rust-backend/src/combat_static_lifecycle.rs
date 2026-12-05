@@ -24,6 +24,7 @@ struct Entry {
 #[derive(Clone)]
 pub struct StaticEffects {
     entries: Vec<Entry>,
+    effect_order: Vec<String>,
     next_timer: u64,
 }
 impl Default for StaticEffects {
@@ -35,6 +36,7 @@ impl StaticEffects {
     pub fn new() -> Self {
         Self {
             entries: Vec::new(),
+            effect_order: Vec::new(),
             next_timer: 1,
         }
     }
@@ -74,6 +76,9 @@ impl StaticEffects {
             .collect();
         if old.len() > overlap {
             state.clear_inner(&mut c, old[0], &mut events)?;
+        }
+        if !state.effect_order.iter().any(|value| value == name) {
+            state.effect_order.push(name.to_owned());
         }
         let is_energy = crate::combat_truth::truth(&data["extra"]["mp"])
             || crate::combat_truth::truth(&data["extra"]["maxMpRate"]);
@@ -139,6 +144,11 @@ impl StaticEffects {
                 e.active = false;
             }
         }
+        self.effect_order.retain(|name| {
+            self.entries
+                .iter()
+                .any(|entry| entry.active && entry.data["effect"] == *name)
+        });
         Ok(())
     }
     pub fn clear(&mut self, c: &mut Value, id: u64) -> Result<Vec<Value>, LifecycleError> {
@@ -167,11 +177,34 @@ impl StaticEffects {
                 e.active = false;
             }
         }
+        s.effect_order.retain(|name| {
+            s.entries
+                .iter()
+                .any(|entry| entry.active && entry.data["effect"] == *name)
+        });
         *self = s;
         *c = copy;
         Ok(ev)
     }
     pub fn snapshot(&self) -> Value {
         json!(self.entries.iter().filter(|e|e.active).map(|e|json!({"id":e.id,"effect":e.data["effect"],"interval":e.timer,"timeout":e.data["timeout"]})).collect::<Vec<_>>())
+    }
+    pub fn find_by(&self, field: &str, value: &Value) -> Result<Vec<u64>, LifecycleError> {
+        if field != "kindId" && field != "effectType" {
+            return Err(LifecycleError::Unsupported);
+        }
+        let mut ids = Vec::new();
+        for effect in &self.effect_order {
+            for entry in self
+                .entries
+                .iter()
+                .filter(|e| e.active && e.data["effect"] == *effect)
+            {
+                if crate::combat_truth::loose_equal(&entry.data[field], value) {
+                    ids.push(entry.id);
+                }
+            }
+        }
+        Ok(ids)
     }
 }

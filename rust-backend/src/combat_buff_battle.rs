@@ -216,6 +216,64 @@ impl BuffBattle {
         entries.sort_by_key(|entry| entry["id"].as_u64().unwrap_or(0));
         entries
     }
+    /// Clear one live query in game order for one supported effect family.
+    /// Mixed families require the future shared effect-group dispatcher.
+    pub fn clear_query(
+        &mut self,
+        entities: &mut Vec<Value>,
+        owner: i64,
+        field: &str,
+        value: &Value,
+    ) -> Result<Vec<Value>, BuffBattleError> {
+        let i = idx(entities, owner)?;
+        let mut state = self.clone();
+        let mut copy = entities.clone();
+        let status_ids = match state.status.get(&owner) {
+            Some(e) => e
+                .find_by(field, value)
+                .map_err(|_| BuffBattleError::Effect)?,
+            None => Vec::new(),
+        };
+        let numeric_ids = match state.numeric.get(&owner) {
+            Some(e) => e
+                .find_by(field, value)
+                .map_err(|_| BuffBattleError::Effect)?,
+            None => Vec::new(),
+        };
+        if !status_ids.is_empty() && !numeric_ids.is_empty() {
+            return Err(BuffBattleError::Unsupported);
+        }
+        let mut events = Vec::new();
+        for (kind, ids) in [(1, status_ids), (2, numeric_ids)] {
+            for id in ids {
+                let mut actions = Vec::new();
+                if kind == 1 {
+                    state
+                        .status
+                        .get_mut(&owner)
+                        .ok_or(BuffBattleError::Invalid)?
+                        .clear(&mut copy[i], id, &mut actions)
+                        .map_err(|_| BuffBattleError::Effect)?;
+                } else {
+                    actions = state
+                        .numeric
+                        .get_mut(&owner)
+                        .ok_or(BuffBattleError::Invalid)?
+                        .clear(&mut copy[i], id)
+                        .map_err(|_| BuffBattleError::Effect)?;
+                }
+                for action in actions {
+                    if action[0] != "clearTimeout" {
+                        return Err(BuffBattleError::Unsupported);
+                    }
+                    events.push(json!([owner, kind, id, action]));
+                }
+            }
+        }
+        *self = state;
+        *entities = copy;
+        Ok(events)
+    }
     /// Clear supported control groups and return timer cancellations. Other
     /// effect families or side-effect callbacks must be handled by the full engine.
     pub fn clear_auto_control(

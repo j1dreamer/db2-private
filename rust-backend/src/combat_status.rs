@@ -245,26 +245,6 @@ impl StatusEffects {
         if field != "kindId" && field != "effectType" {
             return Err(StatusError::Unsupported);
         }
-        fn equals(a: &Value, b: &Value) -> bool {
-            if a == b {
-                return true;
-            }
-            fn number(v: &Value) -> Option<f64> {
-                match v {
-                    Value::Number(n) => n.as_f64(),
-                    Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
-                    Value::String(s) => {
-                        if s.trim().is_empty() {
-                            Some(0.0)
-                        } else {
-                            s.trim().parse().ok()
-                        }
-                    }
-                    _ => None,
-                }
-            }
-            matches!((number(a),number(b)),(Some(x),Some(y)) if x == y)
-        }
         let mut matches = Vec::new();
         for effect in &self.effect_order {
             for buff in self
@@ -272,7 +252,7 @@ impl StatusEffects {
                 .iter()
                 .filter(|b| b.active && b.effect == *effect)
             {
-                if equals(&buff.data[field], value) {
+                if crate::combat_truth::loose_equal(&buff.data[field], value) {
                     matches.push(buff.id);
                 }
             }

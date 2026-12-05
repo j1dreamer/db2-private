@@ -26,6 +26,7 @@ enum Callback {
 struct PeriodicEntry {
     owner: i64,
     name: String,
+    data: Value,
     effect: PeriodicEnergy,
 }
 #[derive(Clone, Default)]
@@ -43,6 +44,38 @@ impl BuffRuntime {
     }
     pub fn set_auto(&mut self, enabled: bool) {
         self.auto = enabled;
+    }
+    /// Execute only removeBuff's callback against ordinary active effects.
+    /// The caller owns the special buff's own lifecycle and ID. Periodic or
+    /// cross-family matches are rejected until their dispatcher is connected.
+    pub fn remove_effect_callback(
+        &mut self,
+        entities: &mut Vec<Value>,
+        owner: i64,
+        data: &Value,
+    ) -> Result<Vec<Value>, BuffRuntimeError> {
+        let mut seq = crate::combat_remove_effect::RemovalSequence::new(data)
+            .map_err(|_| BuffRuntimeError::Unsupported)?;
+        let mut state = self.clone();
+        let mut copy = entities.clone();
+        let mut events = Vec::new();
+        while let Some(query) = seq.next_query() {
+            let field = query[0].as_str().ok_or(BuffRuntimeError::Invalid)?;
+            if state.periodic.values().any(|p| {
+                p.owner == owner && crate::combat_truth::loose_equal(&p.data[field], &query[1])
+            }) {
+                return Err(BuffRuntimeError::Unsupported);
+            }
+            let actions = state
+                .battle
+                .clear_query(&mut copy, owner, field, &query[1])
+                .map_err(|_| BuffRuntimeError::Battle)?;
+            state.consume(&json!(actions))?;
+            events.extend(actions);
+        }
+        *self = state;
+        *entities = copy;
+        Ok(events)
     }
     /// Resolve game-table IDs before applying the mixed activation batch.
     pub fn activate_catalog(
@@ -296,7 +329,7 @@ impl BuffRuntime {
         let overlap = data["overlapTimes"]
             .as_u64()
             .ok_or(BuffRuntimeError::Invalid)? as usize;
-        let effect = PeriodicEnergy::new(data, json!(owner), source[0])
+        let effect = PeriodicEnergy::new(data.clone(), json!(owner), source[0])
             .map_err(|_| BuffRuntimeError::Battle)?;
         let mut state = self.clone();
         let mut matching: Vec<u64> = state
@@ -357,6 +390,7 @@ impl BuffRuntime {
             PeriodicEntry {
                 owner,
                 name,
+                data,
                 effect,
             },
         );
@@ -473,6 +507,30 @@ mod tests {
     use super::*;
     fn buff(timeout: i64, overlap: i64) -> Value {
         json!({"type":2,"kindId":1,"effect":"attackBuff","timeout":timeout,"overlapTimes":overlap,"extra":{"symbol":"+","growth":0,"atk":10}})
+    }
+    #[test]
+    fn removal_callback_clears_numeric_effect_and_cancels_timer() {
+        let mut runtime = BuffRuntime::new();
+        let mut entities = vec![json!({"entityId":1,"atk":100}), json!({"entityId":2})];
+        let mut effect = buff(2, 1);
+        effect["effectType"] = json!(2);
+        runtime
+            .activate(&mut entities, 1, 2, vec![effect], json!({}), json!(1), &[])
+            .unwrap();
+        assert_eq!(entities[0]["atk"], 110.0);
+        assert_eq!(runtime.timer_count(), 1);
+        runtime
+            .remove_effect_callback(
+                &mut entities,
+                1,
+                &json!({"effect":"removeBuff","extra":{"effectType":2}}),
+            )
+            .unwrap();
+        assert_eq!(entities[0]["atk"], 100.0);
+        assert_eq!(runtime.timer_count(), 0);
+        runtime.advance(&mut entities, 5.0).unwrap();
+        runtime.advance(&mut entities, 5.0).unwrap();
+        assert_eq!(entities[0]["atk"], 100.0);
     }
     #[test]
     fn unknown_catalog_id_does_not_change_state() {
