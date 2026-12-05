@@ -329,6 +329,8 @@ pub fn refresh_all(
     crate::activity_task_claim::refresh(tx, player, now)?;
     crate::activity_wheel::refresh(tx, player, now)?;
     crate::sp_banner::refresh(tx, player, &rewards.entities, now)?;
+    let sp_exchange = crate::sp_exchange::load(tx, now)?;
+    crate::sp_exchange::refresh(player, &sp_exchange, now)?;
     crate::dream_board::refresh(tx, player, rewards, &offers, now)?;
     crate::star_score::refresh(tx, player, now)?;
     crate::custom_events::refresh(tx, player, now)?;

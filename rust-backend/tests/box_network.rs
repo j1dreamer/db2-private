@@ -2760,7 +2760,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let p: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(p["bag"]["items"][idx.to_string()]["count"], 2);
     assert_eq!(p["activity"]["dial"]["payData"]["todayGetFull"], true);
-    let banner = json!({"id":"test-sp","name":"SP thử","enabled":true,"start":now_ms/1000-100,"end":now_ms/1000+3600,"roleId":105504,"ticketId":11,"maxLuck":2,"costGem":300,"dailyGemLimit":10,"pool":[{"entityId":105504,"count":1,"extra":{"star":3},"weight":1},{"entityId":61001,"count":1,"extra":{},"weight":99}],"ranking":[],"offers":[{"costGem":10,"currency":"voucher","limit":1,"rewards":[{"entityId":11,"count":1,"extra":{}}]}],"loginUnlockGem":5,"loginUnlockCurrency":"gem","passUnlockGem":5,"passUnlockCurrency":"voucher","login":[{"target":1,"base":[{"entityId":11,"count":2,"extra":{}}],"advanced":[{"entityId":61001,"count":3,"extra":{}}]}],"pass":[{"target":0,"base":[{"entityId":61002,"count":4,"extra":{}}],"advanced":[{"entityId":61001,"count":5,"extra":{}}]},{"target":10,"base":[{"entityId":61002,"count":4,"extra":{}}],"advanced":[{"entityId":61001,"count":5,"extra":{}}]}],"topup":[{"target":10,"rewards":[{"entityId":11,"count":3,"extra":{}}]}],"heroReward":[{"entityId":601,"count":1,"extra":{}}]});
+    let banner = json!({"id":"test-sp","name":"SP thử","enabled":true,"start":now_ms/1000-100,"end":now_ms/1000+3600,"roleId":105504,"ticketId":11,"maxLuck":2,"costGem":300,"dailyGemLimit":10,"pool":[{"entityId":105504,"count":1,"extra":{"star":3},"weight":1},{"entityId":61001,"count":1,"extra":{},"weight":99}],"ranking":[],"exchange":{"enabled":true,"moneyId":2,"list":[{"id":44,"entityId":61001,"count":3,"price":1,"maxBuyTimes":1,"extra":{}}]},"offers":[{"costGem":10,"currency":"voucher","limit":1,"rewards":[{"entityId":11,"count":1,"extra":{}}]}],"loginUnlockGem":5,"loginUnlockCurrency":"gem","passUnlockGem":5,"passUnlockCurrency":"voucher","login":[{"target":1,"base":[{"entityId":11,"count":2,"extra":{}}],"advanced":[{"entityId":61001,"count":3,"extra":{}}]}],"pass":[{"target":0,"base":[{"entityId":61002,"count":4,"extra":{}}],"advanced":[{"entityId":61001,"count":5,"extra":{}}]},{"target":10,"base":[{"entityId":61002,"count":4,"extra":{}}],"advanced":[{"entityId":61001,"count":5,"extra":{}}]}],"topup":[{"target":10,"rewards":[{"entityId":11,"count":3,"extra":{}}]}],"heroReward":[{"entityId":601,"count":1,"extra":{}}]});
     db.execute(
         "INSERT INTO ops_records VALUES('sp-banners',?1,1,0)",
         [json!({"banners":[banner]}).to_string()],
@@ -2798,6 +2798,31 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         wish["activity"]["map"]["privateSpWish"]["reachMap"]["wishTimes"],
         0
     );
+    ws.send(Message::Binary(
+        request(
+            187,
+            "logic.playerHandler.spWishExchangeBuy",
+            json!({"id":44}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let exchanged = recv(&mut ws).await;
+    assert_eq!(exchanged["code"], 200);
+    assert_eq!(exchanged["_temp"]["entityCountMap"]["61001"], 3);
+    assert_eq!(exchanged["_temp"]["privateLocalPurchase"], true);
+    ws.send(Message::Binary(
+        request(
+            188,
+            "logic.playerHandler.spWishExchangeBuy",
+            json!({"id":44}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     let raw: String = db
         .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
         .unwrap();

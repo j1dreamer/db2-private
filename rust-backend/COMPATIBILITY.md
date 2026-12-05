@@ -41,7 +41,7 @@ The five configurable eight-slot event wheels are connected in the harness, incl
 SP wish banners, weighted draws, pity, purchases, reward claims and pass catch-up are connected in the harness. The experimental scheduler settles completed SP rankings transactionally.
 Daily activity-point and weekly login catch-up are supported; SP battle-pass catch-up remains unported.
 Star Sign and the Frieza, X7 Black Goku and Goku Saiyan score draws and milestone rewards are available in the harness with editable pools, persisted period progress and recruitment score recording. The experimental harness runs one-time existing-player score backfill before periodically settling recruitment rankings with transactional mailbox delivery.
-The exchange2 catalog and the two private ticket/resource exchanges are available in the harness, including web edits and per-period counters. Other commerce catalogs and exchange RPCs remain unported.
+The exchange2 catalog, private ticket/resource exchanges and the SP-banner exchange are available in the harness, including banner-specific limits, web edits and per-period counters. Other commerce catalogs and exchange RPCs remain unported.
 Base private goods, card catalogs and event offer shops are available in the harness. SP banner goods remain unported and fail closed.
 Event offer selection, recruitment-linked default shops, purchases, free claims, rotation and limits are available in the harness. Supported offer and activity claims can be combined atomically; other activity types remain unported.
 Other profile refreshes, offline automation, and other inventory operations are
