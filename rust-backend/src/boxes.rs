@@ -238,3 +238,114 @@ pub fn select(
     *player = copy;
     Ok(Value::Object(response))
 }
+
+/// Opens up to 1,000 eligible box instances, excluding selections and expired items.
+pub fn open_all_with(
+    rewards: &Rewards,
+    player: &mut Value,
+    now: i64,
+    below: &mut impl FnMut(u64) -> u64,
+) -> Result<Value, BoxError> {
+    let keys: Vec<String> = player
+        .pointer("/bag/items")
+        .and_then(Value::as_object)
+        .ok_or(BoxError::InvalidItem)?
+        .keys()
+        .cloned()
+        .collect();
+    let mut p = player.clone();
+    let mut totals = Map::new();
+    let mut total = 0i64;
+    for key in keys {
+        let Some(item) = p.pointer("/bag/items").and_then(|v| v.get(&key)).cloned() else {
+            continue;
+        };
+        let id = item["kindId"].as_i64().ok_or(BoxError::InvalidItem)?;
+        let row = rewards
+            .entities
+            .get(id)
+            .map_err(|_| BoxError::InvalidItem)?;
+        let mut cfg = row["extra"].as_object().cloned().unwrap_or_default();
+        for field in ["dropListDesc", "rdDropListDesc", "selectCount"] {
+            if let Some(v) = item.get(field) {
+                cfg.insert(field.into(), v.clone());
+            }
+        }
+        let expire = item["expireTime"].as_i64().unwrap_or(0);
+        if (expire == 0 || expire >= now)
+            && row["type"] == "box"
+            && !cfg.get("selectCount").is_some_and(truthy)
+            && (cfg.get("dropListDesc").is_some_and(truthy)
+                || cfg.get("rdDropListDesc").is_some_and(truthy))
+        {
+            let count = item["count"]
+                .as_i64()
+                .ok_or(BoxError::InvalidItem)?
+                .min(1000 - total);
+            if count == 0 {
+                break;
+            }
+            let index = item["idx"].as_i64().ok_or(BoxError::InvalidItem)?;
+            let out = open_with(rewards, &mut p, index, count, now, below)?;
+            for (k, v) in out.as_object().ok_or(BoxError::InvalidItem)? {
+                let amount = v.as_i64().ok_or(BoxError::InvalidItem)?;
+                let old = totals.get(k).and_then(Value::as_i64).unwrap_or(0);
+                totals.insert(
+                    k.clone(),
+                    json!(old.checked_add(amount).ok_or(BoxError::Overflow)?),
+                );
+            }
+            total += count;
+        }
+    }
+    if total == 0 {
+        return Err(BoxError::MissingRewards);
+    }
+    *player = p;
+    Ok(Value::Object(totals))
+}
+pub fn open_all(rewards: &Rewards, player: &mut Value, now: i64) -> Result<Value, BoxError> {
+    let mut rng = rand::rngs::OsRng;
+    open_all_with(rewards, player, now, &mut |n| rng.gen_range(0..n))
+}
+/// Grants a single eligible honour-level reward atomically.
+pub fn honour(
+    rewards: &Rewards,
+    player: &mut Value,
+    level: i64,
+    now: i64,
+) -> Result<Value, BoxError> {
+    if !(1..=16).contains(&level) {
+        return Err(BoxError::InvalidAmount);
+    }
+    let cfg = rewards
+        .entities
+        .constants()
+        .pointer("/server/HONOUR/CONSTS")
+        .ok_or(BoxError::InvalidItem)?;
+    let required = cfg["POINT_BETWEEN"]
+        .get(level as usize)
+        .and_then(Value::as_i64)
+        .ok_or(BoxError::InvalidItem)?;
+    if player["honourPoint"].as_i64().unwrap_or(0) < required
+        || player["honourReceivedMap"]
+            .get(level.to_string())
+            .is_some_and(truthy)
+    {
+        return Err(BoxError::InvalidChoice);
+    }
+    let entries = drops::description(
+        cfg["LEVEL_REWARD_MAP"]
+            .get(level.to_string())
+            .ok_or(BoxError::InvalidItem)?,
+    )
+    .map_err(BoxError::Drop)?;
+    let mut p = player.clone();
+    if p.get("honourReceivedMap").is_none() {
+        p["honourReceivedMap"] = json!({})
+    }
+    p["honourReceivedMap"][level.to_string()] = json!(true);
+    let result = rewards.grant(&mut p, &entries, now)?;
+    *player = p;
+    Ok(result)
+}

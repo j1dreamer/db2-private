@@ -210,6 +210,28 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                             .await
                             .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý"}))
                         }
+                        "logic.playerHandler.useAllBox"
+                        | "logic.playerHandler.receiveHonourReward"
+                            if uid.is_some()
+                                && selected.is_some()
+                                && state.rewards.is_some()
+                                && state.tasks.is_some() =>
+                        {
+                            let db = state.database.clone();
+                            let rewards = state.rewards.as_ref().unwrap().clone();
+                            let tasks = state.tasks.as_ref().unwrap().clone();
+                            let account = uid.unwrap();
+                            let player_id = selected.unwrap();
+                            let route = req.route.clone();
+                            let args = req.body.clone();
+                            tokio::task::spawn_blocking(move || {
+                                experimental_bulk_rpc(
+                                    &db, &rewards, &tasks, account, player_id, &route, &args,
+                                )
+                            })
+                            .await
+                            .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý"}))
+                        }
                         "logic.playerHandler.receiveTaskAward"
                         | "logic.playerHandler.receiveTaskActiveAward"
                             if uid.is_some()
@@ -393,4 +415,31 @@ fn experimental_task_rpc(
             .map_err(|_| WriteError::Rejected)
     });
     result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể nhận thưởng nhiệm vụ"}))
+}
+
+fn experimental_bulk_rpc(
+    path: &std::path::Path,
+    rewards: &Rewards,
+    tasks: &Tasks,
+    account: i64,
+    player_id: i64,
+    route: &str,
+    args: &serde_json::Map<String, Value>,
+) -> Value {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(v) => v.as_millis() as i64,
+        Err(_) => return json!({"code":500,"msg":"Thời gian không hợp lệ"}),
+    };
+    let mut db = match ProfileStore::open(path) {
+        Ok(v) => v,
+        Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
+    };
+    let result=db.mutate(account,now/1000,|tx,p|{
+  if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
+  let before=p.clone();let result=if route.ends_with("useAllBox"){boxes::open_all(rewards,p,now)}else{boxes::honour(rewards,p,args.get("level").and_then(Value::as_i64).ok_or(WriteError::Rejected)?,now)}.map_err(|_|WriteError::Rejected)?;
+  let action=route.rsplit('.').next().ok_or(WriteError::Rejected)?;let detail=json!({"player":player_id,"item":null,"count":args.get("itemCount").cloned().unwrap_or(json!(0))});tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",rusqlite::params![now/1000,action,detail.to_string()])?;
+  tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;let mut temp=serde_json::Map::new();if result.as_object().is_some_and(|o|!o.is_empty()){temp.insert("entityCountMap".into(),result);}state::delta(&before,p,route,temp).map_err(|_|WriteError::Rejected)
+ });
+    result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể nhận thưởng"}))
 }
