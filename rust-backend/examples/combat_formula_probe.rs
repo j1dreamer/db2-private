@@ -4,7 +4,24 @@ use std::io::{self, BufRead};
 fn main() {
     for line in io::stdin().lock().lines() {
         let x: Value = serde_json::from_str(&line.unwrap()).unwrap();
-        let v = if x["mode"] == "rebound" {
+        let v = if x["mode"] == "damage" {
+            let mut defender = x["defender"].clone();
+            let mut i = 0usize;
+            let randoms = x["randoms"].as_array().unwrap();
+            let result = combat_formula::damage_with(
+                &x["attacker"],
+                &mut defender,
+                &x["skill"],
+                &x["context"],
+                &mut || {
+                    let v = randoms[i].as_f64().unwrap();
+                    i += 1;
+                    v
+                },
+            )
+            .unwrap();
+            json!({"result":result,"defender":defender,"draws":i})
+        } else if x["mode"] == "rebound" {
             combat_formula::rebound(
                 &x["attacker"],
                 &x["defender"],
