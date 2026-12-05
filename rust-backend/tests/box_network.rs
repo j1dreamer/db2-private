@@ -1262,6 +1262,68 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
                 .unwrap()
                 .as_secs() as f64
     );
+    // First rename is free, later changes cost gems, and Unicode collisions are rejected.
+    let mut p = saved;
+    p["userName"] = p["name"].clone();
+    p.as_object_mut().unwrap().remove("privateRenameCount");
+    let gem = p["gem"].as_i64().unwrap();
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    let other_raw: String = db
+        .query_row("SELECT data FROM players WHERE id=2", [], |r| r.get(0))
+        .unwrap();
+    let mut other: Value = serde_json::from_str(&other_raw).unwrap();
+    other["name"] = json!("Straße");
+    db.execute("UPDATE players SET data=?1 WHERE id=2", [other.to_string()])
+        .unwrap();
+    ws.send(Message::Binary(
+        request(108, "logic.playerHandler.rename", json!({"name":"STRASSE"})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            109,
+            "logic.playerHandler.rename",
+            json!({"name":"😀😀😀😀😀😀"}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            110,
+            "logic.playerHandler.rename",
+            json!({"name":"  Rồng 1  "}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let renamed = recv(&mut ws).await;
+    assert_eq!(renamed["name"], "Rồng 1");
+    assert_eq!(renamed["gem"], gem);
+    ws.send(Message::Binary(
+        request(111, "logic.playerHandler.rename", json!({"name":"Rồng 1"})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["gem"], gem);
+    ws.send(Message::Binary(
+        request(112, "logic.playerHandler.rename", json!({"name":"Rồng 2"})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["gem"], gem - 100);
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let saved: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(saved["name"], "Rồng 2");
+    assert_eq!(saved["privateRenameCount"], 2);
     ws.close(None).await.unwrap();
     task.abort();
 }

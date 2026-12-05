@@ -13,6 +13,8 @@ base64 = "0.22"
 flate2 = "1"
 hex = "0.4"
 subtle = "2.6"
+unicode-casefold = "0.2"
+unicode-general-category = "1.1"
 axum = { version = "0.8", features = ["ws", "form"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time"] }
 futures-util = "0.3"
