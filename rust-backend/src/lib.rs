@@ -270,3 +270,5 @@ pub mod combat_scheduler;
 pub mod mail_send;
 
 pub mod daily_vouchers;
+
+pub mod gift_code;

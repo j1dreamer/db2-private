@@ -105,6 +105,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         )
         .unwrap();
         db.execute_batch("CREATE TABLE notifications(id INTEGER PRIMARY KEY,account INTEGER,event TEXT NOT NULL,data TEXT NOT NULL)").unwrap();
+        db.execute_batch("CREATE TABLE giftcodes(code TEXT PRIMARY KEY,gem INTEGER NOT NULL,expires INTEGER NOT NULL,max_uses INTEGER NOT NULL); CREATE TABLE redemptions(code TEXT,player INTEGER,PRIMARY KEY(code,player));").unwrap();
     }
     let auth = AccountStore::open(&path).unwrap();
     auth.register("tester", "password").unwrap();
@@ -1161,6 +1162,106 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         .map(|v| v["count"].as_i64().unwrap())
         .sum();
     assert_eq!(vouchers, before_vouchers + 50_000);
+    // Test code redemption and pass activation after resetting today's pass marker.
+    let mut p = p;
+    p["privateVoucherPassUntil"] = json!(0);
+    p.as_object_mut().unwrap().remove("privateVoucherPassDay");
+    let previous_gem = p["gem"].as_i64().unwrap();
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    db.execute(
+        "INSERT INTO giftcodes VALUES('PASS_TEST',50,4102444800,1)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO ops_records VALUES('giftcode:PASS_TEST',?1,1,0)",
+        [
+            json!({"enabled":true,"rewards":[{"entityId":121,"count":2,"extra":{}}],"passDays":30})
+                .to_string(),
+        ],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            105,
+            "logic.playerHandler.useGiftCode",
+            json!({"giftCode":"PASS_TEST"}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let gift = recv(&mut ws).await;
+    assert_eq!(gift["code"], 200);
+    assert_eq!(gift["gem"], previous_gem + 50);
+    assert_eq!(gift["_temp"]["entityCountMap"]["1"], 30_000);
+    assert_eq!(gift["_temp"]["entityCountMap"]["121"], 2);
+    ws.send(Message::Binary(
+        request(
+            106,
+            "logic.playerHandler.useGiftCode",
+            json!({"giftCode":"PASS_TEST"}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM redemptions WHERE code='PASS_TEST'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    db.execute(
+        "INSERT INTO giftcodes VALUES('BROKEN_TEST',50,4102444800,1)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO ops_records VALUES('giftcode:BROKEN_TEST',?1,1,0)",
+        [
+            json!({"enabled":true,"rewards":[{"entityId":999999999,"count":1,"extra":{}}]})
+                .to_string(),
+        ],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            107,
+            "logic.playerHandler.useGiftCode",
+            json!({"giftCode":"BROKEN_TEST"}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM redemptions WHERE code='BROKEN_TEST'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let saved: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(saved["gem"], previous_gem + 50);
+    assert!(
+        saved["privateVoucherPassUntil"].as_f64().unwrap()
+            > std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as f64
+    );
     ws.close(None).await.unwrap();
     task.abort();
 }
