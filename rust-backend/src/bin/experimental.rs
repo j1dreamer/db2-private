@@ -22,6 +22,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     let local = listener.local_addr()?;
     eprintln!("EXPERIMENTAL, INCOMPLETE. Do not use for game traffic. Listening on {local}");
+    let settlement_db = canonical.clone();
+    tokio::spawn(async move {
+        loop {
+            let path = settlement_db.clone();
+            let result = tokio::task::spawn_blocking(
+                move || -> Result<(), db2_protocol::storage::WriteError> {
+                    let mut conn = rusqlite::Connection::open_with_flags(
+                        path,
+                        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+                    )?;
+                    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+                    conn.pragma_update(None, "foreign_keys", "ON")?;
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_err(|_| db2_protocol::storage::WriteError::Rejected)?
+                        .as_secs() as i64;
+                    db2_protocol::recruit_settlement::settle_due(&mut conn, now)?;
+                    Ok(())
+                },
+            )
+            .await;
+            if !matches!(result, Ok(Ok(()))) {
+                eprintln!("Experimental recruitment settlement failed: {result:?}");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        }
+    });
     axum::serve(
         listener,
         router(AppState {
