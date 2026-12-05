@@ -285,6 +285,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                         | "logic.playerHandler.viewAd"
                         | "logic.playerHandler.incOnlineTime"
                         | "logic.pointHandler.adReward"
+                        | "logic.mailHandler.send"
                         | "logic.mailHandler.read"
                         | "logic.mailHandler.receive"
                         | "logic.mailHandler.receiveAll"
@@ -1482,9 +1483,9 @@ fn experimental_player_ops_rpc(
   tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
   let before=p.clone(); let action=route.rsplit('.').next().ok_or(WriteError::Rejected)?;
   let config=if action=="signIn" {let data:Option<String>=tx.query_row("SELECT data FROM ops_records WHERE key='activity:signIn'",[],|r|r.get(0)).optional()?;match data {Some(s)=>serde_json::from_str(&s).map_err(|_|WriteError::Rejected)?,None=>json!({})}}else{json!({})};
-  let temp=ops.apply(rewards,p,action,args,&config,now).map_err(|_|WriteError::Rejected)?.as_object().cloned().ok_or(WriteError::Rejected)?;
+  let temp=if action=="send" {crate::mail_send::send(tx,p,args,now)?;serde_json::Map::new()} else {ops.apply(rewards,p,action,args,&config,now).map_err(|_|WriteError::Rejected)?.as_object().cloned().ok_or(WriteError::Rejected)?};
   if let Some(key)=match action {"buyCoin"=>Some("dailyBuyCoinTimes"),"buyActionPoint"=>Some("dailyBuyActionPointTimes"),_=>None}{let day=p["privateDay"].as_str().ok_or(WriteError::Rejected)?;tx.execute("INSERT INTO task_counters VALUES(?1,?2,?3,1) ON CONFLICT(player,name,period) DO UPDATE SET value=value+excluded.value",rusqlite::params![player_id,key,day])?;}
-  tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",rusqlite::params![now/1000,action,json!({"player":player_id}).to_string()])?;
+  if action!="send" {tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",rusqlite::params![now/1000,action,json!({"player":player_id}).to_string()])?;}
   tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
   state::delta(&before,p,route,temp).map_err(|_|WriteError::Rejected)
  });
