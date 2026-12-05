@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod combat_formula;
 pub mod combat_input;
 pub mod combat_rng;
+pub mod combat_timer;
 pub mod crafting;
 pub mod drops;
 pub mod endless;
