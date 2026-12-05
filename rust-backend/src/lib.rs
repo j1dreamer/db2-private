@@ -296,3 +296,5 @@ pub mod exchange_core;
 pub mod exchange_catalog;
 
 pub mod goods_core;
+
+pub mod goods_catalog;

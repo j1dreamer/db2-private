@@ -310,6 +310,8 @@ pub fn buy(
     let counts = crate::exchange_core::buy(rewards, player, name, &configs[name], id, now)
         .map_err(|_| WriteError::Rejected)?;
     refresh(player, &configs, now).map_err(|_| WriteError::Rejected)?;
+    let offers = crate::goods_catalog::load(tx, now).map_err(|_| WriteError::Rejected)?;
+    crate::goods_catalog::refresh(player, &offers, now).map_err(|_| WriteError::Rejected)?;
     crate::activity_task_claim::refresh(tx, player, now)?;
     let player_id = player["id"].as_i64().ok_or(WriteError::Rejected)?;
     tx.execute(

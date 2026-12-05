@@ -2010,6 +2010,126 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
+    // Base packages and cards use server-owned prices and the regular voucher only.
+    let edits = json!({"1":{"cost":100,"point":25,"limit":1,"rewards":"119x3"},"2":{"cost":80,"point":40,"limit":2,"rewards":"120x2"}});
+    db.execute(
+        "INSERT INTO ops_records VALUES('economy:goods',?1,1,0)",
+        [edits.to_string()],
+    )
+    .unwrap();
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    p["gem"] = json!(1000);
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    ws.send(Message::Binary(
+        request(
+            81,
+            "logic.playerHandler.buyGemGoods",
+            json!({"id":1,"costGem":99}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            82,
+            "logic.playerHandler.buyGemGoods",
+            json!({"id":1,"costGem":100}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let bought = recv(&mut ws).await;
+    assert_eq!(bought["code"], 200);
+    assert_eq!(bought["gem"], 900);
+    assert_eq!(bought["_temp"]["entityCountMap"]["119"], 3);
+    assert_eq!(bought["extra"]["goodsList"]["1"]["privateCostGem"], 100);
+    ws.send(Message::Binary(
+        request(
+            83,
+            "logic.playerHandler.buyGemGoods",
+            json!({"id":1,"costGem":100}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            84,
+            "logic.playerHandler.costTopUpPoint2",
+            json!({"goodsId":2}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            85,
+            "logic.playerHandler.costTopUpPoint",
+            json!({"goodsId":2}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let bought = recv(&mut ws).await;
+    assert_eq!(bought["code"], 200);
+    assert_eq!(bought["_temp"]["entityCountMap"]["120"], 2);
+    ws.send(Message::Binary(
+        request(
+            86,
+            "logic.playerHandler.costTopUpPoint",
+            json!({"goodsId":901}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 200);
+    assert_eq!(
+        db.query_row(
+            "SELECT sum(amount) FROM event_metrics WHERE metric='voucher_spent'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        215
+    );
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    assert!(
+        p["weekCardExpire"].as_i64().unwrap()
+            > std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as i64
+    );
+    p["extra"]["goodsList"]["3"]["spBannerId"] = json!("unported");
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    ws.send(Message::Binary(
+        request(
+            87,
+            "logic.playerHandler.buyGemGoods",
+            json!({"id":3,"costGem":200}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     ws.close(None).await.unwrap();
     task.abort();
 }
