@@ -252,3 +252,5 @@ pub mod combat_truth;
 pub mod combat_health_trigger;
 
 pub mod combat_remove_effect;
+
+pub mod combat_helper;
