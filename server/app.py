@@ -209,7 +209,11 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
                             try:
                                 if auto_adventure.status(uid).get('status')=='running':raise ValueError('Hãy dừng tự đi trước khi điều khiển Xà Đạo')
                                 result=await endless.handle(store,uid,route,args)
-                            except ValueError as exc:result={'code':500,'msg':str(exc)}
+                            except ValueError as exc:
+                                if route=='logic.endlessHandler.pass':
+                                    bmap=args.get('bmapId');smap=args.get('smapId')
+                                    print(f'ENDLESS rejected bmap={bmap if type(bmap) is int else "?"} smap={smap if type(smap) is int else "?"} reason={str(exc)}',flush=True)
+                                result={'code':500,'msg':str(exc)}
                         elif route in eye.ROUTES:
                             try:result=await eye.handle(store,uid,route,args)
                             except ValueError as exc:result={'code':500,'msg':str(exc)}
