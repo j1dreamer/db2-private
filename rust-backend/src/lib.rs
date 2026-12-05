@@ -302,3 +302,5 @@ pub mod goods_catalog;
 pub mod offer_core;
 
 pub mod offer_catalog;
+
+pub mod custom_event_rules;
