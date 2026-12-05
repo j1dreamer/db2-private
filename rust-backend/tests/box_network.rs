@@ -2480,6 +2480,67 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         .unwrap(),
         10
     );
+    let mut p = after;
+    let idx = p["bag"]["lastIdx"].as_i64().unwrap() + 1;
+    p["bag"]["lastIdx"] = json!(idx);
+    p["bag"]["items"][idx.to_string()] = json!({"idx":idx,"kindId":90,"count":1});
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    db.execute(
+        "INSERT INTO ops_records VALUES('wheel-prizes',?1,1,0)",
+        [json!([[61001, 2, 1]]).to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            146,
+            "logic.playerHandler.scorePoint",
+            json!({"activityName":"scorePoint1","times":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let draw = recv(&mut ws).await;
+    assert_eq!(draw["code"], 200);
+    assert_eq!(draw["_temp"]["entityCountMap"]["61001"], 2);
+    let panel = &draw["activity"]["scorePointInfoMap"]["scorePoint1"];
+    assert_eq!(panel["score"], 10);
+    assert_eq!(panel["activityItem"]["costMoneyId"], 90);
+    assert_eq!(panel["activityItem"]["rdDropListDesc"], "61001x2_W1");
+    assert_eq!(
+        db.query_row(
+            "SELECT score FROM recruit_scores WHERE name='scorePoint1' AND player=1",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        10
+    );
+    ws.send(Message::Binary(
+        request(
+            147,
+            "logic.playerHandler.receiveScorePointBoxReward",
+            json!({"activityName":"scorePoint1","score":10}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let chest = recv(&mut ws).await;
+    assert_eq!(chest["code"], 200);
+    assert_eq!(chest["_temp"]["entityCountMap"]["113"], 2);
+    ws.send(Message::Binary(
+        request(
+            148,
+            "logic.playerHandler.receiveScorePointBoxReward",
+            json!({"activityName":"scorePoint1","score":10}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     ws.close(None).await.unwrap();
     task.abort();
 }

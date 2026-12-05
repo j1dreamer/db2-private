@@ -45,9 +45,63 @@ fn defaults() -> (Vec<Value>, Vec<Value>, Vec<Value>) {
     ];
     (pool, scores, boxes)
 }
-fn values(config: &Value, name: &str) -> Result<(Vec<Value>, Vec<Value>, Vec<Value>), WriteError> {
+fn frieza_defaults(
+    tx: &Transaction<'_>,
+) -> Result<(Vec<Value>, Vec<Value>, Vec<Value>), WriteError> {
+    let raw: Option<String> = tx
+        .query_row(
+            "SELECT data FROM ops_records WHERE key='wheel-prizes'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let stored: Value = raw
+        .map(|v| serde_json::from_str(&v))
+        .transpose()?
+        .unwrap_or_else(|| json!([]));
+    let fallback = json!([
+        [101, 5000, 30],
+        [20001, 5, 20],
+        [23001, 5, 15],
+        [119, 1, 10],
+        [120, 1, 2],
+        [21001, 2, 10],
+        [102, 50, 5],
+        [113, 2, 8]
+    ]);
+    let rows = stored
+        .as_array()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| fallback.as_array().unwrap());
+    let pool = rows
+        .iter()
+        .map(|row| {
+            let row = row
+                .as_array()
+                .filter(|v| v.len() == 3)
+                .ok_or(WriteError::Rejected)?;
+            Ok(json!({"entityId":row[0],"count":row[1],"extra":{},"weight":row[2]}))
+        })
+        .collect::<Result<Vec<_>, WriteError>>()?;
+    let scores = [10, 30, 50, 100, 200]
+        .into_iter()
+        .map(|v| json!(v))
+        .collect();
+    let boxes = [(113, 2), (119, 1), (120, 1), (120, 2), (120, 3)]
+        .into_iter()
+        .map(|(id, count)| json!([{"entityId":id,"count":count,"extra":{}}]))
+        .collect();
+    Ok((pool, scores, boxes))
+}
+fn values(
+    tx: &Transaction<'_>,
+    config: &Value,
+    name: &str,
+) -> Result<(Vec<Value>, Vec<Value>, Vec<Value>), WriteError> {
     let (default_pool, default_scores, default_boxes) = if name == STAR {
         defaults()
+    } else if name == "scorePoint1" {
+        frieza_defaults(tx)?
     } else {
         (
             crate::recruit_reference::pool(name).ok_or(WriteError::Rejected)?,
@@ -85,7 +139,7 @@ fn values(config: &Value, name: &str) -> Result<(Vec<Value>, Vec<Value>, Vec<Val
     Ok((pool, scores, boxes))
 }
 pub fn refresh(tx: &Transaction<'_>, p: &mut Value, now: i64) -> Result<(), WriteError> {
-    for name in [STAR, "scorePoint2", "scorePoint3"] {
+    for name in [STAR, "scorePoint1", "scorePoint2", "scorePoint3"] {
         refresh_one(tx, p, now, name)?;
     }
     Ok(())
@@ -97,7 +151,7 @@ fn refresh_one(
     name: &str,
 ) -> Result<(), WriteError> {
     let cfg = cfg(tx, name)?;
-    let (pool, scores, boxes) = values(&cfg, name)?;
+    let (pool, scores, boxes) = values(tx, &cfg, name)?;
     let local = Utc
         .timestamp_millis_opt(now)
         .single()
@@ -158,6 +212,7 @@ fn refresh_one(
         cfg["options"]["ranking"].as_array().cloned().unwrap_or_else(||crate::recruit_reference::ranking(name)).iter().map(|r|Ok(json!({"rankBegin":r["rankBegin"],"rankEnd":r["rankEnd"],"limit":r["limit"],"dropListDesc":activity_config::description(&r["rewards"]).map_err(|_|WriteError::Rejected)?}))).collect::<Result<Vec<_>,WriteError>>()?
     };
     let ticket = match name {
+        "scorePoint1" => 90,
         "scorePoint2" => 91,
         "scorePoint3" => 92,
         _ => 61003,
@@ -185,13 +240,13 @@ pub fn act(
     let name = args
         .get("activityName")
         .and_then(Value::as_str)
-        .filter(|n| [STAR, "scorePoint2", "scorePoint3"].contains(n))
+        .filter(|n| [STAR, "scorePoint1", "scorePoint2", "scorePoint3"].contains(n))
         .ok_or(WriteError::Rejected)?;
     let config = cfg(tx, name)?;
     if !activity_config::is_open(&config, now).map_err(|_| WriteError::Rejected)? {
         return Err(WriteError::Rejected);
     }
-    let (pool, scores, boxes) = values(&config, name)?;
+    let (pool, scores, boxes) = values(tx, &config, name)?;
     let weekly = &p["privateActivities"]["weekly"];
     let score = weekly["score"][name].as_i64().unwrap_or(0);
     let mut temp = Map::new();
@@ -204,6 +259,7 @@ pub fn act(
         inventory::consume(
             p,
             match name {
+                "scorePoint1" => 90,
                 "scorePoint2" => 91,
                 "scorePoint3" => 92,
                 _ => 61003,
@@ -309,4 +365,41 @@ pub fn act(
     let player = p["id"].as_i64().ok_or(WriteError::Rejected)?;
     tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,'private_activity',?2)",rusqlite::params![now/1000,json!({"player":player,"route":format!("logic.playerHandler.{action}"),"args":args,"rewards":awards}).to_string()])?;
     Ok(temp)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn frieza_pool_uses_legacy_default_global_and_event_overrides() {
+        let mut db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE ops_records(key TEXT PRIMARY KEY,data TEXT)")
+            .unwrap();
+        let tx = db.transaction().unwrap();
+        let (pool, scores, boxes) = values(&tx, &json!({}), "scorePoint1").unwrap();
+        assert_eq!(pool.len(), 8);
+        assert_eq!(
+            pool[0],
+            json!({"entityId":101,"count":5000,"extra":{},"weight":30})
+        );
+        assert_eq!(
+            scores,
+            json!([10, 30, 50, 100, 200]).as_array().unwrap().clone()
+        );
+        assert_eq!(boxes[0], json!([{"entityId":113,"count":2,"extra":{}}]));
+        tx.execute(
+            "INSERT INTO ops_records VALUES('wheel-prizes',?1)",
+            [json!([[61001, 2, 5]]).to_string()],
+        )
+        .unwrap();
+        let (pool, _, _) = values(&tx, &json!({}), "scorePoint1").unwrap();
+        assert_eq!(
+            pool[0],
+            json!({"entityId":61001,"count":2,"extra":{},"weight":5})
+        );
+        let config = json!({"options":{"pool":[{"entityId":119,"count":1,"extra":{},"weight":1}],"scores":[20],"boxes":[[{"entityId":120,"count":2,"extra":{}}]]}});
+        let (pool, scores, _) = values(&tx, &config, "scorePoint1").unwrap();
+        assert_eq!(pool[0]["entityId"], 119);
+        assert_eq!(scores[0], 20);
+    }
 }
