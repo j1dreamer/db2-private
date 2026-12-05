@@ -1,4 +1,4 @@
-use db2_protocol::inventory_grant::{insert, Entities};
+use db2_protocol::inventory_grant::{insert, insert_with_random, Entities};
 use serde_json::{json, Value};
 use std::{
     io::{self, BufRead},
@@ -10,14 +10,42 @@ fn main() {
     for line in io::stdin().lock().lines() {
         let req: Value = serde_json::from_str(&line.unwrap()).unwrap();
         let mut p = req["player"].clone();
-        let result = insert(
-            &entities,
-            &mut p,
-            req["kind"].as_i64().unwrap(),
-            req["count"].as_i64().unwrap(),
-            &req["extra"],
-            req["now"].as_i64().unwrap(),
-        );
+        let kind = req["kind"].as_i64().unwrap();
+        let count = req["count"].as_i64().unwrap();
+        let now = req["now"].as_i64().unwrap();
+        let result = if let Some(draw) = req["drawIndex"].as_u64() {
+            insert_with_random(
+                &entities,
+                &mut p,
+                kind,
+                count,
+                &req["extra"],
+                now,
+                &mut |n| draw.min(n - 1),
+            )
+        } else if req["drawMode"].as_str() == Some("first") {
+            insert_with_random(
+                &entities,
+                &mut p,
+                kind,
+                count,
+                &req["extra"],
+                now,
+                &mut |_| 0,
+            )
+        } else if req["drawMode"].as_str() == Some("last") {
+            insert_with_random(
+                &entities,
+                &mut p,
+                kind,
+                count,
+                &req["extra"],
+                now,
+                &mut |n| n - 1,
+            )
+        } else {
+            insert(&entities, &mut p, kind, count, &req["extra"], now)
+        };
         println!(
             "{}",
             match result {

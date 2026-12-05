@@ -1,6 +1,6 @@
-//! Inventory insertion for deterministic item types. Random capsule and star-sign
-//! attributes are deliberately rejected until their original RNG rules are ported.
+//! Inventory insertion, including original capsule and star-sign randomization.
 use crate::catalog::{self, CatalogError};
+use rand::Rng;
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
@@ -14,7 +14,6 @@ pub enum GrantError {
     InvalidProfile,
     InvalidAmount,
     InvalidExtra,
-    UnsupportedRandomItem,
 }
 impl From<CatalogError> for GrantError {
     fn from(e: CatalogError) -> Self {
@@ -24,6 +23,7 @@ impl From<CatalogError> for GrantError {
 pub struct Entities {
     rows: HashMap<i64, Value>,
     ship_exp: Value,
+    constants: Value,
 }
 impl Entities {
     pub fn load(root: &Path) -> Result<Self, GrantError> {
@@ -66,7 +66,35 @@ impl Entities {
             .find(|r| r["level"] == 1)
             .and_then(|r| r.get("shipExp").cloned())
             .ok_or(GrantError::InvalidProfile)?;
-        Ok(Self { rows, ship_exp })
+        let mut constants: Value = serde_json::from_slice(
+            &std::fs::read(root.join("clientConstants.json")).map_err(CatalogError::Io)?,
+        )
+        .map_err(CatalogError::Json)?;
+        let rules: Value = serde_json::from_slice(
+            &std::fs::read(root.join("clientRules.json")).map_err(CatalogError::Io)?,
+        )
+        .map_err(CatalogError::Json)?;
+        for (dotted, value) in rules["config"]
+            .as_object()
+            .ok_or(GrantError::InvalidProfile)?
+        {
+            let mut target = constants
+                .get_mut("server")
+                .ok_or(GrantError::InvalidProfile)?;
+            let parts: Vec<_> = dotted.split('.').collect();
+            for part in &parts[..parts.len() - 1] {
+                target = target.get_mut(*part).ok_or(GrantError::InvalidProfile)?;
+            }
+            target
+                .as_object_mut()
+                .ok_or(GrantError::InvalidProfile)?
+                .insert(parts[parts.len() - 1].to_owned(), value.clone());
+        }
+        Ok(Self {
+            rows,
+            ship_exp,
+            constants,
+        })
     }
     pub fn get(&self, kind: i64) -> Result<&Value, GrantError> {
         self.rows.get(&kind).ok_or(GrantError::MissingEntity)
@@ -100,7 +128,12 @@ fn ship_attrs(item: &mut Value, row: &Value) -> Result<(), GrantError> {
     item["power"] = json!(power as i64);
     Ok(())
 }
-fn model(entities: &Entities, kind: i64, extra: &Value) -> Result<Value, GrantError> {
+fn model(
+    entities: &Entities,
+    kind: i64,
+    extra: &Value,
+    below: &mut impl FnMut(u64) -> u64,
+) -> Result<Value, GrantError> {
     let row = entities.get(kind)?;
     let typ = row["type"].as_str().ok_or(GrantError::InvalidProfile)?;
     let obj = extra.as_object().ok_or(GrantError::InvalidExtra)?;
@@ -150,8 +183,103 @@ fn model(entities: &Entities, kind: i64, extra: &Value) -> Result<Value, GrantEr
             item[k] = v;
         }
         ship_attrs(&mut item, row)?;
-    } else if typ == "capsule" || typ == "starSign" {
-        return Err(GrantError::UnsupportedRandomItem);
+    } else if typ == "capsule" {
+        let cfg = entities
+            .constants
+            .pointer("/server/CAPSULE/CONSTS/ATTR_VALUES_MAP")
+            .and_then(Value::as_object)
+            .ok_or(GrantError::InvalidProfile)?;
+        let excluded = [
+            "incHpRate",
+            "unDeBuffRate",
+            "beginMaxHpRateShield",
+            "beginHitDmgRate",
+            "beginHitMdmgRate",
+            "hitUnReviveRate",
+            "hitRateSilence2",
+            "hitRepeledRate2",
+            "hitBleedingHpRate",
+            "recoverHp10SecRate2",
+            "beginRecoverFullMpRate",
+            "removeDeBuffSec",
+            "reboundDmgRate",
+        ];
+        let mut keys: Vec<_> = cfg
+            .keys()
+            .filter(|k| kind != 60001 || !excluded.contains(&k.as_str()))
+            .cloned()
+            .collect();
+        let count = row["extra"]["buildCount"]
+            .as_u64()
+            .ok_or(GrantError::InvalidProfile)?;
+        let weights = row["extra"]["levelWeightMap"]
+            .as_object()
+            .ok_or(GrantError::InvalidProfile)?;
+        let total = weights
+            .values()
+            .try_fold(0u64, |sum, v| sum.checked_add(v.as_u64()?))
+            .ok_or(GrantError::InvalidProfile)?;
+        if total == 0 || count as usize > keys.len() {
+            return Err(GrantError::InvalidProfile);
+        }
+        let mut skills = serde_json::Map::new();
+        for _ in 0..count {
+            let draw = below(keys.len() as u64);
+            if draw >= keys.len() as u64 {
+                return Err(GrantError::InvalidProfile);
+            }
+            let key = keys.remove(draw as usize);
+            let mut n = below(total);
+            if n >= total {
+                return Err(GrantError::InvalidProfile);
+            }
+            let mut level = None;
+            for (k, v) in weights {
+                let w = v.as_u64().ok_or(GrantError::InvalidProfile)?;
+                if n < w {
+                    level = Some(k.parse::<i64>().map_err(|_| GrantError::InvalidProfile)?);
+                    break;
+                }
+                n -= w;
+            }
+            skills.insert(
+                key,
+                json!({"level":level.ok_or(GrantError::InvalidProfile)?}),
+            );
+        }
+        item["skillInfo"] = Value::Object(skills);
+        item["cacheSkillInfo"] = json!({});
+    } else if typ == "starSign" {
+        let attr = row["extra"]["attr"]
+            .as_str()
+            .ok_or(GrantError::InvalidProfile)?;
+        let color = row["extra"]["color"]
+            .as_u64()
+            .filter(|c| *c > 0)
+            .ok_or(GrantError::InvalidProfile)?;
+        let range = entities
+            .constants
+            .pointer("/server/STAR_SIGN/CONSTS/COLOR_ATTR_VALUE_RANGE_MAP")
+            .and_then(|v| v.get(attr))
+            .and_then(|v| v.get((color - 1) as usize))
+            .and_then(Value::as_array)
+            .ok_or(GrantError::InvalidProfile)?;
+        let low = range
+            .first()
+            .and_then(Value::as_i64)
+            .ok_or(GrantError::InvalidProfile)?;
+        let high = range
+            .get(1)
+            .and_then(Value::as_i64)
+            .filter(|n| *n >= low)
+            .ok_or(GrantError::InvalidProfile)?;
+        let width = (high - low + 1) as u64;
+        let draw = below(width);
+        if draw >= width {
+            return Err(GrantError::InvalidProfile);
+        }
+        item["level"] = json!(1);
+        item["attrValue"] = json!((low + draw as i64) as f64 / 1000.0);
     }
     if let Some(star) = obj.get("star") {
         let n = star
@@ -202,6 +330,22 @@ pub fn insert(
     extra: &Value,
     now_ms: i64,
 ) -> Result<(), GrantError> {
+    let mut rng = rand::rngs::OsRng;
+    insert_with_random(entities, player, kind, count, extra, now_ms, &mut |upper| {
+        rng.gen_range(0..upper)
+    })
+}
+/// Injected randomness for differential testing. Production must call `insert`.
+#[doc(hidden)]
+pub fn insert_with_random(
+    entities: &Entities,
+    player: &mut Value,
+    kind: i64,
+    count: i64,
+    extra: &Value,
+    now_ms: i64,
+    below: &mut impl FnMut(u64) -> u64,
+) -> Result<(), GrantError> {
     if !(0..=1_000_000_000).contains(&count) {
         return Err(GrantError::InvalidAmount);
     }
@@ -240,8 +384,11 @@ pub fn insert(
         }
     }
     let extra = Value::Object(extra);
-    // Even when a stack already exists, unsupported random items must not silently pass.
-    let template = model(entities, kind, &extra)?;
+    let box_model = if kind == 351 {
+        Some(model(entities, kind, &extra, below)?)
+    } else {
+        None
+    };
     let mut candidate = player.clone();
     let bag = candidate
         .get_mut("bag")
@@ -276,9 +423,9 @@ pub fn insert(
                 && active
                 && expires == wanted
                 && (kind != 351
-                    || box_fields
-                        .iter()
-                        .all(|field| item.get(field) == template.get(field)))
+                    || box_fields.iter().all(|field| {
+                        item.get(field) == box_model.as_ref().and_then(|v| v.get(field))
+                    }))
                 && (limit < 0 || amount < limit)
             {
                 Some((key.clone(), amount))
@@ -301,7 +448,7 @@ pub fn insert(
                 last = last.max(key.parse::<i64>().map_err(|_| GrantError::InvalidProfile)?);
             }
             last = last.checked_add(1).ok_or(GrantError::InvalidProfile)?;
-            let mut item = template.clone();
+            let mut item = model(entities, kind, &extra, below)?;
             item["count"] = json!(add);
             item["idx"] = json!(last);
             items.insert(last.to_string(), item);
@@ -325,6 +472,7 @@ mod tests {
             .into_iter()
             .collect(),
             ship_exp: json!(42),
+            constants: json!({}),
         }
     }
     #[test]
@@ -339,10 +487,7 @@ mod tests {
         let before = p.clone();
         assert!(insert(&e, &mut p, 351, 1, &json!({"id":8}), 100).is_err());
         assert_eq!(p, before);
-        assert!(matches!(
-            insert(&e, &mut p, 60001, 1, &json!({}), 100),
-            Err(GrantError::UnsupportedRandomItem)
-        ));
+        assert!(insert(&e, &mut p, 60001, 1, &json!({}), 100).is_err());
         assert_eq!(p, before);
     }
     #[test]
