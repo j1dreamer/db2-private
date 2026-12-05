@@ -38,6 +38,37 @@ fn run_status_actions(
     actions: &[Value],
 ) -> Result<(), BuffBattleError> {
     for action in actions {
+        if action[0] == "interruptSkill" {
+            let i = idx(entities, owner)?;
+            if crate::combat_truth::truth(&entities[i]["invincible"])
+                || crate::combat_truth::truth(&entities[i]["unAction"])
+            {
+                continue;
+            }
+            if crate::combat_truth::truth(&entities[i]["buffs"]["singBuff"]) {
+                return Err(BuffBattleError::Unsupported);
+            }
+            let skill_id = entities[i]["curSkillId"]
+                .as_i64()
+                .ok_or(BuffBattleError::Invalid)?
+                .to_string();
+            let skill = entities[i]["fightSkills"]
+                .get_mut(&skill_id)
+                .ok_or(BuffBattleError::Invalid)?;
+            if !crate::combat_truth::truth(&skill["isShaking"]) {
+                continue;
+            }
+            let time = skill["data"]["shakeTime"]
+                .as_f64()
+                .filter(|n| n.is_finite())
+                .ok_or(BuffBattleError::Invalid)?;
+            if crate::combat_truth::truth(&skill["data"]["isInterruptUnReset"]) {
+                skill["coolDownTime"] = json!(3);
+            }
+            skill["shakeTime"] = json!(time);
+            skill["shakeDownTime"] = json!(time);
+            skill["isShaking"] = json!(false);
+        }
         if action[0] == "setTargetNearest" {
             let i = idx(entities, owner)?;
             let origin = entities[i].clone();
@@ -162,12 +193,41 @@ impl BuffBattle {
                     ) {
                         return Err(BuffBattleError::Unsupported);
                     }
+                    let original = copy[i].get("curSkillUninterrupt").cloned();
+                    let use_skill_map = cmd[4]["extra"]["status"] == "silence"
+                        && copy[i]["fightSkills"].is_object();
+                    if use_skill_map {
+                        let key = copy[i]["curSkillId"].as_i64().unwrap_or(0).to_string();
+                        let skill = copy[i]["fightSkills"].get(&key);
+                        let blocked = skill.is_none_or(|v| {
+                            crate::combat_truth::truth(&v["data"]["isUnInterrupt"])
+                        });
+                        copy[i]["curSkillUninterrupt"] = json!(blocked);
+                    }
                     state
                         .status
                         .entry(owner)
                         .or_default()
                         .apply_assigned(&mut copy[i], &cmd[4], id, &mut actions)
                         .map_err(|_| BuffBattleError::Effect)?;
+                    if use_skill_map {
+                        if let Some(value) = original {
+                            copy[i]["curSkillUninterrupt"] = value;
+                        } else if let Some(map) = copy[i].as_object_mut() {
+                            map.shift_remove("curSkillUninterrupt");
+                        }
+                    }
+                    if actions.iter().any(|a| a[0] == "interruptSkill")
+                        && (contains(
+                            state.status.get(&owner).map(StatusEffects::snapshot),
+                            &json!("singBuff"),
+                        ) || contains(
+                            state.numeric.get(&owner).map(StaticEffects::snapshot),
+                            &json!("singBuff"),
+                        ))
+                    {
+                        return Err(BuffBattleError::Unsupported);
+                    }
                 } else {
                     if contains(
                         state.status.get(&owner).map(StatusEffects::snapshot),
@@ -188,6 +248,8 @@ impl BuffBattle {
                         && a[0] != "clearTimeout"
                         && a[0] != "setMp"
                         && a[0] != "setTargetNearest"
+                        && a[0] != "setCurSkill"
+                        && a[0] != "interruptSkill"
                 }) {
                     return Err(BuffBattleError::Unsupported);
                 }

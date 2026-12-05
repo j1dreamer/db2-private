@@ -337,7 +337,10 @@ impl BuffRuntime {
             let buff = e[2].as_u64().ok_or(BuffRuntimeError::Invalid)?;
             let action = &e[3];
             // Presentation-only MP notification remains in the returned events.
-            if action[0] == "setMp" || action[0] == "setCurSkill" || action[0] == "setTargetNearest"
+            if action[0] == "setMp"
+                || action[0] == "setCurSkill"
+                || action[0] == "setTargetNearest"
+                || action[0] == "interruptSkill"
             {
                 continue;
             }
@@ -396,6 +399,12 @@ impl BuffRuntime {
         level: Value,
         rolls: &[f64],
     ) -> Result<Value, BuffRuntimeError> {
+        if defs.iter().any(|d| d["extra"]["status"] == "silence")
+            && (self.periodic.values().any(|p| p.name == "singBuff")
+                || self.special.values().any(|p| p.name == "singBuff"))
+        {
+            return Err(BuffRuntimeError::Unsupported);
+        }
         if defs.len() != 1 {
             return Err(BuffRuntimeError::Invalid);
         }
