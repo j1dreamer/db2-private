@@ -278,3 +278,5 @@ pub mod rename;
 pub mod activity_repeat;
 
 pub mod activity_daily;
+
+pub mod activity_config;
