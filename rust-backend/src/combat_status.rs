@@ -6,6 +6,7 @@ pub enum StatusError {
     Invalid,
     Unsupported,
 }
+#[derive(Clone)]
 struct Buff {
     id: u64,
     effect: String,
@@ -14,6 +15,7 @@ struct Buff {
     interval: Option<u64>,
     active: bool,
 }
+#[derive(Clone)]
 pub struct StatusEffects {
     buffs: Vec<Buff>,
     next_id: u64,
@@ -47,6 +49,20 @@ impl StatusEffects {
         data: &Value,
         events: &mut Vec<Value>,
     ) -> Result<u64, StatusError> {
+        self.apply_assigned(c, data, self.next_id, events)
+    }
+    /// Apply an ID allocated by the battle-wide buff sequence.
+    pub fn apply_assigned(
+        &mut self,
+        c: &mut Value,
+        data: &Value,
+        id: u64,
+        events: &mut Vec<Value>,
+    ) -> Result<u64, StatusError> {
+        if id == 0 || self.buffs.iter().any(|buff| buff.id == id) {
+            return Err(StatusError::Invalid);
+        }
+        let following = id.checked_add(1).ok_or(StatusError::Invalid)?;
         let extra = &data["extra"];
         if truth(&extra["useActivateIds"]) || truth(&extra["clearActivateIds"]) {
             return Err(StatusError::Unsupported);
@@ -69,8 +85,7 @@ impl StatusEffects {
         if matches.len() > overlap {
             self.clear(c, matches[0], events)?;
         }
-        let id = self.next_id;
-        self.next_id += 1;
+        self.next_id = self.next_id.max(following);
         self.buffs.push(Buff {
             id,
             effect,
