@@ -276,3 +276,5 @@ pub mod gift_code;
 pub mod rename;
 
 pub mod activity_repeat;
+
+pub mod activity_daily;
