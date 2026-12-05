@@ -37,6 +37,7 @@ Daily and pass voucher refresh is included on player entry and supported game RP
 The activity-point, weekly login, VIP, Dreamland mission, card, save-gem, selectable and recurring-reward panels and their configured reward claims are supported in the harness. The recurring refresh RPC only rebuilds these panels; other activity panels and claim types remain unported.
 Custom-event schedule windows, progress, panels and tier claims are connected in the harness, including mixed-batch rollback and claim history. Built-in and custom event icon and lobby visibility settings are also refreshed.
 Daily activity-point and weekly login catch-up are supported; SP battle-pass catch-up remains unported.
+The Star Sign score draw and milestone rewards are available in the harness with editable pools and weekly progress. The recruitment score events remain unported.
 The exchange2 catalog and the two private ticket/resource exchanges are available in the harness, including web edits and per-period counters. Other commerce catalogs and exchange RPCs remain unported.
 Base private goods, card catalogs and event offer shops are available in the harness. SP banner goods remain unported and fail closed.
 Event offer selection, recruitment-linked default shops, purchases, free claims, rotation and limits are available in the harness. Supported offer and activity claims can be combined atomically; other activity types remain unported.

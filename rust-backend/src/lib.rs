@@ -308,3 +308,5 @@ pub mod custom_event_rules;
 pub mod custom_events;
 
 pub mod activity_icons;
+
+pub mod star_score;

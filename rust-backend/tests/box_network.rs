@@ -2299,6 +2299,70 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     assert!(saved["activity"]["privateLobbyEvents"]
         .get("custom-test")
         .is_none());
+    let mut saved = saved;
+    let idx = saved["bag"]["lastIdx"].as_i64().unwrap() + 1;
+    saved["bag"]["lastIdx"] = json!(idx);
+    saved["bag"]["items"][idx.to_string()] = json!({"idx":idx,"kindId":61003,"count":1});
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [saved.to_string()])
+        .unwrap();
+    let config = json!({"enabled":true,"options":{"scores":[1],"boxes":[[{"entityId":61002,"count":3,"extra":{}}]],"pool":[{"entityId":61001,"count":2,"extra":{},"weight":1}]}});
+    db.execute(
+        "INSERT INTO ops_records VALUES('activity:scorePointStarSign',?1,1,0)",
+        [config.to_string()],
+    )
+    .unwrap();
+    ws.send(Message::Binary(
+        request(
+            135,
+            "logic.playerHandler.scorePoint",
+            json!({"activityName":"scorePointStarSign","times":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let draw = recv(&mut ws).await;
+    assert_eq!(draw["code"], 200);
+    assert_eq!(draw["_temp"]["entityCountMap"]["61001"], 2);
+    assert_eq!(
+        draw["activity"]["scorePointInfoMap"]["scorePointStarSign"]["score"],
+        1
+    );
+    ws.send(Message::Binary(
+        request(
+            136,
+            "logic.playerHandler.receiveScorePointBoxReward",
+            json!({"activityName":"scorePointStarSign","score":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let chest = recv(&mut ws).await;
+    assert_eq!(chest["code"], 200);
+    assert_eq!(chest["_temp"]["entityCountMap"]["61002"], 3);
+    ws.send(Message::Binary(
+        request(
+            137,
+            "logic.playerHandler.receiveScorePointBoxReward",
+            json!({"activityName":"scorePointStarSign","score":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            138,
+            "logic.playerHandler.scorePoint",
+            json!({"activityName":"scorePointStarSign","times":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     ws.close(None).await.unwrap();
     task.abort();
 }
