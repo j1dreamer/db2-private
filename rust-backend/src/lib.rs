@@ -328,3 +328,5 @@ pub mod dream_board;
 pub mod activity_wheel;
 
 pub mod sp_wish_core;
+
+pub mod sp_banner;

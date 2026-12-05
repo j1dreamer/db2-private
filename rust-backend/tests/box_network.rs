@@ -2760,6 +2760,57 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     let p: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(p["bag"]["items"][idx.to_string()]["count"], 2);
     assert_eq!(p["activity"]["dial"]["payData"]["todayGetFull"], true);
+    let banner = json!({"id":"test-sp","enabled":true,"start":now_ms/1000-100,"end":now_ms/1000+3600,"roleId":105504,"ticketId":11,"maxLuck":2,"costGem":300,"dailyGemLimit":10,"pool":[{"entityId":105504,"count":1,"extra":{"star":3},"weight":1},{"entityId":61001,"count":1,"extra":{},"weight":99}],"ranking":[]});
+    db.execute(
+        "INSERT INTO ops_records VALUES('sp-banners',?1,1,0)",
+        [json!({"banners":[banner]}).to_string()],
+    )
+    .unwrap();
+    let mut p = p;
+    let idx = p["bag"]["lastIdx"].as_i64().unwrap() + 1;
+    p["bag"]["lastIdx"] = json!(idx);
+    p["bag"]["items"][idx.to_string()] = json!({"idx":idx,"kindId":11,"count":1});
+    p["privateActivities"]["spCampaigns"] = json!({"test-sp":{"days":[],"luck":1,"times":5,"gemDay":today,"gemTimes":0,"claims":{},"offers":{},"credit":0}});
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    ws.send(Message::Binary(
+        request(
+            172,
+            "logic.playerHandler.spWish",
+            json!({"activityName":"privateSpWish","times":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let wish = recv(&mut ws).await;
+    assert_eq!(wish["code"], 200);
+    assert_eq!(wish["_temp"]["dropList"][0]["entityId"], 105504);
+    assert_eq!(
+        wish["activity"]["map"]["privateSpWish"]["reachMap"]["wishTimes"],
+        0
+    );
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let saved: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        saved["privateActivities"]["spCampaigns"]["test-sp"]["times"],
+        6
+    );
+    assert_eq!(saved["rankScores"]["sp_wish_times"], 6);
+    db.execute("UPDATE ops_records SET data=?1 WHERE key='sp-banners'",[json!({"banners":[{"id":"test-sp","enabled":true,"start":now_ms/1000-1000,"end":now_ms/1000-10}]}).to_string()]).unwrap();
+    ws.send(Message::Binary(
+        request(
+            173,
+            "logic.playerHandler.spWish",
+            json!({"activityName":"privateSpWish","times":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
     ws.close(None).await.unwrap();
     task.abort();
 }
