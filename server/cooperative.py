@@ -1,5 +1,6 @@
 """Real-player team and prestige battles; private daily enrollment/settlement rules."""
 import copy,datetime,json,math,secrets,time
+from .state import fingerprint
 from .rules import constants
 from .state import integer,snapshot,delta,consume
 from .battle import validate_team,build_team,simulate_async
@@ -30,13 +31,13 @@ def get(store,mode,tid):
     return t
 
 def refresh(store,p):
-    old=json.dumps(p,sort_keys=True)
+    old=fingerprint(p)
     for mode in MODES:
         ts=[t for t in all_teams(store,mode)if t['status']and str(p['id'])in t['battleTeamMap']]if store else [];members=[t['battleTeamMap'][str(p['id'])]for t in ts];created=next((t for t in ts if t['status']==1 and t['leaderId']==p['id']),None);active=[t for t in ts if t['status']==2 and t['leaderId']==p['id']]
         private=p.setdefault('privateCooperative',{}).setdefault(mode,{})
         if private.get('day')!=p.get('privateDay'):private.update(day=p.get('privateDay'),refreshTimes=0)
         p['extra'][mode]={'openInfo':opened(mode),'practiceTimes':len(ts),'refreshTimes':private.get('refreshTimes',0),'defenseTeamIndexs':[int(i)for m in members for i in m['teamIndexs']],'defenseShipIndexs':[int(i)for m in members for i in m['shipIndexs']],'createTeamInfo':created,'ruingTeamInfos':active,'myTeamInfos':active,'teamInfos':active}
-    return old!=json.dumps(p,sort_keys=True)
+    return old!=fingerprint(p)
 
 def sync(store,mode,pids,actor=None,event_team=None):
     for pid in set(pids):

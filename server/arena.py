@@ -1,5 +1,6 @@
 """Durable ladder, snapshotted PvP runs and deterministic original-engine results."""
 import copy,json,secrets,time,datetime
+from .state import fingerprint
 from .profile import table,character
 from .inventory import entity
 from .state import integer,snapshot,delta,consume,vip_data
@@ -44,12 +45,12 @@ def settlement_day():
 def refresh(store,p):
     entry=store.db.execute('SELECT rank FROM arena_entries WHERE player=?',(p['id'],)).fetchone()
     if not entry:return False
-    old=json.dumps(p,sort_keys=True);rank=entry['rank'];p['arena']['rank']=rank
+    old=fingerprint(p);rank=entry['rank'];p['arena']['rank']=rank
     day=settlement_day();previous=p.get('privateArenaSettlementDay');p['privateArenaSettlementDay']=day
     if previous and previous!=day:
         row=next(r for r in table('arenaRewards')if r['rankBetween'][0]<=rank<=r['rankBetween'][1]);mail={'_id':secrets.token_hex(12),'senderId':0,'senderName':'Arena','title':'Arena daily reward','body':'Private ladder settlement '+day,'status':1,'isSys':True,'dropList':description(row['dropListDesc']),'ctime':int(time.time()*1000)}
         p['extra']['mails'].append(mail);p['arena']['dailyRank']=rank;store.notify(p['userId'],'onNewMail',{'mail':mail})
-    return old!=json.dumps(p,sort_keys=True)
+    return old!=fingerprint(p)
 
 def participant(store,pid):
     entry=store.db.execute('SELECT * FROM arena_entries WHERE player=?',(pid,)).fetchone()

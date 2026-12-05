@@ -4,6 +4,7 @@ Private camps share this server; they are not impersonated remote servers.
 Policies not available from the client are documented in IMPLEMENTATION-342.md.
 """
 import copy,datetime,json,math,secrets,time
+from .state import fingerprint
 from .rules import constants
 from .state import integer,snapshot,delta,consume
 from .battle import validate_team,build_team,simulate_async
@@ -89,7 +90,7 @@ def broadcast(store,room,reports=None):
         store.notify(entry['account'],'onAllServerBattle',{**common,**own})
 
 def refresh(store,p):
-    before=json.dumps(p,sort_keys=True);day=event_day();level=registered_level(store,p,day);room=load(store,day,level,False)if store else fresh(day,level);start,close,opened,end=times(day);entry=room['entries'].get(str(p['id']));champions={}
+    before=fingerprint(p);day=event_day();level=registered_level(store,p,day);room=load(store,day,level,False)if store else fresh(day,level);start,close,opened,end=times(day);entry=room['entries'].get(str(p['id']));champions={}
     if store:
         champions={r['level']:json.loads(r['data'])for r in store.db.execute('SELECT level,data FROM resource_champions')}
     player_map={**champions,**{pid:{**e['public'],'teamId':e['camp'],'winTimes':e.get('wins',0)}for pid,e in room['entries'].items()}}
@@ -102,7 +103,7 @@ def refresh(store,p):
     if p.get('privateResourceWorshipDay')!=today:p['privateResourceWorshipDay']=today;p['worshipStatueMap']={}
     if store:
         for row in store.db.execute('SELECT level FROM resource_worship WHERE day=?AND player=?',(today,p['id'])):p['worshipStatueMap'][row['level']]=True
-    return before!=json.dumps(p,sort_keys=True)
+    return before!=fingerprint(p)
 
 def award(store,room,pid,kind,rewards):
     args=(room['day'],room['level'],pid,kind)

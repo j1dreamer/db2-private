@@ -2,6 +2,16 @@
 import copy,datetime,time
 from .profile import table
 
+# The same JSON snapshot comparison as before, accelerated by the optional
+# Rust serializer. Fallback preserves operation if an unusual value is present.
+def fingerprint(value):
+    try:
+        import orjson
+        return orjson.dumps(value,option=orjson.OPT_SORT_KEYS | orjson.OPT_NON_STR_KEYS)
+    except (ImportError,TypeError,ValueError):
+        import json
+        return json.dumps(value,sort_keys=True)
+
 def integer(value,label,low=0,high=10**9):
     if type(value)is not int or not low<=value<=high:raise ValueError(label+' không hợp lệ')
     return value

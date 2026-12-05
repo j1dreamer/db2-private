@@ -1,5 +1,6 @@
 """Persistent expedition HP/MP, immutable battle starts and once-only chests."""
 import copy,json,math,secrets,time
+from .state import fingerprint
 from .profile import table
 from .state import integer,snapshot,delta,vip_data
 from .rules import constants
@@ -28,7 +29,7 @@ def opponents(p,six):
     return result
 
 def refresh(p):
-    old=json.dumps(p,sort_keys=True);state=p.setdefault('expedition',{})
+    old=fingerprint(p);state=p.setdefault('expedition',{})
     if p.get('privateExpeditionDay')!=p['privateDay']:
         p['privateExpeditionDay']=p['privateDay']
         for six in (False,True):
@@ -37,7 +38,7 @@ def refresh(p):
         for name,default in (('passId',0),('prePassId',0),('status',1),('selfInfo',{'hpMap':{},'mpMap':{}})):state.setdefault(key(six,name),copy.deepcopy(default))
         if key(six,'challengerInfo')not in state:state[key(six,'challengerInfo')]={'team':opponents(p,six)[0]}
     state.setdefault('sixPlayerInfos',[])
-    return old!=json.dumps(p,sort_keys=True)
+    return old!=fingerprint(p)
 
 def state_for(p,six):
     data=p.get('privateExpeditions',{}).get(mode(six))

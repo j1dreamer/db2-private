@@ -5,6 +5,7 @@ Activity handler exists in this bundle without a scene/constants; shared rules
 are explicitly private and do not claim that its missing UI has been restored.
 """
 import copy,datetime,json,secrets,time
+from .state import fingerprint
 from .rules import constants
 from .state import integer,snapshot,delta
 from .battle import validate_team,build_team,simulate_async
@@ -64,13 +65,13 @@ def prior_result(store,room):
     return {'win':summary(store,room,winner),'lose':summary(store,room,loser)if loser else bye}
 
 def refresh(store,p):
-    before=json.dumps(p,sort_keys=True)
+    before=fingerprint(p)
     for mode in MODES:
         day=date_for(mode);ready,opened,end=times(day);own=store.db.execute('SELECT guild FROM guild_members WHERE player=?',(p['id'],)).fetchone()if store else None;gid=own['guild']if own else 0;room=room_for(store,mode,day,gid)if gid else None;entry=room['players'].get(str(p['id']))if room else None;roles,ships,_=defense(p,mode);prior=previous(store,mode,gid,day)if gid else None
         if room and room['finished']:prior=room
         info={'isReady':bool(gid and ready<=time.time()<opened),'isOpen':bool(entry and opened<=time.time()<end),'isHaveTarget':bool(room and len(room['guilds'])==2),'isEligible':bool(entry),'openTime':opened*1000,'defenseTeamInfo':{'teamIndexs':roles,'shipIndexs':ships},'preBattleResult':prior_result(store,prior)}
         p['extra'][mode]={'getOpenInfoTime':int(time.time()*1000),'openInfo':info,'battleInfo':battle_info(store,room,p)if room else {'guildId':gid,'map':{},'attackTimes':0,'maxAttackTimes':0}}
-    return before!=json.dumps(p,sort_keys=True)
+    return before!=fingerprint(p)
 
 def notify_views(store,room):
     for entry in room['players'].values():

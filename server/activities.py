@@ -4,6 +4,7 @@ Catalogs, prices and probabilities here are intentionally private rules. Claims,
 spending and state transitions commit together; no RPC can attest real payments.
 """
 import copy,datetime,json,secrets,time
+from .state import fingerprint
 from .state import integer,snapshot,delta,consume,stack_count
 from .adventure import grant
 from .item_actions import description
@@ -34,7 +35,7 @@ def event(name,typ,start,end,reach,rewards,**extra):
 
 def refresh(store,p):
     from . import liveops
-    before=json.dumps(p,sort_keys=True)
+    before=fingerprint(p)
     from .box_presets import install_catalog
     install_catalog(p)
     day,start,end,week,ws,we=periods();now=int(time.time()*1000)
@@ -156,7 +157,7 @@ def refresh(store,p):
     # The generic activity panel reads the raw activity map without checking
     # dates. Removing this disabled entry also hides it on older clients.
     if not liveops.is_open(store,'privateLogin'):maps.pop('privateLogin',None)
-    return before!=json.dumps(p,sort_keys=True)
+    return before!=fingerprint(p)
 
 def name_arg(args,allowed):
     name=args.get('activityName')

@@ -4,6 +4,7 @@ These are in-game exchanges. They do not confirm payments or raise topUpMoney.
 All prices, limits and offers in this module are documented private rules.
 """
 import copy,datetime,time
+from .state import fingerprint
 from .state import integer,snapshot,delta,consume,stack_count
 from .adventure import grant
 from .item_actions import description
@@ -72,7 +73,7 @@ def exchange_counts(p,name,config,ident):
 
 def refresh(p,store=None):
     import json
-    before=json.dumps(p,sort_keys=True);private=p.setdefault('privateCommerce',{})
+    before=fingerprint(p);private=p.setdefault('privateCommerce',{})
     from .gameplay import pool_role_ids
     from .gacha_rotation import entries as current_pool_entries,config as rotation_config,state as rotation_state
     pools={};rotations={}
@@ -118,7 +119,7 @@ def refresh(p,store=None):
     for item in p['bag']['items'].values():
         if item['kindId']==1 and not item.get('expireTime'):item['expireTime']=voucher_expiry(p)
     p['topUpPoint']=stack_count(p,2)
-    return before!=json.dumps(p,sort_keys=True)
+    return before!=fingerprint(p)
 
 def purchase(p,action,args,store=None):
     from .economy import goods,active

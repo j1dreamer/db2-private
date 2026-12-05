@@ -117,7 +117,7 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
             async with account_lock(uid):await auto_adventure.stop_for_login(uid)
             return web.json_response({'code':200,'uid':str(uid),'token':session,'age':18})
         except (ValueError,sqlite3.IntegrityError) as exc:return web.json_response({'code':500,'msg':str(exc) if isinstance(exc,ValueError) else 'Tên tài khoản đã tồn tại'})
-    async def servers(req):return web.json_response({'code':200,'serverList':[{'serverId':1,'oldServerId':1,'name':'Rồng Thần Huyền Thoại'}]})
+    async def servers(req):return web.json_response({'code':200,'serverList':[{'serverId':1,'oldServerId':1,'name':'Server 1'}]})
     async def report_error(req):
         fields=await req.post();account_id=store.account(str(fields.get('token','')))
         if not account_id:raise web.HTTPUnauthorized()
