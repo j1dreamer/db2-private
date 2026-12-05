@@ -16,8 +16,8 @@ for case,line in zip(cases,lines):
  p=copy.deepcopy(case['player']);out=adventure.grant(p,case['rewards']);got=json.loads(line);want={'player':p,'result':out}
  if got!=want:raise AssertionError((case,want,got))
 print('Matched',len(cases),'mixed reward batches')
-# A valid currency reward followed by an unsupported hero must not partly commit.
-p=copy.deepcopy(cases[0]['player']);bad={'player':p,'rewards':[{'entityId':101,'count':50,'extra':{}},{'entityId':100101,'count':1,'extra':{}}],'now':now}
+# A valid currency reward followed by an invalid item must not partly commit.
+p=copy.deepcopy(cases[0]['player']);bad={'player':p,'rewards':[{'entityId':101,'count':50,'extra':{}},{'entityId':999999999,'count':1,'extra':{}}],'now':now}
 run=subprocess.run([probe,str(root/'tables')],input=json.dumps(bad)+'\n',text=True,capture_output=True,check=True)
-got=json.loads(run.stdout);assert got['player']==p and got['error'].startswith('UnsupportedRole'),got
-print('Unsupported role rolls back the complete batch')
+got=json.loads(run.stdout);assert got['player']==p and got['error'].startswith('Inventory'),got
+print('Invalid item rolls back the complete batch')

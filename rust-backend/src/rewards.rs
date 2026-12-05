@@ -1,9 +1,9 @@
-//! Atomic reward grants, including owned hero conversion into fragments.
-//! Acquiring a new hero still requires progression and fails closed.
+//! Atomic reward grants, including new heroes and duplicate hero conversion.
 use crate::{
     catalog::{self, CatalogError},
     inventory,
     inventory_grant::{self, Entities, GrantError},
+    progression::InitialProgress,
 };
 use num_bigint::BigInt;
 use serde_json::{json, Map, Number, Value};
@@ -32,6 +32,7 @@ pub struct Rewards {
     experience: HashMap<i64, Value>,
     vip: HashMap<i64, Value>,
     souls: HashMap<i64, i64>,
+    progression: InitialProgress,
 }
 impl Rewards {
     pub fn load(root: &Path) -> Result<Self, RewardError> {
@@ -42,6 +43,7 @@ impl Rewards {
         }
         Ok(Self {
             entities: Entities::load(root)?,
+            progression: InitialProgress::load(root).map_err(|_| RewardError::InvalidProfile)?,
             experience: by_level(catalog::table(root, "experience")?)?,
             vip: by_level(catalog::table(root, "vip")?)?,
             souls: catalog::table(root, "soul")?
@@ -156,7 +158,44 @@ impl Rewards {
                         }
                     }
                     if !owned {
-                        return Err(RewardError::UnsupportedRole);
+                        let star = extra
+                            .get("star")
+                            .map_or(Some(1), Value::as_i64)
+                            .ok_or(RewardError::InvalidReward)?;
+                        let mut idx = 0i64;
+                        for k in roles.keys() {
+                            idx =
+                                idx.max(k.parse::<i64>().map_err(|_| RewardError::InvalidProfile)?)
+                        }
+                        idx = idx.checked_add(1).ok_or(RewardError::Overflow)?;
+                        let role = self
+                            .progression
+                            .create(&self.entities, p, id, idx, star)
+                            .map_err(|_| RewardError::InvalidProfile)?;
+                        p.pointer_mut("/team/roles")
+                            .and_then(Value::as_object_mut)
+                            .ok_or(RewardError::InvalidProfile)?
+                            .insert(idx.to_string(), role);
+                        let roles = p
+                            .pointer("/team/roles")
+                            .and_then(Value::as_object)
+                            .ok_or(RewardError::InvalidProfile)?;
+                        let mut power = BigInt::from(0);
+                        for role in roles.values() {
+                            let v = role.get("power").and_then(Value::as_number).map_or(
+                                Ok(BigInt::from(0)),
+                                |n| {
+                                    BigInt::from_str(&n.to_string())
+                                        .map_err(|_| RewardError::InvalidProfile)
+                                },
+                            )?;
+                            power += v;
+                        }
+                        p["power"] = Value::Number(
+                            Number::from_str(&power.to_string())
+                                .map_err(|_| RewardError::Overflow)?,
+                        );
+                        return Ok(Some((key, count)));
                     }
                     let star = extra
                         .get("star")

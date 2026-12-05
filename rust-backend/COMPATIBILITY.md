@@ -10,9 +10,9 @@ modify characters, execute gameplay, run combat, serve admin APIs or process
 background jobs. Do not deploy it as a replacement.
 
 The reward-grant component supports currencies, player experience, VIP,
-inventory items, and conversion of duplicate heroes into fragments. New hero
-acquisition remains unsupported until progression is ported; mixed batches
-roll back entirely if any reward cannot be handled.
+inventory items, new heroes with initial progression, and conversion of
+duplicate heroes into fragments. Recalculation of previously upgraded heroes
+is not yet ported. Mixed batches roll back if any reward cannot be handled.
 
 A complete port must retain the current client protocol, all 342 route
 contracts, SQLite transactions and migrations, scheduler, item and economy
