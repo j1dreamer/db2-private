@@ -2,6 +2,7 @@
 //! full battle replay and rejects callbacks that need other combat subsystems.
 use crate::{
     combat_buff_battle::BuffBattle,
+    combat_periodic_energy::PeriodicEnergy,
     combat_scheduler::{CombatScheduler, SchedulerError},
 };
 use serde_json::{json, Value};
@@ -11,13 +12,28 @@ pub enum BuffRuntimeError {
     Invalid,
     Battle,
     Timer,
+    Unsupported,
+}
+#[derive(Clone)]
+enum Callback {
+    Normal(i64, i64, u64, u64),
+    Delay(u64),
+    Periodic(u64),
+    Expire(u64),
+}
+#[derive(Clone)]
+struct PeriodicEntry {
+    owner: i64,
+    name: String,
+    effect: PeriodicEnergy,
 }
 #[derive(Clone, Default)]
 pub struct BuffRuntime {
     pub battle: BuffBattle,
     scheduler: CombatScheduler,
     local: HashMap<(i64, i64, u64), u64>,
-    callbacks: HashMap<u64, (i64, i64, u64, u64)>,
+    callbacks: HashMap<u64, Callback>,
+    periodic: HashMap<u64, PeriodicEntry>,
 }
 impl BuffRuntime {
     pub fn new() -> Self {
@@ -42,7 +58,8 @@ impl BuffRuntime {
                         .schedule(ms / 1000.0, false)
                         .map_err(|_| BuffRuntimeError::Timer)?;
                     self.local.insert(key, id);
-                    self.callbacks.insert(id, (owner, kind, local, buff));
+                    self.callbacks
+                        .insert(id, Callback::Normal(owner, kind, local, buff));
                 }
                 Some("clearTimeout") => {
                     if let Some(id) = self.local.remove(&key) {
@@ -65,6 +82,12 @@ impl BuffRuntime {
         level: Value,
         rolls: &[f64],
     ) -> Result<Value, BuffRuntimeError> {
+        if defs
+            .iter()
+            .any(|d| self.periodic.values().any(|p| d["effect"] == p.name))
+        {
+            return Err(BuffRuntimeError::Unsupported);
+        }
         let mut state = self.clone();
         let mut copy = entities.clone();
         let result = state
@@ -75,6 +98,84 @@ impl BuffRuntime {
         *self = state;
         *entities = copy;
         Ok(result)
+    }
+    /// Add one periodic energy buff to the same scheduler as ordinary buffs.
+    /// Duplicate effect groups are rejected until mixed overlap is implemented.
+    pub fn add_periodic(
+        &mut self,
+        entities: &[Value],
+        owner: i64,
+        attacker: i64,
+        data: Value,
+    ) -> Result<u64, BuffRuntimeError> {
+        if data["type"] != 3
+            || crate::combat_truth::truth(&data["extra"]["useActivateIds"])
+            || crate::combat_truth::truth(&data["extra"]["clearActivateIds"])
+        {
+            return Err(BuffRuntimeError::Unsupported);
+        }
+        let name = data["effect"]
+            .as_str()
+            .ok_or(BuffRuntimeError::Invalid)?
+            .to_owned();
+        if self
+            .periodic
+            .values()
+            .any(|p| p.owner == owner && p.name == name)
+            || self
+                .battle
+                .snapshot(owner)
+                .iter()
+                .any(|e| e["effect"] == name)
+        {
+            return Err(BuffRuntimeError::Unsupported);
+        }
+        if entities
+            .iter()
+            .filter(|e| e["entityId"].as_i64() == Some(owner))
+            .count()
+            != 1
+        {
+            return Err(BuffRuntimeError::Invalid);
+        }
+        let source: Vec<&Value> = entities
+            .iter()
+            .filter(|e| e["entityId"].as_i64() == Some(attacker))
+            .collect();
+        if source.len() != 1 {
+            return Err(BuffRuntimeError::Invalid);
+        }
+        let timeout = data["timeout"]
+            .as_f64()
+            .filter(|v| v.is_finite())
+            .ok_or(BuffRuntimeError::Invalid)?;
+        let effect = PeriodicEnergy::new(data, json!(owner), source[0])
+            .map_err(|_| BuffRuntimeError::Battle)?;
+        let mut state = self.clone();
+        let buff = state.battle.next_id;
+        state.battle.next_id = buff.checked_add(1).ok_or(BuffRuntimeError::Invalid)?;
+        let delay = state
+            .scheduler
+            .schedule(effect.schedule.delay_ms / 1000.0, false)
+            .map_err(|_| BuffRuntimeError::Timer)?;
+        state.callbacks.insert(delay, Callback::Delay(buff));
+        if timeout > 0.0 {
+            let expiry = state
+                .scheduler
+                .schedule(timeout + 0.5, false)
+                .map_err(|_| BuffRuntimeError::Timer)?;
+            state.callbacks.insert(expiry, Callback::Expire(buff));
+        }
+        state.periodic.insert(
+            buff,
+            PeriodicEntry {
+                owner,
+                name,
+                effect,
+            },
+        );
+        *self = state;
+        Ok(buff)
     }
     /// One scheduler update in seconds. Expirations run in registration order.
     pub fn advance(
@@ -88,16 +189,56 @@ impl BuffRuntime {
         let battle = &mut state.battle;
         let local = &mut state.local;
         let callbacks = &mut state.callbacks;
+        let periodic = &mut state.periodic;
         state
             .scheduler
-            .update(dt, |_, id| {
-                let (owner, kind, local_id, buff_id) =
-                    callbacks.remove(&id).ok_or(SchedulerError::Invalid)?;
-                local.remove(&(owner, kind, local_id));
-                battle
-                    .expire(&mut copy, owner, kind, buff_id)
-                    .map_err(|_| SchedulerError::Invalid)?;
-                fired.push(json!([owner, kind, buff_id]));
+            .update(dt, |scheduler, id| {
+                match callbacks.get(&id).cloned().ok_or(SchedulerError::Invalid)? {
+                    Callback::Normal(owner, kind, local_id, buff_id) => {
+                        callbacks.remove(&id);
+                        local.remove(&(owner, kind, local_id));
+                        battle
+                            .expire(&mut copy, owner, kind, buff_id)
+                            .map_err(|_| SchedulerError::Invalid)?;
+                        fired.push(json!([owner, kind, buff_id]));
+                    }
+                    Callback::Delay(buff) => {
+                        callbacks.remove(&id);
+                        let entry = periodic.get_mut(&buff).ok_or(SchedulerError::Invalid)?;
+                        let interval = entry
+                            .effect
+                            .activate_interval()
+                            .ok_or(SchedulerError::Invalid)?
+                            / 1000.0;
+                        let timer = scheduler.schedule(interval, true)?;
+                        callbacks.insert(timer, Callback::Periodic(buff));
+                    }
+                    Callback::Periodic(buff) => {
+                        let entry = periodic.get_mut(&buff).ok_or(SchedulerError::Invalid)?;
+                        entry
+                            .effect
+                            .tick(&mut copy, false)
+                            .map_err(|_| SchedulerError::Invalid)?;
+                        fired.push(json!([entry.owner, 3, buff]));
+                    }
+                    Callback::Expire(buff) => {
+                        callbacks.remove(&id);
+                        periodic.remove(&buff).ok_or(SchedulerError::Invalid)?;
+                        let cancel: Vec<u64> = callbacks
+                            .iter()
+                            .filter_map(|(id, cb)| match cb {
+                                Callback::Delay(v) | Callback::Periodic(v) if *v == buff => {
+                                    Some(*id)
+                                }
+                                _ => None,
+                            })
+                            .collect();
+                        for id in cancel {
+                            scheduler.cancel(id);
+                            callbacks.remove(&id);
+                        }
+                    }
+                }
                 Ok(())
             })
             .map_err(|_| BuffRuntimeError::Timer)?;
@@ -106,7 +247,7 @@ impl BuffRuntime {
         Ok(fired)
     }
     pub fn timer_count(&self) -> usize {
-        self.local.len()
+        self.callbacks.len()
     }
 }
 #[cfg(test)]
