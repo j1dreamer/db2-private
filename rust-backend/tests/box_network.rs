@@ -2766,7 +2766,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         [json!({"banners":[banner]}).to_string()],
     )
     .unwrap();
-    db.execute("INSERT OR REPLACE INTO ops_records VALUES('economy:exchanges',?1,1,0)", [json!({"exchange":{"enabled":true,"moneyId":2,"list":[{"id":45001,"entityId":61002,"count":3,"price":1,"maxBuyTimes":1,"extra":{}}]},"exchange4":{"moneyId":2,"list":[{"id":44001,"entityId":61001,"count":3,"price":1,"maxBuyTimes":1,"extra":{}}]},"privateRuins":{"moneyId":2,"exchangeId":2,"list":[{"id":44010,"entityId":61003,"count":3,"price":1,"maxBuyTimes":1,"extra":{}}]}}).to_string()]).unwrap();
+    db.execute("INSERT OR REPLACE INTO ops_records VALUES('economy:exchanges',?1,1,0)", [json!({"exchange":{"enabled":true,"moneyId":2,"list":[{"id":45001,"entityId":61002,"count":3,"price":1,"maxBuyTimes":1,"extra":{}}]},"exchange4":{"moneyId":2,"list":[{"id":44001,"entityId":61001,"count":3,"price":1,"maxBuyTimes":1,"extra":{}}]},"privateRuins":{"moneyId":2,"exchangeId":2,"titlePricing":{"601":{"price":1,"maxBuyTimes":1}},"list":[{"id":44010,"entityId":61003,"count":3,"price":1,"maxBuyTimes":1,"extra":{}}]}}).to_string()]).unwrap();
     db.execute(
         "INSERT OR REPLACE INTO ops_records VALUES('activity:dream',?1,1,0)",
         [
@@ -2878,6 +2878,30 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
             196,
             "logic.playerHandler.exchange",
             json!({"exchangeId":2,"id":44010}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(
+            197,
+            "logic.playerHandler.exchange",
+            json!({"exchangeId":2,"id":5601}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let title = recv(&mut ws).await;
+    assert_eq!(title["code"], 200);
+    assert_eq!(title["_temp"]["entityCountMap"]["601"], 1);
+    ws.send(Message::Binary(
+        request(
+            198,
+            "logic.playerHandler.exchange",
+            json!({"exchangeId":2,"id":5601}),
         )
         .into(),
     ))

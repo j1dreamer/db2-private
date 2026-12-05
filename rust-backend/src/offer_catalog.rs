@@ -329,7 +329,11 @@ pub fn refresh_all(
     let exchange = crate::exchange4::load_named(tx, "exchange")?;
     crate::exchange4::refresh_named(player, &exchange, "exchange", now)?;
     for name in ["privateGuild", "privateRuins"] {
-        let cfg = crate::exchange4::load_named_at(tx, name, now)?;
+        let cfg = if name == "privateRuins" {
+            crate::exchange4::load_named_with_entities(tx, name, now, &rewards.entities)?
+        } else {
+            crate::exchange4::load_named_at(tx, name, now)?
+        };
         crate::exchange4::refresh_named(player, &cfg, name, now)?;
     }
     let exchange4 = crate::exchange4::load(tx)?;

@@ -96,6 +96,101 @@ pub fn load_named_at(tx: &Transaction<'_>, name: &str, now: i64) -> Result<Value
     Ok(cfg)
 }
 
+pub fn load_named_with_entities(
+    tx: &Transaction<'_>,
+    name: &str,
+    now: i64,
+    entities: &crate::inventory_grant::Entities,
+) -> Result<Value, WriteError> {
+    let mut cfg = load_named_at(tx, name, now)?;
+    if name != "privateRuins" {
+        return Ok(cfg);
+    }
+    let banners: Option<String> = tx
+        .query_row(
+            "SELECT data FROM ops_records WHERE key='sp-banners'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let banners = banners
+        .map(|s| serde_json::from_str::<Value>(&s).map_err(WriteError::from))
+        .transpose()?
+        .unwrap_or_else(|| json!({"banners":[]}));
+    let mut rows = cfg["list"]
+        .as_array()
+        .cloned()
+        .ok_or(WriteError::Rejected)?;
+    rows.retain(|row| {
+        row["entityId"]
+            .as_i64()
+            .and_then(|id| entities.get(id).ok())
+            .and_then(|entity| entity["type"].as_str())
+            != Some("title")
+    });
+    let titles = [
+        (55, 601),
+        (56, 602),
+        (57, 603),
+        (58, 604),
+        (60, 605),
+        (61, 606),
+        (62, 607),
+        (76, 608),
+        (77, 609),
+        (78, 610),
+        (79, 611),
+        (80, 612),
+        (81, 613),
+        (82, 615),
+        (83, 614),
+        (84, 616),
+        (85, 617),
+        (86, 618),
+        (87, 619),
+        (88, 620),
+    ];
+    let now_sec = now.div_euclid(1000);
+    let mut recent = banners["banners"]
+        .as_array()
+        .cloned()
+        .ok_or(WriteError::Rejected)?;
+    recent.sort_by(|a, b| {
+        b["start"]
+            .as_i64()
+            .cmp(&a["start"].as_i64())
+            .then_with(|| b["id"].as_str().cmp(&a["id"].as_str()))
+    });
+    let pricing = cfg.get("titlePricing").and_then(Value::as_object);
+    let mut seen = std::collections::HashSet::new();
+    for banner in recent {
+        if banner["enabled"].as_bool() != Some(true)
+            || banner["start"]
+                .as_i64()
+                .map_or(true, |start| start > now_sec)
+        {
+            continue;
+        }
+        let role = banner["roleId"].as_i64().ok_or(WriteError::Rejected)?;
+        let class_id = entities.get(role).map_err(|_| WriteError::Rejected)?["classId"]
+            .as_i64()
+            .ok_or(WriteError::Rejected)?;
+        let Some((_, title)) = titles.iter().find(|(class, _)| *class == class_id) else {
+            continue;
+        };
+        if !seen.insert(*title) {
+            continue;
+        }
+        let title_cfg = pricing.and_then(|p| p.get(title.to_string().as_str()));
+        rows.push(json!({"id":5000+title,"entityId":title,"count":1,"price":title_cfg.and_then(|v| v["price"].as_i64()).unwrap_or(888),"maxBuyTimes":title_cfg.and_then(|v| v["maxBuyTimes"].as_i64()).unwrap_or(1),"extra":{}}));
+        if seen.len() == 2 {
+            break;
+        }
+    }
+    cfg["list"] = Value::Array(rows);
+    Ok(cfg)
+}
+
 pub fn refresh(p: &mut Value, cfg: &Value, now: i64) -> Result<(), WriteError> {
     refresh_named(p, cfg, "exchange4", now)
 }
@@ -282,7 +377,7 @@ pub fn buy_named(
         .and_then(Value::as_i64)
         .filter(|id| *id > 0)
         .ok_or(WriteError::Rejected)?;
-    let cfg = load_named_at(tx, name, now)?;
+    let cfg = load_named_with_entities(tx, name, now, &rewards.entities)?;
     let money = cfg["moneyId"].as_i64().ok_or(WriteError::Rejected)?;
     let mut resolved = cfg.clone();
     for row in resolved["list"]

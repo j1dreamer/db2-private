@@ -1619,7 +1619,7 @@ fn experimental_player_ops_rpc(
   if action=="exchange2Buy" {let cfg=crate::exchange_catalog::load(tx).map_err(|_|WriteError::Rejected)?;crate::exchange_catalog::refresh(p,&cfg,now).map_err(|_|WriteError::Rejected)?;}
   if action=="exchange4Buy" {let cfg=crate::exchange4::load(tx)?;crate::exchange4::refresh(p,&cfg,now)?;}
   if action=="exchangeBuy" {let cfg=crate::exchange4::load_named(tx,"exchange")?;crate::exchange4::refresh_named(p,&cfg,"exchange",now)?;}
-  if action=="exchange" {for name in ["privateGuild","privateRuins"] {let cfg=crate::exchange4::load_named_at(tx,name,now)?;crate::exchange4::refresh_named(p,&cfg,name,now)?;}}
+  if action=="exchange" {for name in ["privateGuild","privateRuins"] {let cfg=if name=="privateRuins" {crate::exchange4::load_named_with_entities(tx,name,now,&rewards.entities)?} else {crate::exchange4::load_named_at(tx,name,now)?};crate::exchange4::refresh_named(p,&cfg,name,now)?;}}
   if action=="spWishExchangeBuy" {let cfg=crate::sp_exchange::load(tx,now)?;crate::sp_exchange::refresh(p,&cfg,now)?;}
   if matches!(action,"buyGemGoods" | "costTopUpPoint" | "costTopUpPoint2") {let offers=crate::goods_catalog::load(tx,now).map_err(|_|WriteError::Rejected)?;crate::goods_catalog::refresh(p,&offers,now).map_err(|_|WriteError::Rejected)?;crate::offer_catalog::refresh_all(tx,p,rewards,now)?;}
   let before=p.clone();
