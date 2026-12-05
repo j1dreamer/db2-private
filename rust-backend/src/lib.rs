@@ -290,3 +290,5 @@ pub mod activity_vip;
 pub mod activity_dream_card;
 
 pub mod activity_save_select;
+
+pub mod exchange_core;
