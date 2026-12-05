@@ -2,8 +2,11 @@
 //! Never bind this experimental server to a public address.
 use crate::{
     auth::{AccountStore, AuthError},
+    boxes::{self, Choice},
     package, packages, request, response,
-    storage::ProfileReader,
+    rewards::Rewards,
+    state,
+    storage::{ProfileReader, ProfileStore, WriteError},
 };
 use axum::{
     extract::{
@@ -16,13 +19,15 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::HashMap, path::PathBuf};
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 #[derive(Clone)]
 pub struct AppState {
     pub database: PathBuf,
     pub host: String,
     pub port: u16,
+    /// Only populated for local migration tests. Not a production game service.
+    pub rewards: Option<Arc<Rewards>>,
 }
 #[derive(Deserialize)]
 struct Credentials {
@@ -80,6 +85,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
     let mut handshake = false;
     let mut acked = false;
     let mut uid = None;
+    let mut selected = None;
     let mut recent: HashMap<u64, (Vec<u8>, Vec<u8>)> = HashMap::new();
     while let Some(Ok(message)) = socket.recv().await {
         let Message::Binary(bytes) = message else {
@@ -120,6 +126,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                             json!({"code":200,"host":state.host,"port":state.port})
                         }
                         "connector.entryHandler.entry" => {
+                            selected = None;
                             let token = req.body.get("token").and_then(Value::as_str).unwrap_or("");
                             uid = if req.body.get("serverId").and_then(Value::as_i64) == Some(1) {
                                 AccountStore::open(&state.database)
@@ -145,7 +152,46 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                                 Err(_) => json!({"code":500,"msg":"Không thể đọc nhân vật"}),
                             }
                         }
+                        "migration.test.selectPlayer" if uid.is_some() => {
+                            let expected = req.body.get("playerId").and_then(Value::as_i64);
+                            let actual = ProfileReader::open(&state.database)
+                                .ok()
+                                .and_then(|db| db.player(uid.unwrap()).ok().flatten())
+                                .and_then(|p| p.get("id").and_then(Value::as_i64));
+                            selected = if actual.is_some() && actual == expected {
+                                actual
+                            } else {
+                                None
+                            };
+                            if selected.is_some() {
+                                json!({"code":200})
+                            } else {
+                                json!({"code":500,"msg":"Không tìm thấy nhân vật"})
+                            }
+                        }
+                        "logic.playerHandler.useItem"
+                        | "logic.playerHandler.selectBoxReward"
+                        | "logic.playerHandler.selectBoxReward2"
+                            if uid.is_some() && selected.is_some() && state.rewards.is_some() =>
+                        {
+                            let db = state.database.clone();
+                            let rewards = state.rewards.as_ref().unwrap().clone();
+                            let account = uid.unwrap();
+                            let player_id = selected.unwrap();
+                            let route = req.route.clone();
+                            let args = req.body.clone();
+                            tokio::task::spawn_blocking(move || {
+                                experimental_box_rpc(
+                                    &db, &rewards, account, player_id, &route, &args,
+                                )
+                            })
+                            .await
+                            .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể xử lý"}))
+                        }
                         _ if uid.is_none() => json!({"code":500,"msg":"Chưa đăng nhập"}),
+                        _ if req.route.starts_with("logic.") && selected.is_none() => {
+                            json!({"code":500,"msg":"Chưa chọn nhân vật"})
+                        }
                         _ => json!({"code":500,"msg":"Chức năng chưa chuyển sang Rust"}),
                     };
                     if req.id == 0 {
@@ -165,4 +211,57 @@ async fn connection(mut socket: WebSocket, state: AppState) {
             }
         }
     }
+}
+
+/// Test-only bridge. Full login, profile refresh, task refresh and other routes are not yet ported.
+fn experimental_box_rpc(
+    path: &std::path::Path,
+    rewards: &Rewards,
+    account: i64,
+    player_id: i64,
+    route: &str,
+    args: &serde_json::Map<String, Value>,
+) -> Value {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(v) => v.as_millis() as i64,
+        Err(_) => return json!({"code":500,"msg":"Thời gian không hợp lệ"}),
+    };
+    let index = match args.get("bagIndex") {
+        Some(Value::String(v)) if !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit()) => {
+            v.parse::<i64>().ok()
+        }
+        Some(Value::Number(n)) => n.as_i64().filter(|v| *v >= 0),
+        _ => None,
+    };
+    let count = args.get("itemCount").and_then(Value::as_i64);
+    let (Some(index), Some(count)) = (index, count) else {
+        return json!({"code":500,"msg":"Thông số không hợp lệ"});
+    };
+    let mut db = match ProfileStore::open(path) {
+        Ok(v) => v,
+        Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
+    };
+    let result=db.mutate(account,now/1000,|tx,player|{
+        if player["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}
+        let before=player.clone();let item_id=before.pointer("/bag/items").and_then(|v|v.get(index.to_string())).and_then(|v|v["kindId"].as_i64()).ok_or(WriteError::Rejected)?;
+        let temp=if route.ends_with("useItem"){
+            let received=boxes::open(rewards,player,index,count,now).map_err(|_|WriteError::Rejected)?;
+            let mut t=serde_json::Map::new();if received.as_object().is_some_and(|v|!v.is_empty()){t.insert("entityCountMap".into(),received);}t
+        }else{
+            let choice=if route.ends_with("selectBoxReward"){
+                let indices=args.get("rewardIdxs").and_then(Value::as_array).ok_or(WriteError::Rejected)?.iter().map(|v|v.as_u64().and_then(|n|usize::try_from(n).ok()).ok_or(WriteError::Rejected)).collect::<Result<Vec<_>,_>>()?;Choice::Indices(indices)
+            }else{
+                let raw=args.get("rewardIdxCountMap").and_then(Value::as_object).ok_or(WriteError::Rejected)?;let mut counts=Vec::new();
+                for(k,v)in raw{let i=k.parse::<usize>().map_err(|_|WriteError::Rejected)?;if i.to_string()!=*k{return Err(WriteError::Rejected)}counts.push((i,v.as_i64().ok_or(WriteError::Rejected)?));}Choice::Counts(counts)
+            };
+            boxes::select(rewards,player,index,count,choice,args.get("clientContentRevision").and_then(Value::as_i64),now).map_err(|_|WriteError::Rejected)?.as_object().cloned().ok_or(WriteError::Rejected)?
+        };
+        let detail=json!({"player":player_id,"item":item_id,"count":count});
+        let action=route.rsplit('.').next().ok_or(WriteError::Rejected)?;
+        tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",rusqlite::params![now/1000,action,detail.to_string()])?;
+        if action=="useItem" {let key=format!("useItem{item_id}Count");tx.execute("INSERT INTO task_counters VALUES(?1,?2,'*',?3) ON CONFLICT(player,name,period) DO UPDATE SET value=value+excluded.value",rusqlite::params![player_id,key,count])?;}
+        state::delta(&before,player,route,temp).map_err(|_|WriteError::Rejected)
+    });
+    result.unwrap_or_else(|_| json!({"code":500,"msg":"Không thể mở rương"}))
 }

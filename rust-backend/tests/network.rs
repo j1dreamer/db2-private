@@ -35,6 +35,7 @@ async fn authenticated_connector_and_unported_route_fail_closed() {
                 database: path,
                 host: addr.ip().to_string(),
                 port: addr.port(),
+                rewards: None,
             }),
         )
         .await
@@ -90,7 +91,7 @@ async fn authenticated_connector_and_unported_route_fail_closed() {
     );
     let unported = call(&mut ws, 3, "logic.teamHandler.soulRole", json!({})).await;
     assert_eq!(unported["code"], 500);
-    assert_eq!(unported["msg"], "Chức năng chưa chuyển sang Rust");
+    assert_eq!(unported["msg"], "Chưa chọn nhân vật");
     ws.close(None).await.unwrap();
     task.abort();
 }

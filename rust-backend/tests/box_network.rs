@@ -1,0 +1,148 @@
+//! Local prototype only: validates socket deduplication and transactional persistence.
+use db2_protocol::{
+    auth::AccountStore,
+    network::{router, AppState},
+    package, packages,
+    rewards::Rewards,
+};
+use futures_util::{SinkExt, StreamExt};
+use rusqlite::Connection;
+use serde_json::{json, Value};
+use std::{path::Path, sync::Arc};
+use tokio_tungstenite::{connect_async, tungstenite::Message};
+fn request(id: u8, route: &str, body: Value) -> Vec<u8> {
+    let mut req = vec![0, id, route.len() as u8];
+    req.extend_from_slice(route.as_bytes());
+    req.extend(serde_json::to_vec(&body).unwrap());
+    package(4, &req).unwrap()
+}
+async fn recv(
+    ws: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+) -> Value {
+    let frame = ws.next().await.unwrap().unwrap().into_data();
+    let p = packages(&frame).unwrap();
+    serde_json::from_slice(&p[0].1[2..]).unwrap()
+}
+#[tokio::test]
+async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("game.sqlite3");
+    let profile = json!({"id":1,"coin":10,"costGem":0,"bag":{"lastIdx":1,"items":{"1":{"idx":1,"kindId":351,"count":1,"dropListDesc":"101x5"}}},"team":{"roles":{},"friendshipAttr":{},"titleAttr":{}},"shop":{}});
+    {
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("CREATE TABLE accounts(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,password TEXT NOT NULL);CREATE TABLE sessions(token TEXT PRIMARY KEY,account INTEGER,expires INTEGER NOT NULL);CREATE TABLE players(id INTEGER PRIMARY KEY,account INTEGER UNIQUE,data TEXT NOT NULL);CREATE TABLE event_metrics(player INTEGER,metric TEXT,amount INTEGER,created INTEGER);CREATE TABLE audit(id INTEGER PRIMARY KEY,created INTEGER,action TEXT,detail TEXT);CREATE TABLE task_counters(player INTEGER,name TEXT,period TEXT,value INTEGER,PRIMARY KEY(player,name,period));").unwrap();
+        db.execute("INSERT INTO players VALUES(1,1,?1)", [profile.to_string()])
+            .unwrap();
+    }
+    let auth = AccountStore::open(&path).unwrap();
+    auth.register("tester", "password").unwrap();
+    let (_, token) = auth.login("tester", "password").unwrap().unwrap();
+    drop(auth);
+    let tables = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("tables");
+    let rewards = Arc::new(Rewards::load(&tables).unwrap());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let dbpath = path.clone();
+    let task = tokio::spawn(async move {
+        axum::serve(
+            listener,
+            router(AppState {
+                database: dbpath,
+                host: addr.ip().to_string(),
+                port: addr.port(),
+                rewards: Some(rewards),
+            }),
+        )
+        .await
+        .unwrap()
+    });
+    let (mut ws, _) = connect_async(format!("ws://{addr}/")).await.unwrap();
+    ws.send(Message::Binary(
+        package(1, br#"{"sys":{}}"#).unwrap().into(),
+    ))
+    .await
+    .unwrap();
+    ws.next().await.unwrap().unwrap();
+    ws.send(Message::Binary(package(2, b"").unwrap().into()))
+        .await
+        .unwrap();
+    ws.next().await.unwrap().unwrap();
+    ws.send(Message::Binary(
+        request(
+            1,
+            "connector.entryHandler.entry",
+            json!({"token":token,"serverId":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 200);
+    ws.send(Message::Binary(
+        request(
+            2,
+            "logic.playerHandler.useItem",
+            json!({"bagIndex":1,"itemCount":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(3, "migration.test.selectPlayer", json!({"playerId":1})).into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 200);
+    let action = request(
+        4,
+        "logic.playerHandler.useItem",
+        json!({"bagIndex":1,"itemCount":1}),
+    );
+    ws.send(Message::Binary(action.clone().into()))
+        .await
+        .unwrap();
+    let first = recv(&mut ws).await;
+    assert_eq!(first["coin"], 15);
+    assert!(first["bag"]["items"]["1"].is_null());
+    assert_eq!(first["_temp"]["entityCountMap"]["101"], 5);
+    ws.send(Message::Binary(action.into())).await.unwrap();
+    assert_eq!(recv(&mut ws).await, first);
+    ws.send(Message::Binary(
+        request(
+            5,
+            "logic.playerHandler.useItem",
+            json!({"bagIndex":1,"itemCount":1}),
+        )
+        .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    let db = Connection::open(&path).unwrap();
+    let stored: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let stored: Value = serde_json::from_str(&stored).unwrap();
+    assert_eq!(stored["coin"], 15);
+    assert!(stored["bag"]["items"].as_object().unwrap().is_empty());
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        db.query_row("SELECT value FROM task_counters", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    ws.close(None).await.unwrap();
+    task.abort();
+}
