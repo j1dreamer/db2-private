@@ -64,6 +64,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         + chrono::Duration::hours(7))
     .format("%Y-%m-%d")
     .to_string();
+    profile["privateDailyVoucherDay"] = json!(today);
     profile["privateLocalBoosts"] = json!({"1":{"day":today,"expires":now_ms+3600000}});
     profile["smapTimesMap"] = json!({"1":{"101":{"10102":10}}});
     let tables = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1117,6 +1118,49 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
     .await
     .unwrap();
     assert_eq!(recv(&mut ws).await["code"], 500);
+    // Entry grants the daily and active-pass vouchers only once per day.
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let mut p: Value = serde_json::from_str(&raw).unwrap();
+    let before_vouchers: i64 = p["bag"]["items"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter(|v| v["kindId"] == 1)
+        .map(|v| v["count"].as_i64().unwrap())
+        .sum();
+    p.as_object_mut().unwrap().remove("privateDailyVoucherDay");
+    p.as_object_mut().unwrap().remove("privateVoucherPassDay");
+    p["privateVoucherPassUntil"] = json!(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 86_400
+    );
+    db.execute("UPDATE players SET data=?1 WHERE id=1", [p.to_string()])
+        .unwrap();
+    for id in [103, 104] {
+        ws.send(Message::Binary(
+            request(id, "connector.playerHandler.entry", json!({"playerId":1})).into(),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(recv(&mut ws).await["code"], 200);
+    }
+    let raw: String = db
+        .query_row("SELECT data FROM players WHERE id=1", [], |r| r.get(0))
+        .unwrap();
+    let p: Value = serde_json::from_str(&raw).unwrap();
+    let vouchers: i64 = p["bag"]["items"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter(|v| v["kindId"] == 1)
+        .map(|v| v["count"].as_i64().unwrap())
+        .sum();
+    assert_eq!(vouchers, before_vouchers + 50_000);
     ws.close(None).await.unwrap();
     task.abort();
 }

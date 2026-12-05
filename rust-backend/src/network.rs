@@ -911,7 +911,7 @@ fn experimental_box_rpc(
     };
     let result=db.mutate(account,now/1000,|tx,player|{
         if player["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}
-        if let Some(t)=tasks {state::refresh_time(player,now).map_err(|_|WriteError::Rejected)?;t.refresh_from_db(tx,&rewards.entities,player,now).map_err(|_|WriteError::Rejected)?;}
+        if let Some(t)=tasks {state::refresh_time(player,now).map_err(|_|WriteError::Rejected)?;crate::daily_vouchers::refresh(&rewards.entities,player,now).map_err(|_|WriteError::Rejected)?;t.refresh_from_db(tx,&rewards.entities,player,now).map_err(|_|WriteError::Rejected)?;}
         let before=player.clone();let item_id=before.pointer("/bag/items").and_then(|v|v.get(index.to_string())).and_then(|v|v["kindId"].as_i64()).ok_or(WriteError::Rejected)?;
         let temp=if route.ends_with("useItem"){
             let received=if let Some(drops)=drops {item_use::use_item(rewards,drops,player,index,count,now).map_err(|_|WriteError::Rejected)?}else{boxes::open(rewards,player,index,count,now).map_err(|_|WriteError::Rejected)?};
@@ -965,7 +965,7 @@ fn experimental_player_entry(
     let mut store = ProfileStore::open(path)?;
     let (id,data,known_mails)=store.mutate(account,now/1000,|tx,p|{
         let id=p["id"].as_i64().ok_or(WriteError::Rejected)?;if Some(id)!=expected{return Err(WriteError::Rejected)}
-        if let (Some(t),Some(r))=(tasks,rewards){state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;t.refresh_from_db(tx,&r.entities,p,now).map_err(|_|WriteError::Rejected)?;}
+        if let (Some(t),Some(r))=(tasks,rewards){state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;crate::daily_vouchers::refresh(&r.entities,p,now).map_err(|_|WriteError::Rejected)?;t.refresh_from_db(tx,&r.entities,p,now).map_err(|_|WriteError::Rejected)?;}
         p["atime"]=json!(now);p["privateOnlineClock"]=json!(now);
         let extra=p.get_mut("extra").and_then(Value::as_object_mut).ok_or(WriteError::InvalidProfile)?;extra.insert("serverTime".into(),json!(now));extra.insert("serverTimeStr".into(),json!(formatted));
         let mut view=p.clone();let server=p.get("serverId").and_then(Value::as_i64).ok_or(WriteError::InvalidProfile)?;let guild=p.get("guildId").and_then(Value::as_i64).ok_or(WriteError::InvalidProfile)?;
@@ -1003,6 +1003,8 @@ fn experimental_task_rpc(
             return Err(WriteError::Rejected);
         }
         state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        crate::daily_vouchers::refresh(&rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
         tasks
             .refresh_from_db(tx, &rewards.entities, p, now)
             .map_err(|_| WriteError::Rejected)?;
@@ -1032,7 +1034,7 @@ fn experimental_bulk_rpc(
         Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
     };
     let result=db.mutate(account,now/1000,|tx,p|{
-  if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
+  if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;crate::daily_vouchers::refresh(&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
   let before=p.clone();let result=if route.ends_with("useAllBox"){boxes::open_all(rewards,p,now)}else{boxes::honour(rewards,p,args.get("level").and_then(Value::as_i64).ok_or(WriteError::Rejected)?,now)}.map_err(|_|WriteError::Rejected)?;
   let action=route.rsplit('.').next().ok_or(WriteError::Rejected)?;let detail=json!({"player":player_id,"item":null,"count":args.get("itemCount").cloned().unwrap_or(json!(0))});tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",rusqlite::params![now/1000,action,detail.to_string()])?;
   tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;let mut temp=serde_json::Map::new();if result.as_object().is_some_and(|o|!o.is_empty()){temp.insert("entityCountMap".into(),result);}state::delta(&before,p,route,temp).map_err(|_|WriteError::Rejected)
@@ -1073,6 +1075,8 @@ fn experimental_artifact_rpc(
             return Err(WriteError::Rejected);
         }
         state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        crate::daily_vouchers::refresh(&rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
         tasks
             .refresh_from_db(tx, &rewards.entities, p, now)
             .map_err(|_| WriteError::Rejected)?;
@@ -1128,7 +1132,7 @@ fn experimental_crafting_rpc(
         Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
     };
     let result=db.mutate(account,now/1000,|tx,p|{
-  if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
+  if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;crate::daily_vouchers::refresh(&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
   let before=p.clone();let action=route.rsplit('.').next().ok_or(WriteError::Rejected)?;let granted=crafting.compose(rewards,p,action,args,now).map_err(|_|WriteError::Rejected)?;
   let count=if action=="composeItem"{granted.as_object().ok_or(WriteError::Rejected)?.values().try_fold(0i64,|sum,n|sum.checked_add(n.as_i64()?)).ok_or(WriteError::Rejected)?}else{1};
   let detail=json!({"player":player_id,"count":count});tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",rusqlite::params![now/1000,action,detail.to_string()])?;
@@ -1168,7 +1172,7 @@ fn experimental_ship_rpc(
         Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
     };
     let result=db.mutate(account,now/1000,|tx,p|{
-  if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
+  if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;crate::daily_vouchers::refresh(&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
   let before=p.clone();let action=route.rsplit('.').next().ok_or(WriteError::Rejected)?;ships.apply(&rewards.entities,p,index,action,args,now).map_err(|_|WriteError::Rejected)?;
   let detail=json!({"player":player_id,"count":1});tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",rusqlite::params![now/1000,action,detail.to_string()])?;
   if action=="addShipExperience"{let day=p["privateDay"].as_str().ok_or(WriteError::Rejected)?;for(key,scope) in [("addShipExpTimes","*"),("dailyAddShipExpTimes",day)]{tx.execute("INSERT INTO task_counters VALUES(?1,?2,?3,1) ON CONFLICT(player,name,period) DO UPDATE SET value=value+excluded.value",rusqlite::params![player_id,key,scope])?;}}
@@ -1200,6 +1204,8 @@ fn experimental_capsule_rpc(
             return Err(WriteError::Rejected);
         }
         state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        crate::daily_vouchers::refresh(&rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
         tasks
             .refresh_from_db(tx, &rewards.entities, p, now)
             .map_err(|_| WriteError::Rejected)?;
@@ -1254,6 +1260,8 @@ fn experimental_soul_rpc(
             return Err(WriteError::Rejected);
         }
         state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        crate::daily_vouchers::refresh(&rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
         tasks
             .refresh_from_db(tx, &rewards.entities, p, now)
             .map_err(|_| WriteError::Rejected)?;
@@ -1298,6 +1306,8 @@ fn experimental_awake_rpc(
             return Err(WriteError::Rejected);
         }
         state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        crate::daily_vouchers::refresh(&rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
         tasks
             .refresh_from_db(tx, &rewards.entities, p, now)
             .map_err(|_| WriteError::Rejected)?;
@@ -1342,7 +1352,7 @@ fn experimental_training_rpc(
         Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
     };
     let result=db.mutate(account,now/1000,|tx,p|{
-  if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
+  if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;crate::daily_vouchers::refresh(&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
   let before=p.clone();let action=route.rsplit('.').next().ok_or(WriteError::Rejected)?;let temp=training.apply(rewards,p,action,args,now).map_err(|_|WriteError::Rejected)?.as_object().cloned().ok_or(WriteError::Rejected)?;
   let mut detail=json!({"player":player_id,"team":args.get("teamIndex")});if action=="upgradeRoleSkill"||action=="upgradeRoleAwakeSkill"{let count=before["skillPoint"].as_i64().ok_or(WriteError::Rejected)?-p["skillPoint"].as_i64().ok_or(WriteError::Rejected)?;detail["skillUpgrades"]=json!(count);let day=p["privateDay"].as_str().ok_or(WriteError::Rejected)?;for(key,scope) in [("skillLevel","*"),("dailyUpgradeSkillTimes",day)]{tx.execute("INSERT INTO task_counters VALUES(?1,?2,?3,?4) ON CONFLICT(player,name,period) DO UPDATE SET value=value+excluded.value",rusqlite::params![player_id,key,scope,count])?;}}
   tx.execute("INSERT INTO audit(created,action,detail) VALUES(?1,?2,?3)",rusqlite::params![now/1000,action,detail.to_string()])?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;state::delta(&before,p,route,temp).map_err(|_|WriteError::Rejected)
@@ -1374,6 +1384,8 @@ fn experimental_star_rpc(
             return Err(WriteError::Rejected);
         }
         state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        crate::daily_vouchers::refresh(&rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
         tasks
             .refresh_from_db(tx, &rewards.entities, p, now)
             .map_err(|_| WriteError::Rejected)?;
@@ -1445,7 +1457,7 @@ fn experimental_equipment_rpc(
         Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
     };
     let result=db.mutate(account,now/1000,|tx,p|{
-  if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
+  if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;crate::daily_vouchers::refresh(&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
   let before=p.clone();let action=route.rsplit('.').next().ok_or(WriteError::Rejected)?;let temp=equipment.apply(&rewards.entities,p,action,args,now).map_err(|_|WriteError::Rejected)?.as_object().cloned().ok_or(WriteError::Rejected)?;let mut detail=json!({"player":player_id,"team":args.get("teamIndex")});let mut counter=None;
   if action.starts_with("upgrade")&&action.contains("Equipment") {let raw=args.get("teamIndex").ok_or(WriteError::Rejected)?;let idx=match raw{Value::Number(n)=>n.as_i64(),Value::String(s)=>s.parse::<i64>().ok(),_=>None}.ok_or(WriteError::Rejected)?.to_string();let new=&p["team"]["roles"][&idx]["equipments"];let old=&before["team"]["roles"][&idx]["equipments"];let mut amount=0;for(k,item)in new.as_object().ok_or(WriteError::Rejected)?{if k.starts_with("evlItem_"){amount+=item["level"].as_i64().ok_or(WriteError::Rejected)?-old[k]["level"].as_i64().ok_or(WriteError::Rejected)?;}}detail["equipmentUpgrades"]=json!(amount);counter=Some(("dailyUpgradeEquipmentTimes",amount));}
   else if action=="useExpItem"||action=="useExpItemMax"{counter=Some(("dailyUseExperienceItemTimes",1));}
@@ -1480,6 +1492,8 @@ fn experimental_evolution_rpc(
             return Err(WriteError::Rejected);
         }
         state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        crate::daily_vouchers::refresh(&rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
         tasks
             .refresh_from_db(tx, &rewards.entities, p, now)
             .map_err(|_| WriteError::Rejected)?;
@@ -1528,6 +1542,8 @@ fn experimental_gear_rpc(
             return Err(WriteError::Rejected);
         }
         state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        crate::daily_vouchers::refresh(&rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
         tasks
             .refresh_from_db(tx, &rewards.entities, p, now)
             .map_err(|_| WriteError::Rejected)?;
@@ -1571,6 +1587,7 @@ fn experimental_player_ops_rpc(
     let result=db.mutate(account,now/1000,|tx,p|{
   if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}
   state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;
+  crate::daily_vouchers::refresh(&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
   tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
   let before=p.clone(); let action=route.rsplit('.').next().ok_or(WriteError::Rejected)?;
   let config=if action=="signIn" {let data:Option<String>=tx.query_row("SELECT data FROM ops_records WHERE key='activity:signIn'",[],|r|r.get(0)).optional()?;match data {Some(s)=>serde_json::from_str(&s).map_err(|_|WriteError::Rejected)?,None=>json!({})}}else{json!({})};
@@ -1607,6 +1624,8 @@ fn experimental_friendship_rpc(
             return Err(WriteError::Rejected);
         }
         state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        crate::daily_vouchers::refresh(&rewards.entities, p, now)
+            .map_err(|_| WriteError::Rejected)?;
         tasks
             .refresh_from_db(tx, &rewards.entities, p, now)
             .map_err(|_| WriteError::Rejected)?;
@@ -1655,6 +1674,7 @@ fn experimental_endless_ops_rpc(
             return Err(WriteError::Rejected);
         }
         state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        crate::daily_vouchers::refresh(&rewards.entities, p, now).map_err(|_| WriteError::Rejected)?;
         endless::refresh(p).map_err(|_| WriteError::Rejected)?;
         tasks
             .refresh_from_db(tx, &rewards.entities, p, now)
@@ -1702,6 +1722,7 @@ fn experimental_map_actions_rpc(
             return Err(WriteError::Rejected);
         }
         state::refresh_time(p, now).map_err(|_| WriteError::Rejected)?;
+        crate::daily_vouchers::refresh(&rewards.entities, p, now).map_err(|_| WriteError::Rejected)?;
         tasks
             .refresh_from_db(tx, &rewards.entities, p, now)
             .map_err(|_| WriteError::Rejected)?;
@@ -1776,7 +1797,7 @@ fn experimental_begin_smap_rpc(
     };
     let result=db.mutate(account,now/1000,|tx,p|{
   if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}
-  state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
+  state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;crate::daily_vouchers::refresh(&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
   let before=p.clone();let row:Option<(String,i64)>=tx.query_row("SELECT data,expires FROM adventure_runs WHERE player=?1",[player_id],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
   let prior=match row{Some((data,expires))=>Some(json!({"data":serde_json::from_str::<Value>(&data).map_err(|_|WriteError::Rejected)?,"expires":expires})),None=>None};
   let mut rng=rand::rngs::OsRng;let outcome=actions.begin_with(rewards,combat,p,args,prior.as_ref(),now,&mut |n|rng.gen_range(0..n)).map_err(|_|WriteError::Rejected)?;
@@ -1815,7 +1836,7 @@ fn experimental_end_smap_loss_rpc(
     };
     let result=db.mutate(account,now/1000,|tx,p|{
   if p["id"].as_i64()!=Some(player_id){return Err(WriteError::Rejected)}
-  state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
+  state::refresh_time(p,now).map_err(|_|WriteError::Rejected)?;crate::daily_vouchers::refresh(&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;tasks.refresh_from_db(tx,&rewards.entities,p,now).map_err(|_|WriteError::Rejected)?;
   let before=p.clone();let row:Option<(String,i64)>=tx.query_row("SELECT data,expires FROM adventure_runs WHERE player=?1",[player_id],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
   let (data,expires)=row.ok_or(WriteError::Rejected)?;let run:Value=serde_json::from_str(&data)?;
   let verified=actions.prepare_finish(rewards,combat,p,args,&run,expires,now).map_err(|_|WriteError::Rejected)?;

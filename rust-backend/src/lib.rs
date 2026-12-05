@@ -268,3 +268,5 @@ pub mod combat_periodic_energy_runtime;
 pub mod combat_scheduler;
 
 pub mod mail_send;
+
+pub mod daily_vouchers;
