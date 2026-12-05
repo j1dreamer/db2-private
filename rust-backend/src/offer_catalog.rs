@@ -326,6 +326,8 @@ pub fn refresh_all(
     use crate::storage::WriteError;
     let offers = crate::goods_catalog::load(tx, now).map_err(|_| WriteError::Rejected)?;
     crate::goods_catalog::refresh(player, &offers, now).map_err(|_| WriteError::Rejected)?;
+    let exchange4 = crate::exchange4::load(tx)?;
+    crate::exchange4::refresh(player, &exchange4, now)?;
     crate::activity_task_claim::refresh(tx, player, now)?;
     crate::activity_wheel::refresh(tx, player, now)?;
     crate::sp_banner::refresh(tx, player, &rewards.entities, now)?;

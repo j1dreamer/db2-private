@@ -2766,6 +2766,7 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
         [json!({"banners":[banner]}).to_string()],
     )
     .unwrap();
+    db.execute("INSERT OR REPLACE INTO ops_records VALUES('economy:exchanges',?1,1,0)", [json!({"exchange4":{"moneyId":2,"list":[{"id":44001,"entityId":61001,"count":3,"price":1,"maxBuyTimes":1,"extra":{}}]}}).to_string()]).unwrap();
     db.execute(
         "DELETE FROM event_metrics WHERE metric='adventure_wins'",
         [],
@@ -2819,6 +2820,20 @@ async fn box_rpc_is_atomic_and_duplicate_request_is_idempotent() {
             json!({"id":44}),
         )
         .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(recv(&mut ws).await["code"], 500);
+    ws.send(Message::Binary(
+        request(191, "logic.playerHandler.exchange4Buy", json!({"id":44001})).into(),
+    ))
+    .await
+    .unwrap();
+    let exchange4 = recv(&mut ws).await;
+    assert_eq!(exchange4["code"], 200);
+    assert_eq!(exchange4["_temp"]["entityCountMap"]["61001"], 3);
+    ws.send(Message::Binary(
+        request(192, "logic.playerHandler.exchange4Buy", json!({"id":44001})).into(),
     ))
     .await
     .unwrap();
