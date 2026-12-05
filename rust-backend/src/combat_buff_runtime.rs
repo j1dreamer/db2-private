@@ -189,6 +189,10 @@ impl BuffRuntime {
             let kind = e[1].as_i64().ok_or(BuffRuntimeError::Invalid)?;
             let buff = e[2].as_u64().ok_or(BuffRuntimeError::Invalid)?;
             let action = &e[3];
+            // Presentation-only MP notification remains in the returned events.
+            if action[0] == "setMp" {
+                continue;
+            }
             let local = action[1].as_u64().ok_or(BuffRuntimeError::Invalid)?;
             let key = (owner, kind, local);
             match action[0].as_str() {

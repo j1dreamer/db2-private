@@ -6,6 +6,7 @@ pub enum EnergyError {
     Invalid,
     Unsupported,
 }
+#[derive(Clone)]
 pub struct EnergyEffect {
     key: String,
     symbol: String,

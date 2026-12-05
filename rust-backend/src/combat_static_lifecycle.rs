@@ -1,6 +1,6 @@
 //! Lifetimes and overlap handling for numeric static buffs. Scheduler and
 //! nested activations are supplied by the battle engine.
-use crate::combat_static::StaticEffect;
+use crate::{combat_static::StaticEffect, combat_static_energy::EnergyEffect};
 use serde_json::{json, Value};
 #[derive(Debug)]
 pub enum LifecycleError {
@@ -9,8 +9,15 @@ pub enum LifecycleError {
     Effect,
 }
 #[derive(Clone)]
+enum Effect {
+    Numeric(StaticEffect),
+    Energy(EnergyEffect),
+}
+#[derive(Clone)]
 struct Entry {
-    effect: StaticEffect,
+    id: u64,
+    data: Value,
+    effect: Effect,
     timer: Option<u64>,
     active: bool,
 }
@@ -40,7 +47,7 @@ impl StaticEffects {
         data: &Value,
         id: u64,
     ) -> Result<Vec<Value>, LifecycleError> {
-        if id == 0 || self.entries.iter().any(|e| e.effect.id == id) {
+        if id == 0 || self.entries.iter().any(|e| e.id == id) {
             return Err(LifecycleError::Invalid);
         }
         if crate::combat_truth::truth(&data["extra"]["useActivateIds"])
@@ -62,14 +69,37 @@ impl StaticEffects {
         let old: Vec<u64> = state
             .entries
             .iter()
-            .filter(|e| e.active && e.effect.data["effect"] == name)
-            .map(|e| e.effect.id)
+            .filter(|e| e.active && e.data["effect"] == name)
+            .map(|e| e.id)
             .collect();
         if old.len() > overlap {
             state.clear_inner(&mut c, old[0], &mut events)?;
         }
-        let effect = StaticEffect::apply(&mut c, attacker, data, id, &mut events)
-            .map_err(|_| LifecycleError::Effect)?;
+        let is_energy = crate::combat_truth::truth(&data["extra"]["mp"])
+            || crate::combat_truth::truth(&data["extra"]["maxMpRate"]);
+        let (effect, stored) = if is_energy {
+            // The shipped static MP effect reduces energy; positive/complex
+            // effects need automatic skill callbacks from the full engine.
+            let rate = data["extra"]["maxMpRate"]
+                .as_f64()
+                .ok_or(LifecycleError::Unsupported)?;
+            let growth = data["extra"]["growth"].as_f64().unwrap_or(0.0)
+                * data["skillLevel"].as_f64().ok_or(LifecycleError::Invalid)?;
+            if data["extra"]["symbol"] != "+"
+                || crate::combat_truth::truth(&data["extra"]["mp"])
+                || rate + growth > 0.0
+            {
+                return Err(LifecycleError::Unsupported);
+            }
+            let energy = EnergyEffect::apply(&mut c, data, false, &mut events)
+                .map_err(|_| LifecycleError::Effect)?;
+            (Effect::Energy(energy), data.clone())
+        } else {
+            let numeric = StaticEffect::apply(&mut c, attacker, data, id, &mut events)
+                .map_err(|_| LifecycleError::Effect)?;
+            let stored = numeric.data.clone();
+            (Effect::Numeric(numeric), stored)
+        };
         let timer = if timeout > 0.0 {
             let t = state.next_timer;
             state.next_timer = t.checked_add(1).ok_or(LifecycleError::Invalid)?;
@@ -79,6 +109,8 @@ impl StaticEffects {
             None
         };
         state.entries.push(Entry {
+            id,
+            data: stored,
             effect,
             timer,
             active: true,
@@ -93,16 +125,17 @@ impl StaticEffects {
         id: u64,
         events: &mut Vec<Value>,
     ) -> Result<(), LifecycleError> {
-        if let Some(e) = self
-            .entries
-            .iter_mut()
-            .find(|e| e.effect.id == id && e.active)
-        {
+        if let Some(e) = self.entries.iter_mut().find(|e| e.id == id && e.active) {
             if let Some(t) = e.timer.take() {
                 events.push(json!(["clearTimeout", t]));
-                e.effect
-                    .remove(c, events)
-                    .map_err(|_| LifecycleError::Effect)?;
+                match &e.effect {
+                    Effect::Numeric(effect) => effect
+                        .remove(c, events)
+                        .map_err(|_| LifecycleError::Effect)?,
+                    Effect::Energy(effect) => {
+                        effect.remove(c).map_err(|_| LifecycleError::Effect)?
+                    }
+                }
                 e.active = false;
             }
         }
@@ -121,11 +154,16 @@ impl StaticEffects {
         let mut s = self.clone();
         let mut copy = c.clone();
         let mut ev = Vec::new();
-        if let Some(e) = s.entries.iter_mut().find(|e| e.effect.id == id && e.active) {
+        if let Some(e) = s.entries.iter_mut().find(|e| e.id == id && e.active) {
             if e.timer.take().is_some() {
-                e.effect
-                    .remove(&mut copy, &mut ev)
-                    .map_err(|_| LifecycleError::Effect)?;
+                match &e.effect {
+                    Effect::Numeric(effect) => effect
+                        .remove(&mut copy, &mut ev)
+                        .map_err(|_| LifecycleError::Effect)?,
+                    Effect::Energy(effect) => effect
+                        .remove(&mut copy)
+                        .map_err(|_| LifecycleError::Effect)?,
+                }
                 e.active = false;
             }
         }
@@ -134,6 +172,6 @@ impl StaticEffects {
         Ok(ev)
     }
     pub fn snapshot(&self) -> Value {
-        json!(self.entries.iter().filter(|e|e.active).map(|e|json!({"id":e.effect.id,"effect":e.effect.data["effect"],"interval":e.timer,"timeout":e.effect.data["timeout"]})).collect::<Vec<_>>())
+        json!(self.entries.iter().filter(|e|e.active).map(|e|json!({"id":e.id,"effect":e.data["effect"],"interval":e.timer,"timeout":e.data["timeout"]})).collect::<Vec<_>>())
     }
 }

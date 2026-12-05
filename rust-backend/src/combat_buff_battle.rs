@@ -143,7 +143,7 @@ impl BuffBattle {
                 }
                 if actions
                     .iter()
-                    .any(|a| a[0] != "setTimeout" && a[0] != "clearTimeout")
+                    .any(|a| a[0] != "setTimeout" && a[0] != "clearTimeout" && a[0] != "setMp")
                 {
                     return Err(BuffBattleError::Unsupported);
                 }
