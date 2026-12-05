@@ -341,6 +341,27 @@ async fn connection(
                             .await
                             .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể tải xếp hạng"}))
                         }
+                        "logic.shopHandler.buy"
+                            if uid.is_some()
+                                && selected.is_some()
+                                && state.rewards.is_some()
+                                && state.tasks.is_some() =>
+                        {
+                            let db = state.database.clone();
+                            let rewards = state.rewards.as_ref().unwrap().clone();
+                            let tasks = state.tasks.as_ref().unwrap().clone();
+                            let account = uid.unwrap();
+                            let player_id = selected.unwrap();
+                            let route = req.route.clone();
+                            let args = req.body.clone();
+                            tokio::task::spawn_blocking(move || {
+                                experimental_shop_buy_rpc(
+                                    &db, &rewards, &tasks, account, player_id, &route, &args,
+                                )
+                            })
+                            .await
+                            .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể mua vật phẩm"}))
+                        }
                         "logic.playerHandler.useItem"
                         | "logic.playerHandler.selectBoxReward"
                         | "logic.playerHandler.selectBoxReward2"
@@ -934,6 +955,50 @@ async fn connection(
             }
         }
     }
+}
+
+fn experimental_shop_buy_rpc(
+    path: &std::path::Path,
+    rewards: &Rewards,
+    tasks: &Tasks,
+    account: i64,
+    player_id: i64,
+    route: &str,
+    args: &serde_json::Map<String, Value>,
+) -> Value {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(v) => v.as_millis() as i64,
+        Err(_) => return json!({"code":500,"msg":"Thời gian không hợp lệ"}),
+    };
+    let mut db = match ProfileStore::open(path) {
+        Ok(v) => v,
+        Err(_) => return json!({"code":500,"msg":"Không thể mở dữ liệu"}),
+    };
+    db.mutate(account, now / 1000, |tx, player| {
+        if player["id"].as_i64() != Some(player_id) {
+            return Err(WriteError::Rejected);
+        }
+        state::refresh_time(player, now).map_err(|_| WriteError::Rejected)?;
+        crate::daily_vouchers::refresh(&rewards.entities, player, now)
+            .map_err(|_| WriteError::Rejected)?;
+        tasks
+            .refresh_from_db(tx, &rewards.entities, player, now)
+            .map_err(|_| WriteError::Rejected)?;
+        let before = player.clone();
+        let entity_count_map = crate::shop_buy::buy(tx, rewards, player, args, now)?;
+        tasks
+            .refresh_from_db(tx, &rewards.entities, player, now)
+            .map_err(|_| WriteError::Rejected)?;
+        state::delta(
+            &before,
+            player,
+            route,
+            serde_json::Map::from_iter([("entityCountMap".into(), entity_count_map)]),
+        )
+        .map_err(|_| WriteError::Rejected)
+    })
+    .unwrap_or_else(|_| json!({"code":500,"msg":"Không thể mua vật phẩm"}))
 }
 
 fn experimental_chat_rpc(
