@@ -292,7 +292,11 @@ pub fn damage_with(
         json!({"oldDamage":old_damage.ceil(),"damage":value.ceil(),"linkDmg":link,"deLinkDmg":de_link,"addHp":heal,"isCrit":is_crit,"immuneType":immune}),
     )
 }
-fn reduce_shield(defender: &mut Value, key: &str, amount: f64) -> Result<(), FormulaError> {
+pub(crate) fn reduce_shield(
+    defender: &mut Value,
+    key: &str,
+    amount: f64,
+) -> Result<(), FormulaError> {
     let hp = num(defender, key)?;
     if hp <= 0.0 {
         return Ok(());

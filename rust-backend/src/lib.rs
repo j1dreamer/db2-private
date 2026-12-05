@@ -11,6 +11,7 @@ pub mod combat_ai;
 pub mod combat_ai_manager;
 pub mod combat_behavior;
 pub mod combat_character;
+pub mod combat_dynamic;
 pub mod combat_formula;
 pub mod combat_input;
 pub mod combat_move;
