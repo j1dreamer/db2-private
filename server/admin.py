@@ -218,7 +218,10 @@ class Admin:
   from .profile import table
   from .item_actions import description
   from .rules import constants
-  s=self.store;kind=integer(int(req.query.get('shop',1)),'Shop',1,14);cfg=economy.shop_settings(s,kind);edits=cfg['rows'];stock=[]
+  s=self.store;raw_kind=req.query.get('shop',1)
+  try:kind=int(raw_kind)
+  except (TypeError,ValueError):kind=1
+  kind=integer(kind,'Shop',1,14);cfg=economy.shop_settings(s,kind);edits=cfg['rows'];stock=[]
   names=['Thường','Đấu trường','Viễn chinh','VIP','Đấu trường 3v3','Bang','Luyện tập','Bảo vật','Lục đạo','Tàu','Trái cây','Đảo','Đấu trường đỉnh cao','Cung mệnh']
   for r in table('shop'):
    if r['type']!=kind:continue
