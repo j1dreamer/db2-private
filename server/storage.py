@@ -203,6 +203,11 @@ class Store:
             if not had_starter_gift and data.get('privateStarterTicketsGranted'):
                 self.audit('starter_tickets',{'player':data['id'],'items':{'119':1,'120':1}})
             self.save(data);self.audit('profile_migration',{'player':data['id'],'schema':data['profileSchemaVersion']})
+        if not data.get('privateSpShardBoxStackFixV1'):
+            from .inventory import coalesce_sp_shard_boxes
+            coalesce_sp_shard_boxes(data)
+            data['privateSpShardBoxStackFixV1']=1
+            self.save(data)
         from .state import refresh_time, fingerprint, defer_refresh_snapshots
         before_refresh=fingerprint(data)
         with defer_refresh_snapshots(data):
