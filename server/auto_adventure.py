@@ -73,7 +73,9 @@ class AutoAdventure:
   try:
    while not data.get('stopRequested'):
     if self.is_online(account):data.update(status='stopped',reason='Đã dừng khi đăng nhập');break
-    p=self.store.player(account);floor=endless.top(p,401)+1
+    player_row=self.store.db.execute('SELECT data FROM players WHERE account=?',(account,)).fetchone()
+    if not player_row:raise ValueError('Không tìm thấy nhân vật')
+    p=json.loads(player_row['data']);floor=endless.top(p,401)+1
     if floor>5000:data.update(status='complete',reason='Đã đạt tầng 5000',floor=floor-1);break
     smap=next((v for v in endless.maps().values() if v['bmapId']==401 and v['no']==floor),None)
     if not smap:data.update(status='complete',reason='Đã hết tầng');break
