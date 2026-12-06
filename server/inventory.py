@@ -20,6 +20,33 @@ def entity(kind):
 
 def active(item,now=None):return not item.get('expireTime') or item['expireTime']>=(int(time.time()*1000)if now is None else now)
 
+SP_SHARD_BOX_NAMES={'Rương chọn SP · 10 mảnh','Rương chọn SP · 20 mảnh'}
+SP_SHARD_BOX_STACK_LIMIT=9999
+
+def is_sp_shard_box(item):
+    return item.get('kindId')==351 and item.get('kindName') in SP_SHARD_BOX_NAMES
+
+def coalesce_sp_shard_boxes(player):
+    """Merge previously issued identical 10/20 shard boxes into stack slots."""
+    items=player['bag']['items'];fields=('kindName','desc','imgId','color','dropListDesc','rdDropListDesc','selectCount','expireTime')
+    groups={};changed=False
+    for key,item in list(items.items()):
+        if not is_sp_shard_box(item):continue
+        signature=tuple(item.get(field) for field in fields);targets=groups.setdefault(signature,[])
+        if not targets:
+            targets.append(key);continue
+        remaining=item['count']
+        for target_key in targets:
+            target=items[target_key];room=SP_SHARD_BOX_STACK_LIMIT-target['count']
+            if room<=0:continue
+            moved=min(room,remaining);target['count']+=moved;remaining-=moved
+            if not remaining:break
+        if remaining:
+            item['count']=remaining;targets.append(key)
+        else:del items[key]
+        changed=True
+    return changed
+
 def weighted(weights):
     total=sum(weights.values())
     if total<=0:raise ValueError('Trọng số không hợp lệ')
@@ -92,6 +119,7 @@ def insert(player,kind,count,extra=None):
         extra={**extra,'privateBoxConfig':config}
     box_fields=('kindName','desc','imgId','color','dropListDesc','rdDropListDesc','selectCount')
     box_model=model(kind,extra)if kind==351 else None
+    if box_model and is_sp_shard_box(box_model):limit=SP_SHARD_BOX_STACK_LIMIT
     while count:
         existing=next((item for item in bag['items'].values()if item['kindId']==kind and active(item) and item.get('expireTime')==extra.get('expireTime') and (box_model is None or all(item.get(k)==box_model.get(k)for k in box_fields)) and (limit<0 or item['count']<limit)),None)
         if existing:
@@ -116,5 +144,5 @@ def repair(player):
         defaults=model(item['kindId'])
         for field,value in defaults.items():item.setdefault(field,value)
         if row['type']=='ship':ship_attrs(item)
-        if row['maxNum']==1 and item['count']>1:
+        if row['maxNum']==1 and item['count']>1 and not is_sp_shard_box(item):
             remaining=item['count']-1;item['count']=1;insert(player,item['kindId'],remaining,{'expireTime':item['expireTime']}if item.get('expireTime') else {})
