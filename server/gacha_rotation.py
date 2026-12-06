@@ -1,4 +1,4 @@
-"""Scheduled replacement of one weighted row in a custom summon pool."""
+"""Scheduled replacement of one weighted hero row in a custom summon pool."""
 import copy,json,time
 from functools import lru_cache
 from . import liveops
@@ -10,8 +10,7 @@ def sss_classes():
  from .profile import table
  return {r['classId'] for r in table('soul') if r.get('star',0)>=3}
 def eligible(kind):
- row=entity(kind)
- return row['type'] not in ('role','soul') or row.get('classId') in sss_classes()
+ return entity(kind)['type']=='role'
 def default_advanced(pool):
  from .profile import table
  drops=table('drop');root=[r for r in drops if r['classId']==pool]
