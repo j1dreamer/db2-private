@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Update an existing DB2 managed VPS without replacing its configuration.
 set -Eeuo pipefail
-REF=a24fa181c27d5285898e47a6b5bef074853dbb72
+REF=ba3d89d48244fdab060a6c0ef07fac8379e5e833
 REPO=j1dreamer/db2-private
 command -v curl >/dev/null || { echo 'Thiếu curl.' >&2; exit 1; }
 command -v python3 >/dev/null || { echo 'Thiếu python3.' >&2; exit 1; }
