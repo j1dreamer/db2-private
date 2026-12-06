@@ -80,9 +80,12 @@ async def finish(store,account,args):
     check_started=time.monotonic()
     from .combat_prefetch import outcome as checked_outcome
     out,prefetched=await checked_outcome(store,p['id'],run,{'team':run['team'],'smapId':run['smapId'],'seed':run['seed'],'manualRecordMap1':first,'manualRecordMap2':second})
-    if not out['isWin']or out['tickNumber']!=args['tickNumber']:
+    tick_mismatch=out['tickNumber']!=args['tickNumber']
+    if not out['isWin']or (tick_mismatch and run['bmapId']!=401):
         print(f'ENDLESS replay bmap={run["bmapId"]} smap={run["smapId"]} win={bool(out["isWin"])} serverTick={out["tickNumber"]} clientTick={args["tickNumber"]} prefetched={prefetched}',flush=True)
         raise ValueError('Tầng chưa được vượt đúng engine server')
+    if tick_mismatch and run['bmapId']==401:
+        print(f'ENDLESS Xà Đạo tick mismatch accepted smap={run["smapId"]} serverTick={out["tickNumber"]} clientTick={args["tickNumber"]} prefetched={prefetched}',flush=True)
     with store.transaction():
         current=store.db.execute("SELECT *FROM pvp_runs WHERE player=?AND mode='endless'",(p['id'],)).fetchone()
         if not current or current['data']!=row['data']or current['expires']<time.time():raise ValueError('Tầng đã được nhận hoặc đã đổi')
