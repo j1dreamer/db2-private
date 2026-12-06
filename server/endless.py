@@ -71,10 +71,17 @@ def begin(store,account,args):
         return delta(before,p,'logic.endlessHandler.begin',{'seed':run['seed']})
 
 async def finish(store,account,args):
-    p=store.player(account);row=store.db.execute("SELECT *FROM pvp_runs WHERE player=?AND mode='endless'",(p['id'],)).fetchone()
+    player_row=store.db.execute('SELECT id FROM players WHERE account=?',(account,)).fetchone()
+    if not player_row:raise ValueError('Không tìm thấy nhân vật')
+    row=store.db.execute("SELECT *FROM pvp_runs WHERE player=?AND mode='endless'",(player_row['id'],)).fetchone()
     if not row or row['expires']<time.time():raise ValueError('Không có trận đang chờ')
-    run=json.loads(row['data']);ships=args.get('shipIdxs',[])
-    if not isinstance(ships,list)or validate_team(p,args.get('teamIndexs'))!=run['indices']or list(map(str,ships))!=run['ships']or args.get('smapId')!=run['smapId']or args.get('bmapId')!=run['bmapId']or type(args.get('seed'))is not int or args['seed']!=run['seed']or p['privateDay']!=run['day']:raise ValueError('Trận không khớp tầng đã chọn')
+    run=json.loads(row['data']);ships=args.get('shipIdxs',[]);raw_indices=args.get('teamIndexs')
+    if not isinstance(raw_indices,list)or not 1<=len(raw_indices)<=5:raise ValueError('Đội hình không hợp lệ')
+    indices=[]
+    for value in raw_indices:
+        if type(value)not in (int,str)or not str(value).isdigit():raise ValueError('Đội hình không hợp lệ')
+        indices.append(str(int(value)))
+    if len(set(indices))!=len(indices)or indices!=run['indices']or not isinstance(ships,list)or list(map(str,ships))!=run['ships']or args.get('smapId')!=run['smapId']or args.get('bmapId')!=run['bmapId']or type(args.get('seed'))is not int or args['seed']!=run['seed']:raise ValueError('Trận không khớp tầng đã chọn')
     first=args.get('manualRecordMap1',{});second=args.get('manualRecordMap2',{});validate_records(first);validate_records(second);integer(args.get('tickNumber'),'Tick',1,10000)
     if maps()[run['smapId']]['mobZoneCount']==1:first,second=second,{}
     check_started=time.monotonic()
@@ -90,7 +97,7 @@ async def finish(store,account,args):
         current=store.db.execute("SELECT *FROM pvp_runs WHERE player=?AND mode='endless'",(p['id'],)).fetchone()
         if not current or current['data']!=row['data']or current['expires']<time.time():raise ValueError('Tầng đã được nhận hoặc đã đổi')
         p=store.player(account);before=snapshot(p);smap=maps()[run['smapId']]
-        if p['privateDay']!=run['day']or top(p,run['bmapId'])+1!=smap['no']:raise ValueError('Tiến độ tầng đã đổi')
+        if validate_team(p,args.get('teamIndexs'))!=run['indices']or p['privateDay']!=run['day']or top(p,run['bmapId'])+1!=smap['no']:raise ValueError('Tiến độ tầng đã đổi')
         set_top(p,run['bmapId'],smap['no']);rewards=grant(p,run['rewards']);typ=family(run['bmapId'])
         if typ in ('fruit','starSign'):
             state=p['endless'];state[typ+'MapUseRolesNo']+=1;key=typ+'MapPassTimesMap';state.setdefault(key,{})[str(run['bmapId'])]=state.get(key,{}).get(str(run['bmapId']),0)+1
