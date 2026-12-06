@@ -213,7 +213,7 @@ class Store:
             from .economy import reward_settings
             data['privateVoucherExpiryMinute']=reward_settings(self)['voucherExpiryMinute']
             from .daily_vouchers import refresh as refresh_daily_vouchers
-            changed=refresh_daily_vouchers(data)or changed
+            changed=refresh_daily_vouchers(data,self)or changed
             changed=refresh_due(data,store=self)or changed
             from .tasks import refresh as refresh_tasks
             changed=refresh_tasks(self,data)or changed
@@ -289,7 +289,8 @@ class Store:
             self.audit('starter_tickets',{'player':profile['id'],'items':{'119':1,'120':1}})
             from .state import refresh_time
             from .tasks import refresh
-            refresh_time(profile);refresh(self,profile)
+            from .daily_vouchers import refresh as refresh_daily_vouchers
+            refresh_time(profile);refresh(self,profile);refresh_daily_vouchers(profile,self)
             from .activities import refresh as refresh_activities
             refresh_activities(self,profile);self.save(profile)
             return profile
@@ -324,8 +325,7 @@ class Store:
                 import datetime
                 refresh_time(data);now=time.time();zone=datetime.timezone(datetime.timedelta(hours=7));today=datetime.datetime.fromtimestamp(now,zone).replace(hour=0,minute=0,second=0,microsecond=0)
                 data['privateVoucherPassUntil']=max(today.timestamp(),data.get('privateVoucherPassUntil',0))+config['passDays']*86400
-                previous=stack_count(data,1);refresh_daily_vouchers(data);added=stack_count(data,1)-previous
-                if added:counts['1']=counts.get('1',0)+added
+                refresh_daily_vouchers(data,self)
                 from .activities import refresh as refresh_activities
                 refresh_activities(self,data)
             self.save(data)
