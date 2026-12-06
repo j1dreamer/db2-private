@@ -71,15 +71,22 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
             if action=='status':result=auto_adventure.status(uid)
             elif action=='arenaTeam':result=auto_adventure.arena_team(uid)
             elif action=='stop':result=auto_adventure.stop(uid)
-            elif action=='startOffline':
-                if body.get('confirmed') is not True:raise ValueError('Cần xác nhận đăng xuất để treo offline')
+            elif action in ('start','startOffline'):
+                if action=='startOffline' and body.get('confirmed') is not True:raise ValueError('Cần xác nhận đăng xuất để treo offline')
                 async with account_lock(uid):
-                    prepared=auto_adventure.prepare(uid,body.get('team'),body.get('ships',[]),body.get('lossLimit'),'endless')
-                    if type(body.get('expectedFloor')) is not int or body['expectedFloor']!=prepared[4]:
+                    team=body.get('team',body.get('teamIndexs'))
+                    ships=body.get('ships',body.get('shipIdxs',[]))
+                    loss_limit=body.get('lossLimit',3);mode=body.get('mode','endless')
+                    prepared=auto_adventure.prepare(uid,team,ships,loss_limit,mode)
+                    expected_floor=body.get('expectedFloor',body.get('floor'))
+                    if expected_floor is not None and (type(expected_floor) is not int or expected_floor!=prepared[4]):
                         raise ValueError('Tiến độ Xà Đạo đã thay đổi hoặc không khớp; hãy đăng nhập lại và kiểm tra')
                     await asyncio.gather(*(peer.close(code=1000,message=b'Offline adventure') for peer in list(live.get(uid,())) if not peer.closed))
-                    if is_online(uid):raise ValueError('Tài khoản vẫn đang trực tuyến')
-                    result=auto_adventure.start(uid,body.get('team'),body.get('ships',[]),body.get('lossLimit'),'endless')
+                    for _ in range(20):
+                        if not is_online(uid):break
+                        await asyncio.sleep(.025)
+                    if is_online(uid):raise ValueError('Không thể đóng kết nối game; hãy thử lại')
+                    result=auto_adventure.start(uid,team,ships,loss_limit,mode)
             else:raise ValueError('Thao tác tự đi không hợp lệ')
             return web.json_response({'ok':True,'run':{k:v for k,v in result.items() if k!='pending'}})
         except (ValueError,TypeError,KeyError) as exc:return web.json_response({'error':str(exc)},status=400)
