@@ -75,6 +75,25 @@ class Store:
         CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,created INTEGER NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL);
         ''')
         self.prepare_rules_baseline(path)
+        self.prepare_voucher_pass_code()
+    def prepare_voucher_pass_code(self):
+        from .liveops import put,record
+        if record(self,'voucher-pass-code-v2'):return
+        with self.transaction():
+            if record(self,'voucher-pass-code-v2'):return
+            self.db.execute('INSERT OR IGNORE INTO giftcodes VALUES(?,?,?,?)',('PASS30FREE',0,4102444800,1000000))
+            self.db.execute('UPDATE giftcodes SET expires=?,max_uses=max(max_uses,?) WHERE code=?',(4102444800,1000000,'PASS30FREE'))
+            config=record(self,'giftcode:PASS30FREE')
+            config.update(enabled=True,passDays=30)
+            config.setdefault('rewards',[])
+            put(self,'giftcode:PASS30FREE',config)
+            now=time.time()
+            for (player_id,data_json) in self.db.execute('SELECT p.id,p.data FROM redemptions r JOIN players p ON p.id=r.player WHERE r.code=?',('PASS30FREE',)).fetchall():
+                data=json.loads(data_json)
+                if not data.get('privateVoucherPassUntil'):
+                    data['privateVoucherPassUntil']=now+30*86400
+                    self.db.execute('UPDATE players SET data=? WHERE id=?',(json.dumps(data,ensure_ascii=False),player_id))
+            put(self,'voucher-pass-code-v2',{'done':True})
     def prepare_rules_baseline(self,path):
         """Snapshot existing committed SQLite state before the one-time rules switch."""
         from pathlib import Path
@@ -129,6 +148,8 @@ class Store:
         from .shops import refresh_due
         from .economy import reward_settings
         data['privateVoucherExpiryMinute']=reward_settings(self)['voucherExpiryMinute']
+        from .daily_vouchers import refresh as refresh_daily_vouchers
+        changed=refresh_daily_vouchers(data)or changed
         changed=refresh_due(data,store=self)or changed
         from .tasks import refresh as refresh_tasks
         changed=refresh_tasks(self,data)or changed
@@ -184,7 +205,10 @@ class Store:
             self.audit('starter_tickets',{'player':profile['id'],'items':{'119':1,'120':1}})
             from .state import refresh_time
             from .tasks import refresh
-            refresh_time(profile);refresh(self,profile)
+            refresh_time(profile)
+            from .daily_vouchers import refresh as refresh_daily_vouchers
+            refresh_daily_vouchers(profile)
+            refresh(self,profile)
             from .activities import refresh as refresh_activities
             refresh_activities(self,profile);self.save(profile)
             return profile
@@ -213,6 +237,14 @@ class Store:
             data['gem']+=row['gem'];counts={'102':row['gem']}if row['gem']else{}
             from .adventure import grant
             for kind,n in grant(data,config.get('rewards',[])).items():counts[kind]=counts.get(kind,0)+n
+            if config.get('passDays',0):
+                from .state import refresh_time
+                import datetime
+                refresh_time(data);now=time.time();zone=datetime.timezone(datetime.timedelta(hours=7))
+                today=datetime.datetime.fromtimestamp(now,zone).replace(hour=0,minute=0,second=0,microsecond=0)
+                data['privateVoucherPassUntil']=max(today.timestamp(),data.get('privateVoucherPassUntil',0))+config['passDays']*86400
+                from .activities import refresh as refresh_activities
+                refresh_activities(self,data)
             self.save(data)
             self.audit('redeem',{'player':player,'code':code,'gem':row['gem']})
             return(data,counts)if return_counts else data

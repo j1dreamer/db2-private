@@ -1,0 +1,21 @@
+"""Daily expiring vouchers and a claim-once-per-day 30-day pass."""
+import time
+from .inventory import insert
+
+def refresh(player):
+    day=player['privateDay']
+    if player.get('privateDailyVoucherDay')==day:
+        return False
+    insert(player,1,20000)
+    player['privateDailyVoucherDay']=day
+    return True
+
+def claim_pass_daily(player):
+    day=player['privateDay']
+    if player.get('privateVoucherPassUntil',0)<=time.time():
+        raise ValueError('Pass vé ngày đã hết hạn')
+    if player.get('privateVoucherPassDay')==day:
+        raise ValueError('Quà vé ngày hôm nay đã nhận')
+    insert(player,1,30000)
+    player['privateVoucherPassDay']=day
+    return {'1':30000}

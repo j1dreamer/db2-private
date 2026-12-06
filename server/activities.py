@@ -149,6 +149,23 @@ def refresh(store,p):
         p['activity']['privateIconImage'][name]=entry.get('iconImage') or 'none'
         if entry.get('showLobby',False) and entry.get('showIcon',True) and liveops.window(entry)['active'] and p['level']>=entry.get('minLevel',1):
             p['activity']['privateLobbyEvents'][name]={'name':entry.get('name',name),'image':entry.get('iconImage') or '126','order':entry.get('iconOrder',100)+1}
+    pass_name='privateVoucherPassDaily'
+    if p.get('privateVoucherPassUntil',0)>time.time():
+        received=p.get('privateVoucherPassDay')==day
+        maps[pass_name]=event(pass_name,'login',start,end,{'playerLevel':p['level']},[
+            reward('1x30000',{'playerLevel':1},received,{'playerLevel':p['level']})
+        ],title='Vé ngày · Pass 30 ngày',privateClaimPeriod=day)
+        p['activity']['privateIcon'][pass_name]=1 if not received else 2
+        p['activity']['privateIconOrder'][pass_name]=0
+        p['activity']['privateIconImage'][pass_name]='126'
+        if not received:
+            p['activity']['privateLobbyEvents'][pass_name]={'name':'Nhận vé ngày','image':'126','order':0}
+    else:
+        maps.pop(pass_name,None)
+        p['activity']['privateIcon'].pop(pass_name,None)
+        p['activity']['privateIconOrder'].pop(pass_name,None)
+        p['activity']['privateIconImage'].pop(pass_name,None)
+        p['activity']['privateLobbyEvents'].pop(pass_name,None)
     # The generic activity panel reads the raw activity map without checking
     # dates. Removing this disabled entry also hides it on older clients.
     if not liveops.is_open(store,'privateLogin'):maps.pop('privateLogin',None)
@@ -173,7 +190,11 @@ def claim_batch(store,account,names,indices):
         p=store.player(account);before=snapshot(p);day,_,_,week,_,_=periods();counts={};state=p['privateActivities'];now=time.time()
         for name,index in normalized:
             config=p['activity']['map'].get(name)
-            if name.startswith(('topUpMoneyNewRole_','privateOfferShop_')):
+            if name=='privateVoucherPassDaily':
+                if index!=0:raise ValueError('Phần thưởng không tồn tại')
+                from .daily_vouchers import claim_pass_daily
+                _merge(counts,claim_pass_daily(p))
+            elif name.startswith(('topUpMoneyNewRole_','privateOfferShop_')):
                 from .offer_shops import claim_free
                 _merge(counts,claim_free(store,p,name,index))
             elif name.startswith('spEvent_'):
