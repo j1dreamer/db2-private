@@ -29,8 +29,12 @@ def item_view(row,detail=False):
    out['box']=box_preview(row)
  return out
 
+def query_integer(req,key,default):
+ try:return int(req.query.get(key,default))
+ except (TypeError,ValueError):return default
+
 def page_args(req):
- page=max(1,int(req.query.get('page',1)));limit=min(100,max(1,int(req.query.get('limit',24))))
+ page=max(1,query_integer(req,'page',1));limit=min(100,max(1,query_integer(req,'limit',24)))
  return page,limit
 
 def stamp(store):
@@ -154,10 +158,10 @@ class Admin:
    for line in result['items']:line['item']=item_view(entities()[line['kindId']])if line['kindId']in entities()else{'id':line['kindId'],'name':'Vật phẩm thiếu định nghĩa #'+str(line['kindId']),'type':'unknown','image':None}
    return result
   if path=='/admin/economy':return self.economy_data(req)
-  if path=='/admin/calendar':return {'items':liveops.calendar(s,int(req.query['start']),int(req.query['end'])),'timezone':'Asia/Ho_Chi_Minh'}
+  if path=='/admin/calendar':return {'items':liveops.calendar(s,query_integer(req,'start',0),query_integer(req,'end',0)),'timezone':'Asia/Ho_Chi_Minh'}
   if path=='/admin/gacha':return self.gacha()
   if path=='/admin/giftcodes':return {'items':self.codes()}
-  if path=='/admin/audit':return self.audit(req.query.get('action',''),int(req.query.get('limit',40)),int(req.query.get('page',1)))
+  if path=='/admin/audit':return self.audit(req.query.get('action',''),query_integer(req,'limit',40),query_integer(req,'page',1))
   if path=='/admin/api':return {'players':self.raw_players(),'giftcodes':self.codes(),'events':[self.event_view(e)for e in liveops.custom_events(s)if not e.get('deleted')],'gacha':[{'pool':r['pool'],**json.loads(r['data'])}for r in s.db.execute('SELECT pool,data FROM pool_entries')],'audit':self.audit('',40)['items'],'version':liveops.revision(s)}
   raise ValueError('Mục quản trị không tồn tại')
  def player_summary(self,p,online):return {k:p.get(k)for k in('id','name','userName','level','gem','coin','power','actionPoint','skillPoint','ctime','atime','privateGM')}|{'vip':p['vip']['level'],'online':p['id']in online,'roles':len(p['team']['roles']),'items':len(p['bag']['items'])}
