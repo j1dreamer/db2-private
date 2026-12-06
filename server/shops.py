@@ -80,6 +80,7 @@ def buy(store,account,args):
         typ,item=matches[0];allowed(p,int(typ))
         if item['isSaleOut']:raise ValueError('Hàng hóa đã bán hết')
         if p['vip']['level']<item['requireVip']:raise ValueError('Chưa đủ VIP để mua')
+        if item['moneyId']==1:raise ValueError('Vé giới hạn chỉ dùng để đổi vé thường')
         consume(p,item['moneyId'],item['price'])
         rewards=add_reward(p,{'entityId':item['entityId'],'count':item['count'],'extra':{}})
         if not item.get('isUnlimit'):item['isSaleOut']=True

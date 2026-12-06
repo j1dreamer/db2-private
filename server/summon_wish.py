@@ -25,21 +25,26 @@ def validate(data):
 
 def refresh(store,player):
  from . import wish_rotation
- point=player['point'];before=copy.deepcopy(point);base=config(store);cfg=wish_rotation.effective(store);classes=cfg['classes']
+ point=player['point'];before=copy.deepcopy(point);cfg=wish_rotation.effective(store,player);classes=cfg['classes']
  if not cfg['enabled'] or not classes:point['advancedSpecialInfo']=None
  else:
   if point.get('advancedLuckClassId') not in classes:
-   rotating=set(wish_rotation.config(store)['classes'])|set(base['classes'][:1]);previous=point.get('advancedLuckClassId')
    point['advancedLuckClassId']=classes[0]
-   if previous not in rotating:point['advancedLuck']=0
   point['advancedLuck']=max(0,min(int(point.get('advancedLuck',0)),cfg['maxLuck']-1))
   bonus=chance_bps(cfg,point['advancedLuck'])/10000
   rates={}
+  from .gameplay import rows
+  from .gacha_rotation import entries as current_pool_entries
+  pool=(202,203,204)[point['selectAdvancedIdx']]
+  pool_entries=current_pool_entries(store,pool)
+  role_classes={r['kindId']:r['classId'] for r in rows('role')}
   for i in classes:
-   ordinary=float(native_probability(store,player,i));total=1.0 if point['advancedLuck']+1>=cfg['maxLuck'] else bonus+(1-bonus)*ordinary
+   ordinary=float(native_probability(store,player,i,pool_entries,role_classes));total=1.0 if point['advancedLuck']+1>=cfg['maxLuck'] else bonus+(1-bonus)*ordinary
    rates[str(i)]=total/2
-  rotate=wish_rotation.state(store)
-  point['advancedSpecialInfo']={'classIds':classes,'maxLuckMap':{str(i):cfg['maxLuck'] for i in classes},'baseRateMap':rates,'maxRateIncRatio':0,'endTime':rotate['nextAt']*1000 if rotate['nextAt'] else 4102444800000}
+  from . import gacha_rotation
+  rotate=wish_rotation.state(store);pool=(202,203,204)[point['selectAdvancedIdx']];pool_rotate=gacha_rotation.state(store,pool)
+  deadlines=[x for x in (rotate['nextAt'],pool_rotate['nextAt']) if x]
+  point['advancedSpecialInfo']={'classIds':classes,'maxLuckMap':{str(i):cfg['maxLuck'] for i in classes},'baseRateMap':rates,'maxRateIncRatio':0,'endTime':min(deadlines)*1000 if deadlines else 4102444800000}
  return before!=point
 
 def chance_bps(cfg,luck):
@@ -68,14 +73,15 @@ def drop_probability(drop,class_id):
   return 1-miss
  return visit(drop,set())
 
-def native_probability(store,player,class_id):
+def native_probability(store,player,class_id,overrides=None,classes=None):
  """Probability that the next ordinary advanced draw includes the class."""
  from .gameplay import rows
  from .rules import constants
  index=player['point']['selectAdvancedIdx'];pool=(202,203,204)[index]
- classes={r['kindId']:r['classId'] for r in rows('role')}
- from .gacha_rotation import entries as current_pool_entries
- overrides=current_pool_entries(store,pool)
+ if classes is None:classes={r['kindId']:r['classId'] for r in rows('role')}
+ if overrides is None:
+  from .gacha_rotation import entries as current_pool_entries
+  overrides=current_pool_entries(store,pool)
  if overrides:
   total=sum(r['weight'] for r in overrides)
   return Fraction(sum(r['weight'] for r in overrides if classes.get(r['entityId'])==class_id),total)

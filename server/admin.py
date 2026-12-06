@@ -186,13 +186,16 @@ class Admin:
     if options is None and key in ('scorePoint2','scorePoint3'):
      from .recruit_reference import SCORES as RECRUIT_X7_SCORES,milestones as recruit_milestones
      options={'scores':RECRUIT_X7_SCORES,'boxes':recruit_milestones(key)}
-    else:options=copy.deepcopy(options) if options is not None else {'scores':SCORES,'boxes':[description(x)for x in BOXES]}
+    else:options=copy.deepcopy(options) if options is not None else {'scores':SCORES,'boxes':liveops.star_sign_milestones() if key=='scorePointStarSign' else [description(x)for x in BOXES]}
     if key in ('scorePoint1','scorePoint2','scorePoint3','scorePointStarSign'):
      options['poolCustomized']='pool' in options;options['pool']=liveops.score_pool(self.store,key)
      from .recruit_reference import ranking as recruit_reference_ranking
      options.setdefault('ranking',recruit_reference_ranking(key))
    if key=='privateSelect'and options is None:options={'choices':[description(x)for x in SELECT]}
-   if key=='dream'and options is None:options={'tiles':[description(x)for x in('101x5000','20001x5','93x10','23001x5')],'lap':description('93x100')}
+   if key=='dream'and options is None:options={'tiles':[description(x)for x in('333x1','50670x10','50680x10','50320x10')],'lap':description('93x100')}
+   if key=='dream':
+    from .dream_rotation import config as dream_rotation_config
+    options['rotation']=dream_rotation_config(self.store)
    groups=[{'label':f'Mốc {i+1}','items':r['items']}for i,r in enumerate(reward_rows)]
    if key in ('scorePoint1','scorePoint2','scorePoint3','scorePointStarSign'):groups.extend({'label':f'Chiêu mộ · ô {i+1}','items':[r]}for i,r in enumerate(options.get('pool',[])))
    for field,label in (('boxes','Rương mốc'),('choices','Lựa chọn'),('tiles','Nhóm ô')):
@@ -225,17 +228,17 @@ class Admin:
   swaps=[]
   for name,cfgx in economy.exchanges(s).items():
    rows=[]
-   for row in cfgx['list']:rows.append({**row,'rewards':description(row['getDesc'])if name=='exchange2'else[{'entityId':row['entityId'],'count':row['count'],'extra':row['extra']}],'costs':description(row['needDesc'])if name=='exchange2'else[]})
+   for row in cfgx['list']:rows.append({**row,'rewards':description(row['getDesc'])if name in ('exchange2','privateTicketExchange','privateResourceExchange')else[{'entityId':row['entityId'],'count':row['count'],'extra':row['extra']}],'costs':description(row['needDesc'])if name in ('exchange2','privateTicketExchange','privateResourceExchange')else[]})
    swaps.append({**cfgx,'id':name,'rows':rows,'open':economy.active(cfgx)})
   from . import offer_shops
   from .offer_reference import presets as offer_presets
   pack_row=s.db.execute('SELECT version FROM ops_records WHERE key=?',('activity:privatePackIcon',)).fetchone()
   pack_icon={**liveops.record(s,'activity:privatePackIcon'),'version':pack_row[0] if pack_row else 0}
-  return {'packIcon':pack_icon,'offerPresets':offer_presets(),'offerShops':offer_shops.config(s)['shops'],'offerShopsVersion':offer_shops.version(s),'shops':[{'id':i+1,'name':name}for i,name in enumerate(names)],'shopType':kind,'shopRows':stock,'shopHours':cfg['hours'],'shopVersion':economy.version(s,'shop:'+str(kind)),'shopRefreshCosts':constants('server.SHOP.CONSTS.REFRESH_COST_MONEY_MAP').get(str(kind),[0,50,100,100,200]),'shopSource':'eng-client','offers':offers,'goodsVersion':economy.version(s,'goods'),'exchanges':swaps,'exchangeVersion':economy.version(s,'exchanges'),'rewardSettings':economy.reward_settings(s),'rewardVersion':economy.version(s,'rewards'),'rewardSource':'private-server-rule','offerSource':'private-server-rule','expeditionFinals':{'normal':13,'six':12}}
+  return {'packIcon':pack_icon,'offerPresets':offer_presets(),'offerShops':offer_shops.config(s)['shops'],'offerShopsVersion':offer_shops.version(s),'shops':[{'id':i+1,'name':name}for i,name in enumerate(names)],'shopType':kind,'shopRows':stock,'shopHours':cfg['hours'],'shopVersion':economy.version(s,'shop:'+str(kind)),'shopRefreshCosts':constants('server.SHOP.CONSTS.REFRESH_COST_MONEY_MAP').get(str(kind),[0,50,100,100,200]),'shopSource':'eng-client','offers':offers,'goodsVersion':economy.version(s,'goods'),'exchanges':swaps,'exchangeVersion':economy.version(s,'exchanges'),'rewardSettings':economy.reward_settings(s),'rewardVersion':economy.version(s,'rewards'),'dailyActiveRewards':economy.daily_active_rewards(s),'dailyActiveVersion':economy.version(s,'dailyActiveRewards'),'rewardSource':'private-server-rule','offerSource':'private-server-rule','expeditionFinals':{'normal':13,'six':12}}
  def codes(self):
   rows=[]
   for r in self.store.db.execute('SELECT *FROM giftcodes ORDER BY rowid DESC'):
-   cfg=liveops.record(self.store,'giftcode:'+r['code']);uses=self.store.db.execute('SELECT count(*)FROM redemptions WHERE code=?',(r['code'],)).fetchone()[0];rows.append({**dict(r),'used':uses,'enabled':cfg.get('enabled',True),'rewards':cfg.get('rewards',[]),'status':'paused'if not cfg.get('enabled',True)else'expired'if r['expires']<=time.time()else'exhausted'if uses>=r['max_uses']else'active'})
+   cfg=liveops.record(self.store,'giftcode:'+r['code']);uses=self.store.db.execute('SELECT count(*)FROM redemptions WHERE code=?',(r['code'],)).fetchone()[0];rows.append({**dict(r),'used':uses,'enabled':cfg.get('enabled',True),'rewards':cfg.get('rewards',[]),'passDays':cfg.get('passDays',0),'status':'paused'if not cfg.get('enabled',True)else'expired'if r['expires']<=time.time()else'exhausted'if uses>=r['max_uses']else'active'})
   return rows
  def audit(self,action,limit=40,page=1):
   limit=min(100,max(1,limit));page=max(1,page);where=' WHERE action=?'if action else'';args=(action,)if action else();total=self.store.db.execute('SELECT count(*)FROM audit'+where,args).fetchone()[0];rows=[dict(r)for r in self.store.db.execute('SELECT *FROM audit'+where+' ORDER BY id DESC LIMIT ? OFFSET ?',(*args,limit,(page-1)*limit))]
@@ -287,7 +290,7 @@ class Admin:
    ids=b.get('heroes',[])
    if not isinstance(ids,list) or any(type(i)is not int or i not in by_kind for i in ids):raise ValueError('Cần chọn tướng hợp lệ')
    data=summon_wish.validate({**b,'classes':[by_kind[i] for i in ids]});rotation=wish_rotation.config(s)
-   if rotation['enabled'] and (not data['classes'] or set(rotation['classes'])&set(data['classes'][1:])):raise ValueError('Danh sách Cầu Nguyện xung đột lịch xoay; tắt hoặc sửa lịch trước')
+   if rotation['enabled'] and not data['classes']:raise ValueError('Cần ít nhất một tướng Cầu Nguyện cố định khi bật lịch xoay')
    liveops.put(s,summon_wish.KEY,data,b.get('version'));return
   if a=='wish_rotation_save':
    from . import summon_wish,wish_rotation
@@ -405,14 +408,15 @@ class Admin:
    liveops.put(s,'wheel-prizes'+(':'+kind if kind else''),liveops.validate_prizes(b['entries']),b.get('version'));return
   if a in('giftcode','giftcode_save'):
    code=str(b['code']).strip();gem=int(b.get('gem',0));uses=int(b.get('max_uses',100));expires=int(b.get('expires',time.time()+30*86400));loot=liveops.rewards(b.get('rewards',[]),True);enabled=b.get('enabled',True)
-   if a=='giftcode_save'and gem==0 and not loot:raise ValueError('Giftcode cần gem hoặc ít nhất một vật phẩm')
+   old_cfg=liveops.record(s,'giftcode:'+code);pass_days=integer(b.get('passDays',old_cfg.get('passDays',0)),'Số ngày pass',0,3650)
+   if a=='giftcode_save'and gem==0 and not loot and not pass_days:raise ValueError('Giftcode cần gem, vật phẩm hoặc pass')
    if not code or len(code)>64 or any(ord(c)<32 for c in code)or not 0<=gem<=10**9 or uses<1 or expires<0 or type(enabled)is not bool:raise ValueError('Giftcode không hợp lệ')
    old=s.db.execute('SELECT code FROM giftcodes WHERE code=?',(code,)).fetchone()
    if a=='giftcode'and old:raise ValueError('Mã đã tồn tại')
    used=s.db.execute('SELECT count(*)FROM redemptions WHERE code=?',(code,)).fetchone()[0]
    integer(uses,'Giới hạn lượt',1,10**9);integer(expires,'Hạn dùng',1,4102444800)
    if uses<used:raise ValueError('Giới hạn mới nhỏ hơn số lượt đã dùng')
-   s.db.execute('INSERT INTO giftcodes VALUES(?,?,?,?)ON CONFLICT(code)DO UPDATE SET gem=excluded.gem,expires=excluded.expires,max_uses=excluded.max_uses',(code,gem,expires,uses));liveops.put(s,'giftcode:'+code,{'enabled':enabled,'rewards':loot});return
+   s.db.execute('INSERT INTO giftcodes VALUES(?,?,?,?)ON CONFLICT(code)DO UPDATE SET gem=excluded.gem,expires=excluded.expires,max_uses=excluded.max_uses',(code,gem,expires,uses));liveops.put(s,'giftcode:'+code,{'enabled':enabled,'rewards':loot,'passDays':pass_days});return
   if a=='giftcode_toggle':
    cfg=liveops.record(s,'giftcode:'+b['code']);cfg['enabled']=b['enabled']
    if type(cfg['enabled'])is not bool:raise ValueError('Trạng thái không hợp lệ')

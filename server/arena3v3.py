@@ -1,5 +1,6 @@
 """Three owned teams, bracket ladders, best-of-three replay and statue rewards."""
 import copy,json,secrets,time
+from .state import fingerprint
 from . import arena
 from .profile import character,table
 from .inventory import entity,active
@@ -63,8 +64,8 @@ def refresh(store,p):
         prior=store.db.execute('SELECT 1 FROM multi_ladder WHERE mode=?AND player=?AND source=?',(MODE,p['id'],'player')).fetchone()
         if prior and p['level']>=40 and len(p['team']['roles'])>=15:ensure(store,p);return True
         return False
-    before=json.dumps(p,sort_keys=True);accrue(p);p['arena3v3']['rank']=row['rank'];p['arena3v3']['hourCoin']=hour_coin(row['rank'])
-    return before!=json.dumps(p,sort_keys=True)
+    before=fingerprint(p);accrue(p);p['arena3v3']['rank']=row['rank'];p['arena3v3']['hourCoin']=hour_coin(row['rank'])
+    return before!=fingerprint(p)
 
 def ensure(store,p):
     cfg=constants('server.ARENA_3V3.CONSTS')

@@ -267,9 +267,9 @@ def purchase(store,p,action,args):
  if offer['privateUsed']>=offer['privateLimit']:raise ValueError('Đã hết lượt mua')
  voucher=(b['offers'][i].get('currency','gem')=='voucher') if i<n else (b.get(('login' if i==n else 'pass')+'UnlockCurrency','gem')=='voucher')
  if voucher:
-  if action not in ('costTopUpPoint','costTopUpPoint2'):raise ValueError('Gói này chỉ mua bằng vé nạp')
+  if action!='costTopUpPoint':raise ValueError('Gói này chỉ mua bằng vé thường')
   from .state import stack_count
-  kinds=(1,) if action=='costTopUpPoint2' else (1,2);remaining=offer['price']
+  kinds=(2,);remaining=offer['price']
   if sum(stack_count(p,k) for k in kinds)<remaining:raise ValueError('Không đủ vé nạp')
   for kind in kinds:
    take=min(remaining,stack_count(p,kind))

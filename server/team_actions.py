@@ -11,6 +11,7 @@ OTHER_NAMES=('evolveRole','upgradeRoleStar','roleBreak','upgradeRoleSkill','useE
 GEAR_TYPES=('Stone','Artifact','Capsule','StarSign')
 ROUTES={'logic.teamHandler.'+name for name in EQUIPMENT_NAMES+OTHER_NAMES}
 ROUTES|={'logic.teamHandler.'+verb+typ for typ in GEAR_TYPES for verb in ('equip','unEquip','equipAll','unEquipAll')}
+PRIVATE_ROUTES={'logic.teamHandler.privateUpgradeAllToFive'}
 
 def owned(player,index):
     if type(index)not in (int,str) or not str(index).isdigit():raise ValueError('Ô chiến binh không hợp lệ')
@@ -149,12 +150,27 @@ def star(player,role,action,args):
         if remaining:raise ValueError('Không đủ linh hồn đột phá')
     spend(player,role,101,cost['coin']);spend(player,role,102,cost['gem']);role['star']+=1
 
+def upgrade_all_to_five(player):
+    """Apply the same per-star costs and investment ledger as manual upgrades."""
+    costs=progression.rules()['starCosts'];souls={r['classId']:r['kindId'] for r in table('soul')};changed=[];total=0;fragments=0;coins_before=player['coin'];gems_before=player['gem']
+    for key in sorted(player['team']['roles'],key=int):
+        role=player['team']['roles'][key];initial=role['star'];kind=souls.get(entity(role['kindId'])['classId'])
+        if kind is None:continue
+        while role['star']<5:
+            cost=costs[role['star']]
+            if stack_count(player,kind)<cost['soul'] or player['coin']<cost['coin'] or player['gem']<cost['gem']:break
+            basis(player,role);star(player,role,'upgradeRoleStar',{});fragments+=cost['soul'];total+=1
+        if role['star']!=initial:
+            progression.learn_skills(role);changed.append({'idx':int(key),'fromStar':initial,'toStar':role['star']})
+    if changed:progression.friendships(player)
+    return {'roles':changed,'roleCount':len(changed),'starsGained':total,'soulSpent':fragments,'coinSpent':coins_before-player['coin'],'gemSpent':gems_before-player['gem']}
+
 def awake(player,role,action):
     cfg=constants('server.ROLE.CONSTS');row=entity(role['kindId'])
     if row['group']<cfg['AWAKE_NEED_GROUP']or role['star']!=cfg['AWAKE_NEED_STAR']or role['awakeLevel']>=cfg['MAX_AWAKE_LEVEL']:raise ValueError('Chưa đủ điều kiện thức tỉnh hoặc đã đạt tối đa')
     if action.startswith('increase'):
         costs=cfg['UPGRADE_AWAKE_LEVEL_INCREASE_RATE_COST_GEMS'];times=role['awakeRateIncreaseTimes']
-        if times+1>=len(costs):raise ValueError('Tỷ lệ thức tỉnh đã đạt tối đa')
+        if times+1>=len(costs) or cfg['UPGRADE_AWAKE_LEVEL_RATE']+cfg['UPGRADE_AWAKE_LEVEL_INCREASE_RATE']*times>=1-1e-9:raise ValueError('Tỷ lệ thức tỉnh đã đạt 100%')
         spend(player,role,102,costs[times+1]);role['awakeRateIncreaseTimes']+=1;return {}
     cost=progression.rules()['awakeCosts'][role['awakeLevel']];soul=next(r for r in table('soul')if r['classId']==row['classId'])
     spend(player,role,101,cost['coin']);spend(player,role,soul['kindId'],cost['soul'])
@@ -198,7 +214,7 @@ def evolve_skill(player,role,action,args):
     cfg=constants('server.ROLE.CONSTS');times=role['evolveSkillRateIncreaseTimes']
     if action=='increaseEvolveSkillSuccessRate':
         costs=cfg['EVOLVE_SKILL_INCREASE_RATE_COST_GEMS']
-        if times+1>=len(costs):raise ValueError('Tỷ lệ tiến hóa kỹ năng đã tối đa')
+        if times+1>=len(costs) or cfg['EVOLVE_SKILL_RATE']+cfg['EVOLVE_SKILL_INCREASE_RATE']*times>=1-1e-9:raise ValueError('Tỷ lệ tiến hóa kỹ năng đã đạt 100%')
         spend(player,role,102,costs[times+1]);role['evolveSkillRateIncreaseTimes']+=1;return {}
     kind=integer(args.get('skillKindId'),'Kỹ năng',1);entry=role['skills'].get(str(kind));row=next((r for r in table('fightSkill')if r['kindId']==kind),None)
     if not entry or not row or not row.get('unlockDesc') or entry['level']<cfg['EVOLVE_SKILL_NO_LEVEL_MAP'].get(str(row['no']),100)or kind in role['evolveSkillIds']:raise ValueError('Kỹ năng chưa đủ điều kiện tiến hóa')
@@ -208,12 +224,20 @@ def evolve_skill(player,role,action,args):
     role['evolveSkillRateIncreaseTimes']=0;return {'isSuccess':success}
 
 def handle(store,account,route,args):
-    if route not in ROUTES:raise ValueError('Thao tác đội hình không tồn tại')
+    if route not in ROUTES and route not in PRIVATE_ROUTES:raise ValueError('Thao tác đội hình không tồn tại')
     action=route.rsplit('.',1)[-1]
     with store.transaction():
         p=store.player(account)
         if not p:raise ValueError('Chưa có nhân vật')
         before=snapshot(p);temp={}
+        if action=='privateUpgradeAllToFive':
+            preview=args.get('preview',True)
+            if type(preview)is not bool:raise ValueError('Chế độ xem trước không hợp lệ')
+            report=upgrade_all_to_five(copy.deepcopy(p) if preview else p)
+            if preview:return {'code':200,'_temp':{'route':route,'preview':True,**report}}
+            if report['roleCount']:
+                store.save(p);store.audit(action,{'player':p['id'],**report})
+            return delta(before,p,route,{'preview':False,**report})
         if action=='unlockFriendship':
             fid=integer(args.get('friendShipId'),'Duyên phận',1);class_id=integer(args.get('classId'),'Tướng',1);row=next((r for r in table('friendship')if r['kindId']==fid),None);owned_classes={entity(r['kindId'])['classId']for r in p['team']['roles'].values()}
             if not row or class_id not in row['requiredClassIds']or not set(row['requiredClassIds'])<=owned_classes:raise ValueError('Chưa sở hữu đủ nhóm duyên phận')

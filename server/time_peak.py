@@ -1,5 +1,6 @@
 """Private Time Peak adapter for incomplete shipped map content; no claimed original rules."""
 import copy,json,math,secrets,time
+from .state import fingerprint
 from functools import lru_cache
 from .profile import table,character
 from .rules import constants
@@ -17,9 +18,9 @@ BLESSINGS={900001:{'name':'Private precision','skillId':3011},900002:{'name':'Pr
 @lru_cache(None)
 def configs():return ({r['kindId']:r for r in table('timePeakBmap')},{r['kindId']:r for r in table('timePeakSmap')})
 def refresh(p):
-    before=json.dumps(p,sort_keys=True);s=p.setdefault('timePeak',{});defaults={'bmapId':0,'version':0,'smapStatusMap':{},'selfInfo':{'hpMap':{},'mpMap':{}},'challengerInfoMap':{},'winSmapIds':[],'blessingIds':[],'privateBlessingIds':[],'blessingIdGetTimeMap':{},'challengeWinTimeList':[],'borrowedRoleMap':{},'clearedSmapIds':{},'extInfo':{},'blessingOffers':{}}
+    before=fingerprint(p);s=p.setdefault('timePeak',{});defaults={'bmapId':0,'version':0,'smapStatusMap':{},'selfInfo':{'hpMap':{},'mpMap':{}},'challengerInfoMap':{},'winSmapIds':[],'blessingIds':[],'privateBlessingIds':[],'blessingIdGetTimeMap':{},'challengeWinTimeList':[],'borrowedRoleMap':{},'clearedSmapIds':{},'extInfo':{},'blessingOffers':{}}
     for k,v in defaults.items():s.setdefault(k,copy.deepcopy(v))
-    return before!=json.dumps(p,sort_keys=True)
+    return before!=fingerprint(p)
 def admit(p):
     if p['level']<constants('server.TIME_PEAK.CONSTS.INIT_BATTLE_LEVEL'):raise ValueError('Time Peak riêng mở từ cấp 50')
 def state(p):

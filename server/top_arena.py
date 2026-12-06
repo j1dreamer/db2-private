@@ -4,6 +4,7 @@ The shipped bundle contains its RPCs/selector but no Top league scene. DTOs beyo
 those consumers are explicit private API data; this is not a claim of a built UI.
 """
 import copy,datetime,json,secrets,time
+from .state import fingerprint
 from .rules import constants
 from .state import integer,snapshot,delta,consume,stack_count
 from .arena3v3 import validate_maps,raw_multi,round_team
@@ -24,13 +25,13 @@ def season():
 def tier(score):return max(i+1 for i,x in enumerate(cfg()['SCORE_BETWEEN'])if score>=x)
 
 def refresh(p):
-    old=json.dumps(p,sort_keys=True);number,start,end,nxt=season();own=p.setdefault(MODE,{});private=p.setdefault('privateTopArena',{});day=datetime.datetime.fromtimestamp(time.time(),ZONE).date().isoformat()
+    old=fingerprint(p);number,start,end,nxt=season();own=p.setdefault(MODE,{});private=p.setdefault('privateTopArena',{});day=datetime.datetime.fromtimestamp(time.time(),ZONE).date().isoformat()
     private.setdefault('receivedTiers',[]);private.setdefault('maxTier',1)
     if private.get('season')!=number:private.update(season=number,matched={});own.update(score=0,scoreType=1,joined=False)
     if private.get('day')!=day:private.update(day=day,bought=0,topAttempts=0);own['remainingMatchTimes']=cfg()['FREE_TIMES']
     own.update(scoreType=tier(own.get('score',0)),remainingTopChallengeTimes=max(0,cfg()['TOP_CHALLENGE_TIMES']-private['topAttempts']),buyMatchTimesTimes=private['bought'],isOpen=start<=time.time()<end,season=number,startTime=start*1000,endTime=end*1000,nextOpenTime=nxt*1000)
     private['maxTier']=max(private['maxTier'],own['scoreType']);own['firstReachReceivedTypes']=list(private['receivedTiers']);own['firstReachType']=private['maxTier'];p.setdefault('rankScores',{})[MODE+'_score']=own['score']
-    return old!=json.dumps(p,sort_keys=True)
+    return old!=fingerprint(p)
 
 def ensure(p):
     if p['level']<cfg()['REQUIRED_LEVEL']:raise ValueError('Đấu trường đỉnh cao cần cấp 40')

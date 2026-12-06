@@ -7,6 +7,12 @@ from .state import integer,nested,snapshot,delta,consume,vip_data,refresh_time
 from .gameplay import add_reward
 from .battle import validate_team,build_team,validate_records,simulate_async
 ROUTES={'logic.smapHandler.'+name for name in ('beginSmap','endSmap','skip','receiveBmapAward','resetSmapTimes','buyMapType5Times')}
+REWARD_MULTIPLIER=10
+NORMAL_ELITE_REWARD_MULTIPLIER=3
+
+def reward_multiplier(smap):
+    bmap=maps()[0].get(smap.get('bmapId'))
+    return NORMAL_ELITE_REWARD_MULTIPLIER if bmap and bmap.get('type') in (1,2) else REWARD_MULTIPLIER
 
 @lru_cache(None)
 def maps():
@@ -74,9 +80,18 @@ def reward_plan(smap):
     # private-server rule because its original backend was not supplied.
     result=[]
     for entity,value in zip(smap.get('specifyDropEntityIds') or [],smap.get('specifyDropValues') or []):
-        if entity and value>0:result.append({'entityId':entity,'count':int(value),'extra':{}})
+        if entity and value>0:
+            bmap=maps()[0].get(smap.get('bmapId'))
+            if bmap and bmap.get('type') in (1,2):
+                result.append({'entityId':entity,'count':NORMAL_ELITE_REWARD_MULTIPLIER,'extra':{}})
+            else:result.append({'entityId':entity,'count':int(value),'extra':{}})
     from .gameplay import drops
     for class_id in daily_drop_classes().get(smap['kindId'],[]):result+=drops(class_id)
+    if not (maps()[0].get(smap.get('bmapId')) or {}).get('type') in (1,2):
+        result=[{**r,'count':r['count']*reward_multiplier(smap)} for r in result]
+    # Exchange drops always appear; each quantity is independently 1–3.
+    exchange_random=(maps()[0].get(smap.get('bmapId')) or {}).get('type') in (1,2)
+    result.extend({'entityId':kind,'count':secrets.randbelow(3)+1 if exchange_random else 1,'extra':{}} for kind in (121,124,secrets.choice((125,145,151,157))))
     return result
 
 def grant(player,rewards):
@@ -150,7 +165,7 @@ async def end(store,account,args):
             progress=nested(p['smapStarMap'],bmap['type'],bmap['kindId']);key=str(smap['kindId'])
             progress[key]=max(progress.get(key,0),reported)
             rewards=run['rewards'];entities=grant(p,rewards)
-            p['coin']+=smap['coin'] or 0;add_experience(p,smap['actionPoint'] or 0,smap['roleExp'] or 0,indices)
+            multiplier=reward_multiplier(smap);p['coin']+=(smap['coin'] or 0)*multiplier;add_experience(p,(smap['actionPoint'] or 0)*multiplier,(smap['roleExp'] or 0)*multiplier,indices)
         store.db.execute('DELETE FROM adventure_runs WHERE player=?',(p['id'],));store.save(p)
         from .combat_prefetch import finish as finish_prefetch
         finish_prefetch(store,p['id'],run['seed'])
@@ -165,10 +180,10 @@ def skip(store,account,args):
         if stars(p,bmap,smap['kindId'])<3:raise ValueError('Cần thắng 3 sao trước khi càn quét')
         consume_attempt(p,bmap,smap,count);consume(p,102,count)
         results=[grant(p,reward_plan(smap)) for _ in range(count)]
-        p['coin']+=(smap['coin'] or 0)*count;add_experience(p,(smap['actionPoint'] or 0)*count)
+        multiplier=reward_multiplier(smap);p['coin']+=(smap['coin'] or 0)*count*multiplier;add_experience(p,(smap['actionPoint'] or 0)*count*multiplier)
         # Recovered MAP.FUNS.getSkipExpDropList; reward XP consumables instead of
         # granting XP to a client-selected roster that the skip request lacks.
-        remaining=5*(smap['actionPoint'] or 0)*count;entities={r['kindId']:r for n in ('entity','entityExt') for r in table(n)};extra=[]
+        remaining=5*(smap['actionPoint'] or 0)*count*multiplier;entities={r['kindId']:r for n in ('entity','entityExt') for r in table(n)};extra=[]
         for kind in (20004,20003,20002,20001):
             xp=entities[kind]['extra']['roleExp'];amount=remaining//xp
             if kind==20001 and remaining%xp:amount+=1

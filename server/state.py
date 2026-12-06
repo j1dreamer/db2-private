@@ -1,6 +1,27 @@
 """Durable state helpers shared by RPC services; server day is UTC+7."""
 import copy,datetime,time
+from contextvars import ContextVar
+from contextlib import contextmanager
 from .profile import table
+
+_defer_snapshots = ContextVar('db2_defer_refresh_snapshots', default=None)
+
+@contextmanager
+def defer_refresh_snapshots(player):
+    token = _defer_snapshots.set(player)
+    try: yield
+    finally: _defer_snapshots.reset(token)
+
+# The same JSON snapshot comparison as before, accelerated by the optional
+# Rust serializer. Fallback preserves operation if an unusual value is present.
+def fingerprint(value):
+    if value is not None and _defer_snapshots.get() is value:return b''
+    try:
+        import orjson
+        return orjson.dumps(value,option=orjson.OPT_SORT_KEYS | orjson.OPT_NON_STR_KEYS)
+    except (ImportError,TypeError,ValueError):
+        import json
+        return json.dumps(value,sort_keys=True)
 
 def integer(value,label,low=0,high=10**9):
     if type(value)is not int or not low<=value<=high:raise ValueError(label+' không hợp lệ')

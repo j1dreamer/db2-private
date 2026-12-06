@@ -1,5 +1,6 @@
 """Timed training teams and once-only raids for ordinary and six practice."""
 import copy,datetime,json,math,secrets,time
+from .state import fingerprint
 from .profile import table
 from .state import integer,snapshot,delta,consume
 from .rules import constants
@@ -37,7 +38,7 @@ def notice(store,p,title,body,rewards=()):
     mail={'_id':secrets.token_hex(12),'senderId':0,'senderName':'DB2 Private','title':title,'body':body,'status':1,'isSys':True,'dropList':list(rewards),'ctime':int(time.time()*1000)};p['extra']['mails'].append(mail);store.notify(p['userId'],'onNewMail',{'mail':mail})
 
 def refresh(store,p):
-    before=json.dumps(p,sort_keys=True);state=p.setdefault('practice',{});private=p.setdefault('privatePractice',{})
+    before=fingerprint(p);state=p.setdefault('practice',{});private=p.setdefault('privatePractice',{})
     if private.get('day')!=p['privateDay']:private.update(day=p['privateDay'],defenses=0,attacks=0,sixDefenses=0,sixAttacks=0);state.update(usedTeamIndexs=[],usedShipIndexs=[])
     normal=cfg('practice');six=cfg('sixPractice');state.update(remainingDefenseTimes=max(0,normal['DEFENSE_TIMES']-private['defenses']),remainingChallengeTimes=max(0,normal['CHALLENGE_TIMES']-private['attacks']),sixRemainingDefenseTimes=max(0,six['DEFENSE_TIMES']-private['sixDefenses']),sixRemainingChallengeTimes=max(0,six['CHALLENGE_TIMES_MAP'][str(tier(p['vip']['level']))]-private['sixAttacks']))
     rows=store.db.execute('SELECT *FROM practice_sessions WHERE player=?AND settled=0',(p['id'],)).fetchall();active_roles=[];active_ships=[]
@@ -49,7 +50,7 @@ def refresh(store,p):
             store.db.execute('UPDATE practice_sessions SET settled=1 WHERE mode=?AND player=?AND ctime=?AND settled=0',(row['mode'],p['id'],row['ctime']));notice(store,p,cfg(row['mode'])['REWARD_MAIL_TITLE'],'Training completed; disruptions: '+str(data['beAttackTimes']),rewards)
         elif row['mode']=='practice':active_roles+=data['indices'];active_ships+=data['ships']
     state['allDefenseTeamIndexs']=list(map(int,set(active_roles)));state['allDefenseShipIndexs']=list(map(int,set(active_ships)))
-    return before!=json.dumps(p,sort_keys=True)
+    return before!=fingerprint(p)
 
 def find(store,mode,pid,ctime):
     integer(pid,'Đối thủ',1);integer(ctime,'Mốc đội hình',1,2**53-1);row=store.db.execute('SELECT *FROM practice_sessions WHERE mode=?AND player=?AND ctime=?',(mode,pid,ctime)).fetchone()

@@ -37,7 +37,7 @@ def artifact_upgrade(player,item,typ,increase=False):
     cfg=constants('server.'+typ.upper()+'.CONSTS');star=item['star'];times=item['increaseTimes']
     if star>=cfg['MAX_STAR']:raise ValueError('Đã đạt sao tối đa')
     if increase:
-        if times>=cfg['INCREASE_SUCCESS_RATE_MAX_TIMES']:raise ValueError('Đã tăng tỷ lệ tối đa')
+        if times>=cfg['INCREASE_SUCCESS_RATE_MAX_TIMES'] or cfg['UPGRADE_SUCCESS_RATES'][star+1]+cfg['INCREASE_SUCCESS_RATE']*times>=1-1e-9:raise ValueError('Tỷ lệ đã đạt 100%')
         consume(player,102,cfg['INCREASE_SUCCESS_RATE_COST_GEMS'][times+1]);item['increaseTimes']+=1
         return {}
     consume(player,entity(item['kindId'])['fragmentId'],cfg['UPGRADE_REQUIRED_FRAGMENT_COUNT'])

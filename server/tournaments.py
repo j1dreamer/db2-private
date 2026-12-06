@@ -5,6 +5,7 @@ seeded by a fixed season random key; vacant slots are byes, never NPC entrants.
 All fights execute the recovered PvP engine. Delayed rounds settle on next access.
 """
 import asyncio,copy,datetime,hashlib,json,secrets,time,weakref
+from .state import fingerprint
 from .profile import table
 from .state import integer,snapshot,delta,consume
 from .rules import constants
@@ -74,7 +75,7 @@ def battle_info(room,pid,prior):
     return info
 
 def refresh(store,p):
-    before=json.dumps(p,sort_keys=True);season,start,day=clock();private=p.setdefault('privateTournaments',{})
+    before=fingerprint(p);season,start,day=clock();private=p.setdefault('privateTournaments',{})
     if private.get('day')!=day:private['day']=day;p['worshipStatueExtMap']={};p['worshipStatueDoubleMap']={str(i):{}for i in range(1,6)}
     for mode in ('worshipBattle','doubleBattle'):
         infos=[]
@@ -86,7 +87,7 @@ def refresh(store,p):
             else:p['extra'][mode]=info
         if mode=='doubleBattle':
             selected=private.get('theme',1);p['extra'][mode]={'getOpenInfoTime':int(time.time()*1000),'openInfo':{'isOpen':any(i['openInfo']['status']!=1 for i in infos),'openTime':start*1000},'infos':infos,'battleInfo':infos[selected-1]['battleInfo']}
-    return before!=json.dumps(p,sort_keys=True)
+    return before!=fingerprint(p)
 
 def selected(mode,args):
     return integer(args.get('themeNo'),'Chủ đề giải',1,5)if mode=='doubleBattle'else 0

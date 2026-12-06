@@ -1,5 +1,6 @@
 """Eleven public training seats, private training and original PvP replays."""
 import copy,datetime,json,secrets,time
+from .state import fingerprint
 from .rules import constants
 from .state import integer,snapshot,delta,consume,vip_data
 from .battle import validate_team,build_team,simulate_async
@@ -38,14 +39,14 @@ def rewards(row):
     return result
 
 def refresh(store,p):
-    old=json.dumps(p,sort_keys=True);ms=int(time.time()*1000);day=clock().date().isoformat();state=p.setdefault('eye',{})
+    old=fingerprint(p);ms=int(time.time()*1000);day=clock().date().isoformat();state=p.setdefault('eye',{})
     if p.get('privateEyeDay')!=day:p['privateEyeDay']=day;state['remainingChallengeTimes']=cfg()['FREE_TIMES'];p['vip']['buyEyeChallengeTimesTimes']=0
     store.db.execute('UPDATE eye_occupations SET active=0 WHERE active=1 AND finish<=?',(ms,))
     for row in store.db.execute('SELECT *FROM eye_occupations WHERE player=?AND rewarded=0 AND ready<=?',(p['id'],ms)).fetchall():
         award=rewards(row);store.db.execute('UPDATE eye_occupations SET rewarded=1 WHERE id=?AND rewarded=0',(row['id'],))
         if award:notice(store,p,'Training seat reward','Completed training in '+row['type']+' seat.',award)
     current=active(store,p['id']);state.update(type=current['type']if current else '',startTime=current['start']if current else 0,list=seats(store))
-    return old!=json.dumps(p,sort_keys=True)
+    return old!=fingerprint(p)
 
 def leave(store,pid):
     ms=int(time.time()*1000);store.db.execute('UPDATE eye_occupations SET active=0,finish=min(finish,?),ready=CASE WHEN ?>=finish THEN ready ELSE ? END WHERE player=?AND active=1',(ms,ms,ms,pid))

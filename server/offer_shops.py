@@ -207,8 +207,8 @@ def purchase(store,p,action,args):
    if action!='buyGemGoods' or integer(args.get('costGem'),'Giá Gem',1)!=row['price']:raise ValueError('Giá hoặc loại tiền không khớp')
    consume(p,102,row['price'])
   else:
-   if action not in ('costTopUpPoint','costTopUpPoint2'):raise ValueError('Gói này chỉ mua bằng vé')
-   kinds=(1,) if action=='costTopUpPoint2' else (1,2);remaining=row['price']
+   if action!='costTopUpPoint':raise ValueError('Gói này chỉ mua bằng vé thường')
+   kinds=(2,);remaining=row['price']
    if sum(stack_count(p,k) for k in kinds)<remaining:raise ValueError('Không đủ vé')
    for kind in kinds:
     take=min(remaining,stack_count(p,kind))

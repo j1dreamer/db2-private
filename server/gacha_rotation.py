@@ -1,9 +1,28 @@
 """Scheduled replacement of one weighted row in a custom summon pool."""
 import copy,json,time
+from functools import lru_cache
 from . import liveops
 from .inventory import entity
 from .state import integer
 POOLS=(102,202,203,204)
+@lru_cache(maxsize=1)
+def sss_classes():
+ from .profile import table
+ return {r['classId'] for r in table('soul') if r.get('star',0)>=3}
+def eligible(kind):
+ row=entity(kind)
+ return row['type'] not in ('role','soul') or row.get('classId') in sss_classes()
+def default_advanced(pool):
+ from .profile import table
+ drops=table('drop');root=[r for r in drops if r['classId']==pool]
+ high=next(r for r in root if r['refClassId'] and any(x['classId']==r['refClassId'] and isinstance(x['extra'],dict) and x['extra'].get('star',0)>=3 for x in drops))
+ heroes=[r for r in drops if r['classId']==high['refClassId'] and r['entityId'] and eligible(r['entityId']) and r['weight']>0]
+ if not heroes:raise ValueError('Pool cao cấp không có tướng SSS')
+ total=sum(r['weight'] for r in heroes);result=[]
+ for r in root:
+  if not r['refClassId'] and r['entityId'] and eligible(r['entityId']):result.append({'entityId':r['entityId'],'count':r['count'] or 1,'extra':r['extra'] if isinstance(r['extra'],dict) else {},'weight':r['weight']*total})
+ for r in heroes:result.append({'entityId':r['entityId'],'count':r['count'] or high['count'] or 1,'extra':r['extra'] if isinstance(r['extra'],dict) else {},'weight':high['weight']*r['weight']})
+ return result
 def config(store,pool):return liveops.record(store,'gacha-rotation:'+str(pool),{'enabled':False,'slot':0,'start':0,'end':0,'step':86400,'candidates':[]})
 def base_entries(store,pool):
  return [json.loads(r[0]) for r in store.db.execute('SELECT data FROM pool_entries WHERE pool=? ORDER BY entity',(pool,))] if store else []
@@ -29,4 +48,7 @@ def entries(store,pool,now=None):
   for i,row in enumerate(rows):
    if row['entityId']==cfg['slot']:
     rows[i]={**copy.deepcopy(current),'weight':row['weight']};break
+ if pool in (202,203,204):
+  rows=[r for r in rows if eligible(r['entityId'])]
+  if not rows:rows=default_advanced(pool)
  return rows

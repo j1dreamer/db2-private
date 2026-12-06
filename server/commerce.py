@@ -4,6 +4,7 @@ These are in-game exchanges. They do not confirm payments or raise topUpMoney.
 All prices, limits and offers in this module are documented private rules.
 """
 import copy,datetime,time
+from .state import fingerprint
 from .state import integer,snapshot,delta,consume,stack_count
 from .adventure import grant
 from .item_actions import description
@@ -21,12 +22,26 @@ GOODS={
 CARDS={901:('weekCardExpire','isWeekCard',7,25),902:('monthCardExpire','isMonthCard',30,50),903:('bigMonthCardExpire','isBigMonthCard',30,100),904:('yearCardExpire','isYearCard',365,150)}
 for ident,(field,flag,days,daily)in CARDS.items():GOODS[ident]={'name':'Thẻ Gem riêng · '+str(days)+' ngày','cost':days*daily,'point':days*daily,'rewards':'102x1','limit':1}
 
+# Independent weekly offers paid with Xu Rồng Thần (121).
+DRAGON_RESOURCE_OFFERS=[
+ {'id':90090,'getDesc':'86x100','needDesc':'121x60','maxBuyTimes':10},
+ {'id':90091,'getDesc':'87x100','needDesc':'121x50','maxBuyTimes':10},
+ {'id':90092,'getDesc':'352x1','needDesc':'121x20','maxBuyTimes':10},
+ {'id':90093,'getDesc':'85x1','needDesc':'121x60','maxBuyTimes':5},
+ {'id':90094,'getDesc':'60007x200','needDesc':'121x10','maxBuyTimes':100},
+ {'id':90095,'getDesc':'60004x1','needDesc':'121x100','maxBuyTimes':5},
+ {'id':90096,'getDesc':'60003x1','needDesc':'121x30','maxBuyTimes':5},
+ {'id':90097,'getDesc':'731x1','needDesc':'121x40','maxBuyTimes':5},
+ {'id':90098,'getDesc':'351_id_90000010x1','needDesc':'121x20','maxBuyTimes':10},
+]
 EXCHANGES={
- 'exchange':{'moneyId':113,'list':[{'id':1,'entityId':20001,'count':5,'price':1,'maxBuyTimes':10,'extra':{}}]},
+ 'exchange':{'enabled':False,'moneyId':113,'list':[{'id':1,'entityId':20001,'count':5,'price':1,'maxBuyTimes':10,'extra':{}}]},
  'exchange2':{'list':[{'id':1,'getDesc':'120x1','needDesc':'119x5','maxBuyTimes':1}]},
+ 'privateTicketExchange':{'name':'Đổi vé quay','limitPeriod':'weekly','list':[{'id':90000+i,'getDesc':str(item)+'x'+str(count),'needDesc':'121x'+str(price),'maxBuyTimes':limit} for i,(item,count,price,limit) in enumerate(((119,10,10,100),(120,10,10,100),(91,10,10,100),(92,10,10,100),(61003,10,10,100)),1)]+copy.deepcopy(DRAGON_RESOURCE_OFFERS)},
+ 'privateResourceExchange':{'name':'Đổi tài nguyên','limitPeriod':'weekly','list':[{'id':90100+i,'getDesc':str(item)+'x'+str(count),'needDesc':'124x'+str(price),'maxBuyTimes':limit} for i,(item,count,price,limit) in enumerate(((20001,100,5,100),(21001,100,5,100),(61001,100,10,100),(354,10,10,100),(39,10,20,100)),1)]+[{'id':90150,'getDesc':'2x1000','needDesc':'125x1,145x1,151x1','maxBuyTimes':25},{'id':90151,'getDesc':'1x1000','needDesc':'157x1','maxBuyTimes':25},{'id':90152,'getDesc':'2x1000','needDesc':'1x2500','maxBuyTimes':100}]},
  'exchange4':{'moneyId':105,'list':[{'id':1,'entityId':23001,'count':10,'price':100,'maxBuyTimes':5,'extra':{}}]},
  'spWishExchange':{'moneyId':116,'list':[{'id':1,'entityId':120,'count':1,'price':100,'maxBuyTimes':3,'extra':{}}]},
- 'privateRuins':{'moneyId':93,'exchangeId':2,'name':'Ancient Ruins Exchange','limitPeriod':'event','isDreamExchange':True,'priority':20,'enabled':False,'list':[{'id':i,'entityId':k,'count':count,'price':price,'maxBuyTimes':limit,'extra':{}}for i,(k,count,price,limit)in enumerate([(604,1,888,1),(724,1,200,10),(601,1,888,1),(60005,1,150,5),(60006,1,666,3),(60007,2000,100,20)],1)]},
+ 'privateRuins':{'moneyId':93,'exchangeId':2,'name':'Ancient Ruins Exchange','limitPeriod':'event','isDreamExchange':True,'priority':20,'enabled':True,'list':[{'id':i,'entityId':k,'count':count,'price':price,'maxBuyTimes':limit,'extra':{}}for i,k,count,price,limit in ((2,724,1,200,10),(4,60005,1,150,5),(5,60006,1,666,3),(6,60007,2000,100,20))]},
  'privateGuild':{'moneyId':107,'exchangeId':1,'name':'Vật phẩm bang','isDreamExchange':True,'priority':10,'list':[{'id':1,'entityId':21001,'count':5,'price':100,'maxBuyTimes':5,'extra':{}}]},
 }
 
@@ -47,6 +62,10 @@ def catalog(p,store=None):
     return result
 
 def exchange_counts(p,name,config,ident):
+    if config.get('limitPeriod')=='weekly':
+        now=datetime.datetime.fromtimestamp(time.time(),datetime.timezone(datetime.timedelta(hours=7)))
+        monday=(now-datetime.timedelta(days=now.weekday())).date().isoformat()
+        return p['privateCommerce'].setdefault('weeklyCounts',{}).setdefault(monday,{}),name+':'+str(ident)
     if config.get('limitPeriod','daily')=='event':
         from .liveops import window
         period=name+':'+('banner:'+config['privateBannerId'] if config.get('privateBannerId') else str(window(config)['start']));return p['privateCommerce'].setdefault('eventCounts',{}).setdefault(period,{}),str(ident)
@@ -54,7 +73,7 @@ def exchange_counts(p,name,config,ident):
 
 def refresh(p,store=None):
     import json
-    before=json.dumps(p,sort_keys=True);private=p.setdefault('privateCommerce',{})
+    before=fingerprint(p);private=p.setdefault('privateCommerce',{})
     from .gameplay import pool_role_ids
     from .gacha_rotation import entries as current_pool_entries,config as rotation_config,state as rotation_state
     pools={};rotations={}
@@ -72,7 +91,14 @@ def refresh(p,store=None):
     from .economy import exchanges,active
     exchange_configs=exchanges(store)
     for name,config in exchange_configs.items():
+        if name=='exchange' and not active(config):
+            p['activity']['exchange']=None
+            continue
         value=copy.deepcopy(config);value.update(start_time=start,end_time=end)
+        if config.get('limitPeriod')=='weekly' and 'start' not in config:
+            now=datetime.datetime.fromtimestamp(time.time(),datetime.timezone(datetime.timedelta(hours=7)))
+            week_start=(now-datetime.timedelta(days=now.weekday())).replace(hour=0,minute=0,second=0,microsecond=0)
+            value.update(start_time=int(week_start.timestamp()*1000),end_time=int((week_start+datetime.timedelta(days=7)).timestamp()*1000))
         if 'start'in config:
             from .liveops import window
             w=window(config);value.update(start_time=w['start']*1000,end_time=w['end']*1000)
@@ -84,13 +110,16 @@ def refresh(p,store=None):
         value.setdefault('name',name);value.setdefault('desc','Vật phẩm đổi trong server riêng');value.setdefault('resId',126);value.setdefault('priority',300)
         for row in value['list']:
             counts,entry=exchange_counts(p,name,config,row['id']);row['buyTimes']=counts.get(entry,0)
-        if name in ('privateGuild','privateRuins'):p['activity'].setdefault('exchangeMap',{})[str(config['exchangeId'])]=value
+        if name in ('privateTicketExchange','privateResourceExchange'):
+            if active(config):
+                target=p['activity']['exchange2'];target['list'].extend(value['list']);target['start_time']=value['start_time'];target['end_time']=value['end_time']
+        elif name in ('privateGuild','privateRuins'):p['activity'].setdefault('exchangeMap',{})[str(config['exchangeId'])]=value
         else:p['activity'][name]=value
     # Legacy daily vouchers get their first server expiry at the next midnight.
     for item in p['bag']['items'].values():
         if item['kindId']==1 and not item.get('expireTime'):item['expireTime']=voucher_expiry(p)
-    p['topUpPoint']=stack_count(p,1)+stack_count(p,2)
-    return before!=json.dumps(p,sort_keys=True)
+    p['topUpPoint']=stack_count(p,2)
+    return before!=fingerprint(p)
 
 def purchase(p,action,args,store=None):
     from .economy import goods,active
@@ -103,7 +132,8 @@ def purchase(p,action,args,store=None):
         if integer(args.get('costGem'),'Giá gem',1)!=offer['cost']:raise ValueError('Giá gem không khớp catalog server')
         consume(p,102,offer['cost'])
     else:
-        currencies=(1,)if action=='costTopUpPoint2'else (1,2);required=offer['point']
+        if action=='costTopUpPoint2':raise ValueError('Vé giới hạn chỉ dùng để đổi vé thường')
+        currencies=(2,);required=offer['point']
         if sum(stack_count(p,kind)for kind in currencies)<required:raise ValueError('Không đủ phiếu riêng còn hạn')
         for kind in currencies:
             n=min(required,stack_count(p,kind));consume(p,kind,n);required-=n
@@ -115,7 +145,12 @@ def purchase(p,action,args,store=None):
 def exchange(p,action,args,store=None):
     if action=='exchange':
         group=integer(args.get('exchangeId'),'Nhóm đổi',1,2);name={1:'privateGuild',2:'privateRuins'}[group]
-    else:name={'exchangeBuy':'exchange','exchange2Buy':'exchange2','exchange4Buy':'exchange4','spWishExchangeBuy':'spWishExchange'}[action]
+    else:
+        name={'exchangeBuy':'exchange','exchange2Buy':'exchange2','exchange4Buy':'exchange4','spWishExchangeBuy':'spWishExchange'}[action]
+        if action=='exchange2Buy':
+            requested=integer(args.get('id'),'Mã vật phẩm đổi',1)
+            if 90001<=requested<=90100:name='privateTicketExchange'
+            elif 90101<=requested<=90200:name='privateResourceExchange'
     from .economy import exchanges,active
     config=exchanges(store)[name]
     if not active(config):raise ValueError('Quầy đổi đang đóng hoặc ngoài thời gian chạy')
@@ -123,11 +158,12 @@ def exchange(p,action,args,store=None):
     if not row:raise ValueError('Vật phẩm đổi không tồn tại')
     if name=='privateGuild'and not p.get('guildId'):raise ValueError('Đổi vật phẩm bang cần gia nhập bang')
     counts,key=exchange_counts(p,name,config,ident);used=counts.get(key,0)
-    if used>=row['maxBuyTimes']:raise ValueError('Đã hết lượt đổi hôm nay')
-    if name=='exchange2':
-        for cost in description(row['needDesc']):consume(p,cost['entityId'],cost['count'])
-        rewards=description(row['getDesc'])
-    else:consume(p,config['moneyId'],row['price']);rewards=[{'entityId':row['entityId'],'count':row['count'],'extra':row['extra']}]
+    if used>=row['maxBuyTimes']:raise ValueError('Đã hết lượt đổi trong kỳ')
+    if name in ('exchange2','privateTicketExchange','privateResourceExchange'):
+        costs=description(row['needDesc']);rewards=description(row['getDesc'])
+    else:costs=[{'entityId':config['moneyId'],'count':row['price']}];rewards=[{'entityId':row['entityId'],'count':row['count'],'extra':row['extra']}]
+    if any(c['entityId']==1 for c in costs) and (len(rewards)!=1 or rewards[0]['entityId']!=2):raise ValueError('Vé giới hạn chỉ dùng để đổi vé thường')
+    for cost in costs:consume(p,cost['entityId'],cost['count'])
     result=grant(p,rewards);counts[key]=used+1;return result
 
 def handle(store,account,route,args):

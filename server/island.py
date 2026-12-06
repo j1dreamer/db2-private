@@ -1,5 +1,6 @@
 """Original island DTOs/formulas; documented private capture and settlement policy."""
 import copy,datetime,json,math,secrets,time
+from .state import fingerprint
 from .rules import constants
 from .state import integer,snapshot,delta,consume
 from .profile import table
@@ -37,7 +38,7 @@ def settle_rankings(store):
                 store.db.execute('INSERT INTO island_awards VALUES(?,?,?)',(period[0],kind,row['player']))
 
 def refresh(store,p):
-    old=json.dumps(p,sort_keys=True);s=p.setdefault('island',{});v=p.setdefault('privateIsland',{})
+    old=fingerprint(p);s=p.setdefault('island',{});v=p.setdefault('privateIsland',{})
     if 'spent'not in v or v.get('day')!=p.get('privateDay'):v.update(day=p.get('privateDay'),spent=0,bought=0)
     locks=s.get('teamIdxUnLockTimeMap',{});s.update(attackerIds=v.get('attackers',[]),buyChallengeTimesTimes=v.get('bought',0),remainingChallengeTimes=max(0,cfg()['CHALLENGE_TIMES']+v['bought']-v['spent']),defenseInfoMap={},defenseTeamIndexs=[],defenseShipIndexs=[],helpTeamIndexs=[],helpShipIndexs=[],teamIdxUnLockTimeMap={k:t for k,t in locks.items()if t>now()})
     if store:
@@ -48,7 +49,7 @@ def refresh(store,p):
         for kind in ('coin','help_times'):
             row=store.db.execute('SELECT score FROM island_scores WHERE week=?AND kind=?AND player=?',(week(),kind,p['id'])).fetchone();p.setdefault('rankScores',{})['island_plunder_'+kind]=row[0]if row else 0
     s['remainingDefenseTimes']=max(0,cfg()['DEFENSE_TIMES']-len(s['defenseInfoMap']))
-    return old!=json.dumps(p,sort_keys=True)
+    return old!=fingerprint(p)
 def expire(store):store.db.execute('UPDATE island_sessions SET active=0 WHERE active=1 AND finish<=?',(now(),))
 def find(store,sid):
     integer(sid,'Mỏ',1);r=store.db.execute('SELECT *FROM island_sessions WHERE id=?AND active=1 AND finish>?',(sid,now())).fetchone()

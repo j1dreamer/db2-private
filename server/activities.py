@@ -4,6 +4,7 @@ Catalogs, prices and probabilities here are intentionally private rules. Claims,
 spending and state transitions commit together; no RPC can attest real payments.
 """
 import copy,datetime,json,secrets,time
+from .state import fingerprint
 from .state import integer,snapshot,delta,consume,stack_count
 from .adventure import grant
 from .item_actions import description
@@ -34,7 +35,7 @@ def event(name,typ,start,end,reach,rewards,**extra):
 
 def refresh(store,p):
     from . import liveops
-    before=json.dumps(p,sort_keys=True)
+    before=fingerprint(p)
     from .box_presets import install_catalog
     install_catalog(p)
     day,start,end,week,ws,we=periods();now=int(time.time()*1000)
@@ -66,7 +67,7 @@ def refresh(store,p):
     freeReach={'saveGemUpgradeLevelCount':int(saved==1000)}
     made('saveGemUpgradeLevelFree','saveGemUpgradeLevelFree',day,freeReach,[('119x1',{'saveGemUpgradeLevelCount':1})],match='saveGemUpgradeLevel')
     active=min(100,p['task']['dailyActivePoint']+daily.get('filled',0))
-    task=made('task_active','taskActive',day,{'taskActivePoint':active},[('113x1,20001x5',{'taskActivePoint':i})for i in (20,40,60,80,100)])
+    task=made('task_active','taskActive',day,{'taskActivePoint':active},[(f'113x3,20001x50,121x30,124x30,{letter}x3',{'taskActivePoint':i})for i,letter in zip((20,40,60,80,100),(125,145,151,157,125))])
     # This panel unconditionally reads advanced.reachMap even without a paid tier.
     task['advanced']={'reachMap':{'buyGoodsId_604_times':0},'rewards':[]}
     loginReach={'loginDays2':min(7,len(weekly['loginDays'])+weekly['filled']),'buyGoods_1':int(p['buyGoodsTimesMap'].get('1',0)>0)}
@@ -93,12 +94,16 @@ def refresh(store,p):
         from .recruit_reference import SCORES as RECRUIT_X7_SCORES, milestones as recruit_milestones
         scores=RECRUIT_X7_SCORES if name in ('scorePoint2','scorePoint3') else SCORES
         boxes=[liveops.desc(row) for row in recruit_milestones(name)] if name in ('scorePoint2','scorePoint3') else BOXES
+        if name=='scorePointStarSign':boxes=[liveops.desc(row) for row in liveops.star_sign_milestones()]
         value=weekly['score'].get(name,0);info[name]={'activityName':name,'score':value,'receivedScoreMap':weekly['boxes'].get(name,{}),'isReset':False,'activityItem':{'name':name,'desc':'Private score draw','costMoneyId':cost,'rdDropListDesc':pool_desc,'needScoresDesc':json.dumps(scores),'boxDropListDescs':boxes,'start_time':ws,'end_time':we,'rewards':[]}}
         if name in RECRUIT_TICKETS or name=='scorePointStarSign':info[name]['activityItem']['rdDropListDesc']=','.join(liveops.desc([r])+'_W'+str(r['weight']) for r in liveops.score_pool(store,name))
         p.setdefault('rankScores',{})[name+'_score']=value
     p['rankScores']['sp_wish_times']=weekly['spTimes']
-    dream=weekly['dream'];p['activity']['dream']={**dream,'activityItem':{'start_time':ws,'end_time':we,'fillReward':'93x100','rewardMap':{str(i):'event'if i in EVENT_TILES else ['101x5000','20001x5','93x10','23001x5'][(i-1)%4]for i in range(1,59)}}}
+    from .dream_rotation import default_tile
+    dream=weekly['dream'];p['activity']['dream']={**dream,'activityItem':{'start_time':ws,'end_time':we,'fillReward':'93x100','rewardMap':{str(i):'event'if i in EVENT_TILES else default_tile(i) for i in range(1,59)}}}
     liveops.apply(store,p)
+    from .dream_rotation import apply as apply_dream_rotation
+    apply_dream_rotation(store,p)
     if liveops.configured(store,'dream').get('options',{}).get('linkDiceShop') and liveops.is_open(store,'dream'):
         from .economy import goods,active
         offers=goods(store);rows=[];reached={};purchases=p.get('privateCommerce',{}).get('counts',{})
@@ -149,16 +154,20 @@ def refresh(store,p):
         p['activity']['privateIconImage'][name]=entry.get('iconImage') or 'none'
         if entry.get('showLobby',False) and entry.get('showIcon',True) and liveops.window(entry)['active'] and p['level']>=entry.get('minLevel',1):
             p['activity']['privateLobbyEvents'][name]={'name':entry.get('name',name),'image':entry.get('iconImage') or '126','order':entry.get('iconOrder',100)+1}
+    # The 30,000 daily pass vouchers are claimed from a lobby shortcut. Keep
+    # this synthetic activity out of ops configuration so every server gets it.
     pass_name='privateVoucherPassDaily'
     if p.get('privateVoucherPassUntil',0)>time.time():
         received=p.get('privateVoucherPassDay')==day
-        maps[pass_name]=event(pass_name,'login',start,end,{'playerLevel':p['level']},[
+        pass_event=event(pass_name,'login',start,end,{'playerLevel':p['level']},[
             reward('1x30000',{'playerLevel':1},received,{'playerLevel':p['level']})
-        ],title='Vé ngày · Pass 30 ngày',privateClaimPeriod=day)
+        ])
+        pass_event.update(title='Vé ngày · Pass 30 ngày',privateClaimPeriod=day)
+        maps[pass_name]=pass_event
         p['activity']['privateIcon'][pass_name]=1 if not received else 2
         p['activity']['privateIconOrder'][pass_name]=0
         p['activity']['privateIconImage'][pass_name]='126'
-        if not received:
+        if not received and p['level']>=1:
             p['activity']['privateLobbyEvents'][pass_name]={'name':'Nhận vé ngày','image':'126','order':0}
     else:
         maps.pop(pass_name,None)
@@ -169,7 +178,7 @@ def refresh(store,p):
     # The generic activity panel reads the raw activity map without checking
     # dates. Removing this disabled entry also hides it on older clients.
     if not liveops.is_open(store,'privateLogin'):maps.pop('privateLogin',None)
-    return before!=json.dumps(p,sort_keys=True)
+    return before!=fingerprint(p)
 
 def name_arg(args,allowed):
     name=args.get('activityName')

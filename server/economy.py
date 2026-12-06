@@ -1,5 +1,6 @@
 """Editable private economy layered over ENG shops; never payment attestation."""
-import copy,json
+import copy,json,time
+from functools import lru_cache
 from . import liveops
 from .state import integer
 from .inventory import entity
@@ -13,7 +14,23 @@ def version(store,key):
  return row[0]if row else 0
 
 def reward_settings(store=None):
- return liveops.record(store,KEY+'rewards',{'stars14':[{'entityId':2,'count':1,'extra':{}}],'stars21':[{'entityId':2,'count':2,'extra':{}}],'expedition':[{'entityId':2,'count':1,'extra':{}}],'sixExpedition':[{'entityId':2,'count':1,'extra':{}}],'voucherExpiryMinute':1439})
+ settings=liveops.record(store,KEY+'rewards',{'stars14':[],'stars21':[],'expedition':[{'entityId':2,'count':1,'extra':{}}],'sixExpedition':[{'entityId':2,'count':1,'extra':{}}],'voucherExpiryMinute':1439})
+ for key,count in (('stars14',10000),('stars21',20000)):
+  settings[key]=[r for r in settings.get(key,[]) if r.get('entityId') not in (1,2)]+[{'entityId':1,'count':count,'extra':{}}]
+ return settings
+
+def daily_active_rewards(store=None):
+ from .rules import constants
+ from .item_actions import description
+ def baseline(multiplier,material,letters):
+  values={k:[{**r,'count':r['count']*multiplier} for r in description(v)] for k,v in constants('server.TASK.CONSTS.ACTIVE_REWARD_MAP')['daily'].items()}
+  for point,letter in zip(sorted(values,key=int),(125,145,151,157)):
+   values[point].extend({'entityId':kind,'count':count,'extra':{}} for kind,count in ((121,material),(124,material),(letter,letters)))
+  return values
+ old=baseline(10,10,1);defaults=baseline(30,30,3)
+ legacy={k:[{**r,'count':r['count']*10} for r in description(v)] for k,v in constants('server.TASK.CONSTS.ACTIVE_REWARD_MAP')['daily'].items()}
+ saved=liveops.record(store,KEY+'dailyActiveRewards',defaults)
+ return {point:copy.deepcopy(defaults[point] if saved.get(point) in (old[point],legacy[point]) else saved.get(point,defaults[point])) for point in defaults}
 
 def star_bonus(store,threshold):return copy.deepcopy(reward_settings(store).get('stars'+str(threshold),[]))
 def expedition_bonus(store,six,floor):
@@ -46,6 +63,11 @@ def dream_window(store):
  _,_,_,_,start,end=periods()
  return {'start':start//1000,'end':end//1000,'active':active}
 
+@lru_cache(maxsize=1)
+def sp_title_by_role():
+ from .sp_events import role_catalog
+ return {r['roleId']:r['titleId'] for r in role_catalog()}
+
 def goods(store=None):
  from .commerce import GOODS
  edits=liveops.record(store,KEY+'goods',{})
@@ -57,13 +79,22 @@ def goods(store=None):
  return result
 
 def exchanges(store=None):
- from .commerce import EXCHANGES
+ from .commerce import EXCHANGES,DRAGON_RESOURCE_OFFERS
  edits=liveops.record(store,KEY+'exchanges',{})
  result={k:{**copy.deepcopy(v),**edits.get(k,{})}for k,v in EXCHANGES.items()}
+ result['exchange']['enabled']=False
+ coin_rows=result['privateTicketExchange']['list'];coin_ids={r['id'] for r in coin_rows}
+ coin_rows.extend(copy.deepcopy(r) for r in DRAGON_RESOURCE_OFFERS if r['id'] not in coin_ids)
  if store is not None:
-  if liveops.configured(store,'dream').get('options',{}).get('linkRuins'):
-   window=dream_window(store);row=result['privateRuins'];row.update(start=window['start'],end=window['end'],repeat='none',until=0,enabled=row.get('enabled',True) and window['active'],limitPeriod='event',privateDreamLinked=True)
   from . import sp_events
+  window=dream_window(store);row=result['privateRuins'];row.update(start=window['start'],end=window['end'],repeat='none',until=0,enabled=row.get('enabled',True) and window['active'],limitPeriod='event',privateDreamLinked=True)
+  title_by_role=sp_title_by_role();found=set()
+  row['list']=[r for r in row['list'] if entity(r['entityId'])['type']!='title']
+  for b in sorted(sp_events.config(store)['banners'],key=lambda b:(b['start'],b['id']),reverse=True):
+   title=title_by_role.get(b['roleId'])
+   if b['enabled'] and b['start']<=time.time() and title and title not in found:
+    found.add(title);settings=row.get('titlePricing',{}).get(str(title),{});row['list'].append({'id':5000+title,'entityId':title,'count':1,'price':settings.get('price',888),'maxBuyTimes':settings.get('maxBuyTimes',1),'extra':{}})
+    if len(found)==2:break
   banner=sp_events.current(store)
   if banner and 'exchange' in banner:
    result['spWishExchange']={**result['spWishExchange'],**copy.deepcopy(banner['exchange']),'start':banner['start'],'end':banner['end'],'repeat':'none','until':0,'limitPeriod':'event','privateBannerId':banner['id']}
@@ -75,6 +106,10 @@ def active(offer):return liveops.window(offer)['active']
 
 def save(store,body):
  section=body.get('section');expected=body.get('version')
+ if section=='dailyActiveRewards':
+  original=daily_active_rewards(None);raw=body.get('rewards')
+  if not isinstance(raw,dict) or set(raw)!=set(original):raise ValueError('Cần giữ đầy đủ các mốc năng động')
+  liveops.put(store,KEY+'dailyActiveRewards',{k:liveops.rewards(raw[k]) for k in original},expected);return
  if section=='rewards':
   value={k:liveops.rewards(body.get(k,[]),allow_empty=True)for k in ('stars14','stars21','expedition','sixExpedition')}
   value['voucherExpiryMinute']=integer(body.get('voucherExpiryMinute',1439),'Phút hết hạn',0,1439)
@@ -94,6 +129,7 @@ def save(store,body):
    if out['maxCount']<out['minCount']:raise ValueError('Số lượng tối đa phải >= tối thiểu')
    entity(out['entityId']);entity(out['requireEntityId'])
    if entity(out['requireEntityId'])['type']=='role':raise ValueError('Không dùng tướng trong đội làm tiền mua shop')
+   if out['requireEntityId']==1:raise ValueError('Vé giới hạn chỉ dùng để đổi vé thường')
    if entity(out['entityId'])['type']=='role':raise ValueError('Shop dùng mảnh/vật phẩm; tướng nguyên dùng gacha/SP')
    out['enabled']=r.get('enabled',True);out['isUnlimit']=r.get('isUnlimit',bool(source[ident]['isUnlimit']))
    if type(out['enabled'])is not bool or type(out['isUnlimit'])is not bool:raise ValueError('Trạng thái không hợp lệ')
@@ -115,22 +151,37 @@ def save(store,body):
   if name not in EXCHANGES:raise ValueError('Nhóm đổi không tồn tại')
   value={'enabled':body.get('enabled',True),'list':[]}
   value['limitPeriod']=body.get('limitPeriod',exchanges(store)[name].get('limitPeriod','daily'))
-  if value['limitPeriod']not in ('daily','event'):raise ValueError('Chu kỳ giới hạn cần daily hoặc event')
+  if value['limitPeriod']not in ('daily','weekly','event'):raise ValueError('Chu kỳ giới hạn cần daily, weekly hoặc event')
   if value['limitPeriod']=='event'and value['enabled']and not body.get('schedule'):raise ValueError('Giới hạn theo sự kiện cần lịch bắt đầu/kết thúc')
-  if name!='exchange2':
+  multi=name in ('exchange2','privateTicketExchange','privateResourceExchange')
+  if not multi:
    value['moneyId']=integer(body.get('moneyId',EXCHANGES[name]['moneyId']),'Tiền đổi',1);entity(value['moneyId'])
    if entity(value['moneyId'])['type']=='role':raise ValueError('Không dùng tướng trong đội làm tiền đổi')
   if type(value['enabled'])is not bool:raise ValueError('Trạng thái không hợp lệ')
   if body.get('schedule'):value.update(liveops.schedule(body['schedule']))
-  rows=body.get('rows',[]);old=exchanges(store)[name]['list']
+  rows=body.get('rows',[]);old=({**copy.deepcopy(EXCHANGES[name]),**liveops.record(store,KEY+'exchanges',{}).get(name,{})}['list'] if name=='privateRuins' else exchanges(store)[name]['list'])
+  if name=='privateRuins' and isinstance(rows,list):
+   pricing=copy.deepcopy(liveops.record(store,KEY+'exchanges',{}).get(name,{}).get('titlePricing',{}))
+   for entry in rows:
+    ident=entry.get('id',0)
+    if type(ident)is int and 5000<=ident<=9999:
+     title=ident-5000;loot=liveops.rewards(entry.get('rewards',[]))
+     if len(loot)!=1 or loot[0]['entityId']!=title or loot[0]['count']!=1 or entity(title)['type']!='title':raise ValueError('Dòng danh hiệu xoay phải giữ danh hiệu SP tương ứng')
+     pricing[str(title)]={'price':integer(entry.get('price'),'Giá danh hiệu',1,10**9),'maxBuyTimes':integer(entry.get('maxBuyTimes'),'Giới hạn danh hiệu',1,10000)}
+   value['titlePricing']=pricing
+   old=[r for r in old if entity(r['entityId'])['type']!='title']
+   rows=[r for r in rows if not 5000<=r.get('id',0)<=9999]
   if not isinstance(rows,list)or not 1<=len(rows)<=50:raise ValueError('Cần 1–50 dòng đổi')
   if [r.get('id')for r in rows[:len(old)]]!=[r['id']for r in old]:raise ValueError('Giữ mã/thứ tự hàng cũ để bảo toàn lượt mua')
   seen=set()
   for r in rows:
    ident=integer(r.get('id'),'Mã dòng',1,100000)
+   if name=='exchange2' and 90001<=ident<=90200:raise ValueError('Mã dòng dành cho shop sự kiện')
+   if name=='privateTicketExchange' and not 90001<=ident<=90100:raise ValueError('Mã dòng shop vé phải từ 90001 đến 90100')
+   if name=='privateResourceExchange' and not 90101<=ident<=90200:raise ValueError('Mã dòng shop tài nguyên phải từ 90101 đến 90200')
    if ident in seen:raise ValueError('Mã dòng bị trùng')
    seen.add(ident);limit=integer(r.get('maxBuyTimes'),'Giới hạn/ngày',1,10000)
-   if name=='exchange2':
+   if multi:
     costs=liveops.rewards(r.get('costs',[]))
     if any(entity(c['entityId'])['type']=='role'for c in costs):raise ValueError('Quầy đổi không thu tướng trong đội')
     row={'id':ident,'maxBuyTimes':limit,'needDesc':liveops.desc(costs),'getDesc':liveops.desc(liveops.rewards(r.get('rewards',[])))}
@@ -161,6 +212,7 @@ def client_script(store):
  from pathlib import Path
  startup=json.loads((Path(__file__).resolve().parent.parent/'tables/clientRules.json').read_text())['config']
  script+="try{(function(config){var R=window.__require||(typeof require==='function'?require:null),C=R('serverConfig'),E=R('buildExt'),G=window.__db2StartupRules||(window.__db2StartupRules={});G.config=config;function apply(){E.isSimpleAwake=false;var all=G.config;for(var key in all){var parts=key.split('.'),target=C;for(var i=0;i<parts.length-1;i++)target=target[parts[i]];target[parts[parts.length-1]]=JSON.parse(JSON.stringify(all[key]));}}apply();if(!E.__db2StartupRules){var old=E.hackDataApi;E.hackDataApi=function(){var out=old?old.apply(this,arguments):undefined;apply();return out;};E.__db2StartupRules=1;}})("+json.dumps(startup,separators=(',',':'))+');}catch(e){}'
+ script+='try{window.__require("serverConfig").TASK.CONSTS.ACTIVE_REWARD_MAP.daily='+json.dumps({k:liveops.desc(v) for k,v in daily_active_rewards(store).items()},separators=(',',':'))+';}catch(e){}'
  script+='try{'+(Path(__file__).with_name('native_compat.js')).read_text()+'}catch(e){}'
  return script
 
@@ -176,4 +228,4 @@ def runtime_config(store):
    base=row.get('box'+str(index))or'';bonus=liveops.desc(cfg['stars'+str(threshold)])
    boxes[str(row['kindId'])]['box'+str(index)]=base+(','if base and bonus else'')+bonus
  from .expedition import cfg as expedition_cfg
- return {'version':15,'contentRevision':16,'endlessMaxFloor':5000,'endlessRevision':2,'maxAwake':constants('server.ROLE.CONSTS.MAX_AWAKE_LEVEL'),'equipmentSlots':len(constants('server.EQUIPMENTS.CONSTS.CAPSULE_ITEM_TYPES')),'chapterBoxes':boxes,'expeditionBonuses':{key:{'floor':expedition_cfg(six)['CHALLENGER_COUNT'],'rewards':expedition_bonus(store,six,expedition_cfg(six)['CHALLENGER_COUNT'])}for key,six in (('normal',False),('six',True))}}
+ return {'version':15,'contentRevision':16,'endlessMaxFloor':5000,'endlessRevision':2,'maxAwake':constants('server.ROLE.CONSTS.MAX_AWAKE_LEVEL'),'equipmentSlots':len(constants('server.EQUIPMENTS.CONSTS.CAPSULE_ITEM_TYPES')),'chapterBoxes':boxes,'dailyActiveRewards':{k:liveops.desc(v) for k,v in daily_active_rewards(store).items()},'expeditionBonuses':{key:{'floor':expedition_cfg(six)['CHALLENGER_COUNT'],'rewards':expedition_bonus(store,six,expedition_cfg(six)['CHALLENGER_COUNT'])}for key,six in (('normal',False),('six',True))}}

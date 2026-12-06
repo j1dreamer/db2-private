@@ -76,6 +76,60 @@ class Store:
         ''')
         self.prepare_rules_baseline(path)
         self.prepare_voucher_pass_code()
+        self.disable_legacy_exchange_once()
+        self.update_voucher_exchange_once()
+        self.update_event_rewards_once()
+    def update_event_rewards_once(self):
+        from .liveops import put,record
+        if record(self,'event-rewards-v2'):return
+        with self.transaction():
+            if record(self,'event-rewards-v2'):return
+            configs=record(self,'economy:exchanges',{})
+            if 'privateRuins' in configs:
+                configs['privateRuins']['enabled']=True;put(self,'economy:exchanges',configs)
+            daily=record(self,'activity:task_active')
+            if daily.get('rewards'):
+                for rows,letter in zip(daily['rewards'],(125,145,151,157,125)):
+                    existing={r['entityId'] for r in rows}
+                    rows.extend({'entityId':k,'count':n,'extra':{}} for k,n in ((121,10),(124,10),(letter,1)) if k not in existing)
+                put(self,'activity:task_active',daily)
+            active_rewards=record(self,'economy:dailyActiveRewards')
+            if active_rewards:
+                for point,letter in zip(sorted(active_rewards,key=int),(125,145,151,157)):
+                    rows=active_rewards[point];existing={r['entityId'] for r in rows}
+                    rows.extend({'entityId':k,'count':n,'extra':{}} for k,n in ((121,10),(124,10),(letter,1)) if k not in existing)
+                put(self,'economy:dailyActiveRewards',active_rewards)
+            dream=record(self,'activity:dream')
+            if dream.get('options'):
+                opt=dream['options'];tiles=[[{'entityId':k,'count':n,'extra':{}}] for k,n in ((333,1),(50670,10),(50680,10),(50320,10))]
+                opt['tiles']=tiles;opt['linkRuins']=True
+                for key,value in opt.get('board',{}).items():
+                    if value!='event':opt['board'][key]=tiles[(int(key)-1)%4]
+                put(self,'activity:dream',dream)
+            put(self,'event-rewards-v2',{'done':True})
+    def update_voucher_exchange_once(self):
+        from .liveops import put,record
+        if record(self,'voucher-exchange-recipes-v2'):return
+        with self.transaction():
+            if record(self,'voucher-exchange-recipes-v2'):return
+            configs=record(self,'economy:exchanges',{});shop=configs.get('privateResourceExchange')
+            if shop:
+                rows=shop.get('list',[])
+                for row in rows:
+                    if row.get('id')==90150 and row.get('needDesc')=='125x1,145x1,151x1,157x1' and row.get('getDesc')=='1x1000':row.update(needDesc='125x1,145x1,151x1',getDesc='2x1000',maxBuyTimes=25)
+                for row in ({'id':90151,'getDesc':'1x1000','needDesc':'157x1','maxBuyTimes':25},{'id':90152,'getDesc':'2x1000','needDesc':'1x2500','maxBuyTimes':100}):
+                    if not any(r.get('id')==row['id'] for r in rows):rows.append(row)
+                put(self,'economy:exchanges',configs)
+            put(self,'voucher-exchange-recipes-v2',{'done':True})
+    def disable_legacy_exchange_once(self):
+        from .liveops import put,record
+        if record(self,'disable-legacy-exchange-v1'):return
+        with self.transaction():
+            if record(self,'disable-legacy-exchange-v1'):return
+            configs=record(self,'economy:exchanges',{})
+            if 'exchange' in configs:
+                configs['exchange']['enabled']=False;put(self,'economy:exchanges',configs)
+            put(self,'disable-legacy-exchange-v1',{'done':True})
     def prepare_voucher_pass_code(self):
         from .liveops import put,record
         if record(self,'voucher-pass-code-v2'):return
@@ -87,6 +141,8 @@ class Store:
             config.update(enabled=True,passDays=30)
             config.setdefault('rewards',[])
             put(self,'giftcode:PASS30FREE',config)
+            # Players who already redeemed the old code while its pass config
+            # was missing should receive the promised first 30-day entitlement.
             now=time.time()
             for (player_id,data_json) in self.db.execute('SELECT p.id,p.data FROM redemptions r JOIN players p ON p.id=r.player WHERE r.code=?',('PASS30FREE',)).fetchall():
                 data=json.loads(data_json)
@@ -129,9 +185,15 @@ class Store:
         row=self.db.execute('SELECT account FROM sessions WHERE token=? AND expires>?',(token,int(time.time()))).fetchone()
         return row[0] if row else None
     def player(self,account):
+        started=time.perf_counter()
+        try:return self._player(account)
+        finally:
+            elapsed=(time.perf_counter()-started)*1000
+            if elapsed>=250:print(f'PLAYER refresh {elapsed:.1f}ms',flush=True)
+    def _player(self,account):
         # Profile migration and its one-time gifts must commit together.
         if not self.db.in_transaction:
-            with self.transaction():return self.player(account)
+            with self.transaction():return self._player(account)
         row=self.db.execute('SELECT id,data FROM players WHERE account=?',(account,)).fetchone()
         if not row:return None
         data=json.loads(row['data'])
@@ -141,57 +203,79 @@ class Store:
             if not had_starter_gift and data.get('privateStarterTicketsGranted'):
                 self.audit('starter_tickets',{'player':data['id'],'items':{'119':1,'120':1}})
             self.save(data);self.audit('profile_migration',{'player':data['id'],'schema':data['profileSchemaVersion']})
-        from .state import refresh_time
-        changed=refresh_time(data)
-        from .social import refresh as refresh_friend
-        changed=refresh_friend(self,data)or changed
-        from .shops import refresh_due
-        from .economy import reward_settings
-        data['privateVoucherExpiryMinute']=reward_settings(self)['voucherExpiryMinute']
-        from .daily_vouchers import refresh as refresh_daily_vouchers
-        changed=refresh_daily_vouchers(data)or changed
-        changed=refresh_due(data,store=self)or changed
-        from .tasks import refresh as refresh_tasks
-        changed=refresh_tasks(self,data)or changed
-        from .arena import refresh as refresh_arena
-        changed=refresh_arena(self,data)or changed
-        from .arena3v3 import refresh as refresh_three
-        changed=refresh_three(self,data)or changed
-        from .guild import refresh as refresh_guild
-        changed=refresh_guild(self,data)or changed
-        from .bosses import refresh as refresh_bosses
-        changed=refresh_bosses(self,data)or changed
-        from .practice import refresh as refresh_practice
-        changed=refresh_practice(self,data)or changed
-        from .eye import refresh as refresh_eye
-        changed=refresh_eye(self,data)or changed
-        from .endless import refresh as refresh_endless
-        changed=refresh_endless(data)or changed
-        from .expedition import refresh as refresh_expedition
-        changed=refresh_expedition(data)or changed
-        from .commerce import refresh as refresh_commerce
-        changed=refresh_commerce(data,self)or changed
-        from .summon_wish import refresh as refresh_summon_wish
-        changed=refresh_summon_wish(self,data)or changed
-        from .activities import refresh as refresh_activities
-        changed=refresh_activities(self,data)or changed
-        from .tournaments import refresh as refresh_tournaments
-        changed=refresh_tournaments(self,data)or changed
-        from .top_arena import refresh as refresh_top
-        changed=refresh_top(data)or changed
-        from .resources import refresh as refresh_resources
-        changed=refresh_resources(self,data)or changed
-        from .guild_wars import refresh as refresh_wars
-        changed=refresh_wars(self,data)or changed
-        from .island import refresh as refresh_island
-        changed=refresh_island(self,data)or changed
-        from .cooperative import refresh as refresh_cooperative
-        changed=refresh_cooperative(self,data)or changed
-        from .time_peak import refresh as refresh_time_peak
-        if refresh_time_peak(data)or changed:self.save(data)
+        from .state import refresh_time, fingerprint, defer_refresh_snapshots
+        before_refresh=fingerprint(data)
+        with defer_refresh_snapshots(data):
+            changed=refresh_time(data)
+            from .social import refresh as refresh_friend
+            changed=refresh_friend(self,data)or changed
+            from .shops import refresh_due
+            from .economy import reward_settings
+            data['privateVoucherExpiryMinute']=reward_settings(self)['voucherExpiryMinute']
+            from .daily_vouchers import refresh as refresh_daily_vouchers
+            changed=refresh_daily_vouchers(data)or changed
+            changed=refresh_due(data,store=self)or changed
+            from .tasks import refresh as refresh_tasks
+            changed=refresh_tasks(self,data)or changed
+            from .arena import refresh as refresh_arena
+            changed=refresh_arena(self,data)or changed
+            from .arena3v3 import refresh as refresh_three
+            changed=refresh_three(self,data)or changed
+            from .guild import refresh as refresh_guild
+            changed=refresh_guild(self,data)or changed
+            from .bosses import refresh as refresh_bosses
+            changed=refresh_bosses(self,data)or changed
+            from .practice import refresh as refresh_practice
+            changed=refresh_practice(self,data)or changed
+            from .eye import refresh as refresh_eye
+            changed=refresh_eye(self,data)or changed
+            from .endless import refresh as refresh_endless
+            changed=refresh_endless(data)or changed
+            from .expedition import refresh as refresh_expedition
+            changed=refresh_expedition(data)or changed
+            from .commerce import refresh as refresh_commerce
+            changed=refresh_commerce(data,self)or changed
+            from .summon_wish import refresh as refresh_summon_wish
+            changed=refresh_summon_wish(self,data)or changed
+            from .activities import refresh as refresh_activities
+            changed=refresh_activities(self,data)or changed
+            from .tournaments import refresh as refresh_tournaments
+            changed=refresh_tournaments(self,data)or changed
+            from .top_arena import refresh as refresh_top
+            changed=refresh_top(data)or changed
+            from .resources import refresh as refresh_resources
+            changed=refresh_resources(self,data)or changed
+            from .guild_wars import refresh as refresh_wars
+            changed=refresh_wars(self,data)or changed
+            from .island import refresh as refresh_island
+            changed=refresh_island(self,data)or changed
+            from .cooperative import refresh as refresh_cooperative
+            changed=refresh_cooperative(self,data)or changed
+            from .time_peak import refresh as refresh_time_peak
+            refresh_time_peak(data)
+        if before_refresh!=fingerprint(data):self.save(data)
         from .lobby import refresh as refresh_lobby
         if refresh_lobby(self,data):self.save(data)
         return data
+    def player_for_response(self,account):
+        """Refresh task counters after a synchronous inventory/team action.
+
+        The action already ran the full player refresh in its transaction. Read
+        the committed result and refresh only task state, including counters
+        recorded by its audit, before constructing the response.
+        """
+        with self.transaction():
+            row=self.db.execute('SELECT data FROM players WHERE account=?',(account,)).fetchone()
+            if not row:return None
+            data=json.loads(row['data'])
+            from .tasks import refresh
+            from .liveops import apply_custom
+            from .state import fingerprint
+            before_events=fingerprint((data['activity']['map'],data.get('privateManagedEventIds',[])))
+            changed=refresh(self,data)
+            apply_custom(self,data)
+            if changed or before_events!=fingerprint((data['activity']['map'],data.get('privateManagedEventIds',[]))):self.save(data)
+            return data
     def create_player(self,account,name):
         from .profile import new_profile
         if not isinstance(name,str) or not 1<=len(name)<=20:raise ValueError('Tên nhân vật 1–20 ký tự')
@@ -205,10 +289,7 @@ class Store:
             self.audit('starter_tickets',{'player':profile['id'],'items':{'119':1,'120':1}})
             from .state import refresh_time
             from .tasks import refresh
-            refresh_time(profile)
-            from .daily_vouchers import refresh as refresh_daily_vouchers
-            refresh_daily_vouchers(profile)
-            refresh(self,profile)
+            refresh_time(profile);refresh(self,profile)
             from .activities import refresh as refresh_activities
             refresh_activities(self,profile);self.save(profile)
             return profile
@@ -238,11 +319,13 @@ class Store:
             from .adventure import grant
             for kind,n in grant(data,config.get('rewards',[])).items():counts[kind]=counts.get(kind,0)+n
             if config.get('passDays',0):
-                from .state import refresh_time
+                from .state import refresh_time,stack_count
+                from .daily_vouchers import refresh as refresh_daily_vouchers
                 import datetime
-                refresh_time(data);now=time.time();zone=datetime.timezone(datetime.timedelta(hours=7))
-                today=datetime.datetime.fromtimestamp(now,zone).replace(hour=0,minute=0,second=0,microsecond=0)
+                refresh_time(data);now=time.time();zone=datetime.timezone(datetime.timedelta(hours=7));today=datetime.datetime.fromtimestamp(now,zone).replace(hour=0,minute=0,second=0,microsecond=0)
                 data['privateVoucherPassUntil']=max(today.timestamp(),data.get('privateVoucherPassUntil',0))+config['passDays']*86400
+                previous=stack_count(data,1);refresh_daily_vouchers(data);added=stack_count(data,1)-previous
+                if added:counts['1']=counts.get('1',0)+added
                 from .activities import refresh as refresh_activities
                 refresh_activities(self,data)
             self.save(data)

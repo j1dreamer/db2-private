@@ -4,6 +4,7 @@ Original tables define schedules, brackets, allowed roles and rewards. Each
 player fights a private full-HP copy; cumulative damage ranks are server owned.
 """
 import copy,datetime,json,math,secrets,time
+from .state import fingerprint
 from .rules import constants
 from .profile import table
 from .state import snapshot,delta,consume
@@ -35,7 +36,7 @@ def rank_reward(mode,level,rank):
     return description(reward)if isinstance(reward,str)else copy.deepcopy(reward)
 
 def refresh(store,p):
-    before=json.dumps(p,sort_keys=True);clock=now();day=clock.date().isoformat()
+    before=fingerprint(p);clock=now();day=clock.date().isoformat()
     for mode in ('worldBoss','guildBoss'):
         value=p['extra'].setdefault(mode,{});info=value.setdefault('openInfo',{})
         if info.get('day')!=day:info.update(day=day,attackTimes=0,attackTeamIndexs=[],attackShipIndexs=[],upPower=1)
@@ -58,7 +59,7 @@ def refresh(store,p):
         store.db.execute('INSERT INTO boss_settlements VALUES(?,?,?,?,?,?)',(row['mode'],row['day'],row['scope'],row['bracket'],p['id'],rank))
         mail={'_id':secrets.token_hex(12),'senderId':0,'senderName':'DB2 Private','title':row['mode']+' rank '+str(rank),'body':'Damage contest '+row['day'],'status':1,'isSys':True,'dropList':reward,'ctime':int(time.time()*1000)}
         p['extra']['mails'].append(mail);store.notify(p['userId'],'onNewMail',{'mail':mail})
-    return before!=json.dumps(p,sort_keys=True)
+    return before!=fingerprint(p)
 
 def admit(p,mode):
     if p['level']<(65 if mode=='worldBoss'else 30):raise ValueError('Chưa đủ cấp thử thách boss')

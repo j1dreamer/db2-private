@@ -69,7 +69,7 @@ def add_reward(player,reward):
     insert(player,entity,count,reward.get('extra',{}))
     if entity in(1,2):
         from .state import stack_count
-        player['topUpPoint']=stack_count(player,1)+stack_count(player,2)
+        player['topUpPoint']=stack_count(player,2)
     return {str(entity)+('_id_'+str(reward['extra']['id']) if entity==351 and reward.get('extra',{}).get('id') in (90000010,90000020,90000030) else ''):count}
 
 def point_default():return {'normalTimes':0,'advancedTimes':0,'dailyNormalUseGemTimes':0,'selectAdvancedIdx':0,'advancedLuck':0,'advancedLuckClassId':1,'advancedSpecialInfo':None}
@@ -111,7 +111,7 @@ def draw(store,account,mode,count):
         overrides=current_pool_entries(store,pool)
         from . import summon_wish
         from . import wish_rotation
-        wish=wish_rotation.effective(store) if mode=='advanced' else None
+        wish=wish_rotation.effective(store,player) if mode=='advanced' else None
         wish=wish if wish and wish['enabled'] and wish['classes'] else None
         target=summon_wish.role_map().get(point.get('advancedLuckClassId')) if wish else None
         if wish and not target:raise ValueError('Tướng Cầu Nguyện không hợp lệ')
@@ -122,7 +122,13 @@ def draw(store,account,mode,count):
                 point['advancedLuck']=0
                 continue
             if overrides:
-                item=dict(choose(overrides));item.pop('weight',None);rewards.append(item)
+                from .gacha_rotation import base_entries
+                from .rules import constants
+                limit=constants('server.POINT.CONSTS.'+mode.upper()+'_MUST_STAR3_TIMES')
+                choices=overrides
+                if mode=='advanced' and not base_entries(store,pool) and (previous+i+1)%limit==0:
+                    roles={r['kindId'] for r in rows('role')};choices=[r for r in overrides if r['entityId'] in roles] or overrides
+                item=dict(choose(choices));item.pop('weight',None);rewards.append(item)
             else:
                 from .rules import constants
                 limit=constants('server.POINT.CONSTS.'+mode.upper()+'_MUST_STAR3_TIMES')
@@ -175,7 +181,7 @@ def select_pool(store,account,action,args):
             value=args.get('classId')
             from . import summon_wish
             from . import wish_rotation
-            wish=wish_rotation.effective(store)
+            wish=wish_rotation.effective(store,p)
             if not wish['enabled'] or type(value) is not int or value not in wish['classes']:raise ValueError('Tướng Cầu Nguyện không hợp lệ')
             point['advancedLuckClassId']=value
         else:raise ValueError('Thao tác không hợp lệ')
