@@ -25,7 +25,7 @@ def presets():
  opening=[
   {'enabled':True,'currency':'voucher','price':799,'limit':1,'rewards':items((119,10),(102,1600),(101,160000))},
   {'enabled':True,'currency':'voucher','price':1499,'limit':1,'rewards':items((120,10),(114,5),(102,3000))},
-  {'enabled':True,'currency':'voucher','price':3499,'limit':1,'rewards':items((333,1),(117,5),(102,10000))},
+  {'enabled':True,'currency':'voucher','price':3499,'limit':1,'rewards':items((20001,100),(117,5),(102,10000))},
  ]
  return [daily(91,'x7_daily_black'),daily(92,'x7_daily_saiyan'),{'id':'x7_recruit','kind':'offer','name':'Quà Chiêu Mộ','leftResId':4,'itemResId':1,'rows':recruit},{'id':'x7_stone','kind':'offer','name':'Shop Đá','leftResId':4,'itemResId':2,'rows':stone},{'id':'x7_artifact','kind':'offer','name':'Shop Bảo Vật','leftResId':4,'itemResId':3,'rows':artifact,'warning':'Ảnh không phân biệt rương ngẫu nhiên #331–333 và rương chọn #728–730: kiểm tra trước khi bật.'},{'id':'x7_companion','kind':'offer','name':'Shop Đồng Hành','leftResId':4,'itemResId':1,'rows':companion},{'id':'x7_gold','kind':'offer','name':'Shop Vàng','leftResId':4,'itemResId':2,'rows':gold},{'id':'x7_skill','kind':'offer','name':'Shop Chiêu Thức','leftResId':4,'itemResId':1,'rows':skill},{'id':'x7_chain7_activity','kind':'limited','name':'Lễ Hội Mở Server · 7 ngày','leftResId':4,'itemResId':2,'warning':'Mẫu shop 7 ngày dùng vé thường; kiểm tra và chỉnh thưởng, giá, giới hạn trước khi bật.','rows':opening}]
 
