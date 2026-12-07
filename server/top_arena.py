@@ -45,19 +45,25 @@ def raw(p):return raw_multi(p,p[MODE]['defenseTeamIndexsMap'],p[MODE]['defenseSh
 def admit(p):
     if not p[MODE]['isOpen']:raise ValueError('Mùa đấu đã đóng, chờ mùa tiếp theo')
 
-def sparring(pid,against=None,target_power=None):
+def sparring(pid,against=None,target_power=None,store=None):
     if pid not in (-700001,-700002,-700003):raise ValueError('Đối thủ luyện tập không tồn tại')
     p=arena.npc(18+(-pid-700001));template=p['team']['roles']['1'];p.update(id=pid,name='Private trio '+str(-pid-700000));roles={}
     for i,kind in enumerate((100106,100806,101106),1):
         r=character(kind,i);r.update(level=template['level'],star=template['star'],power=template['power'],attr=copy.deepcopy(template['attr']),initAttr=copy.deepcopy(template['initAttr']));data=next(x for x in table('role')if x['kindId']==kind);r['skills']={str(k):{'kindId':k,'level':1}for k in data['skillIds'][:1]};roles[str(i)]=r
     p['team']['roles']=roles;p['power']=sum(r.get('power',0)for r in roles.values());p['arena3v3']={};p[MODE]={'defenseTeamIndexsMap':{key:[key]for key in roles},'defenseShipIndexsMap':{key:[]for key in roles},'score':0}
     if against is not None:
-        from .pvp_bots import adapt
-        adapt(p,against,1+(-pid-700001),3,target_power=target_power)
+        if store is not None:
+            from .pvp_bots import adapt_persisted
+            season_id=season()[0]
+            p=adapt_persisted(store,p,against['id'],'topArena',season_id,against,1+(-pid-700001),3,target_power=target_power)
+            p[MODE]={'defenseTeamIndexsMap':{key:[key]for key in list(p['team']['roles'])[:3]},'defenseShipIndexsMap':{key:[]for key in list(p['team']['roles'])[:3]},'score':0}
+        else:
+            from .pvp_bots import adapt
+            adapt(p,against,1+(-pid-700001),3,target_power=target_power)
     return p
 
 def opponent(store,pid,against=None,target_power=None):
-    if pid<0:return sparring(pid,against,target_power)
+    if pid<0:return sparring(pid,against,target_power,store)
     other=profile_by_id(store,pid);refresh(other)
     if not other[MODE].get('joined'):raise ValueError('Đối thủ chưa đăng ký mùa đấu')
     ensure(other);return other
