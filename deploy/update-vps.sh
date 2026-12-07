@@ -69,7 +69,7 @@ bind=${bind:-127.0.0.1}
 [[ "$bind" != 0.0.0.0 && "$bind" != :: ]] || bind=127.0.0.1
 healthy=0
 for attempt in {1..30}; do
- if curl -fsS --max-time 3 "http://$bind:20003/health" -o "$new/.health-check.json"; then healthy=1; break; fi
+ if curl -fsS --max-time 3 "http://$bind:20003/health" -o "$new/.health-check.json" 2>/dev/null; then healthy=1; break; fi
  sleep 1
 done
 if (( ! healthy )); then journalctl -u db2 -n 40 --no-pager; exit 1; fi
