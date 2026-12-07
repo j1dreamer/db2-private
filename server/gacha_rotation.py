@@ -30,7 +30,9 @@ def validate(store,body):
  if pool not in POOLS or type(body.get('enabled'))is not bool:raise ValueError('Pool hoặc trạng thái không hợp lệ')
  slot=integer(body.get('slot'),'Ô xoay',1);start=integer(body.get('start'),'Bắt đầu',0,4102444800);end=integer(body.get('end'),'Kết thúc',0,4102444800);step=integer(body.get('step'),'Thời gian mỗi tướng',60,31536000)
  if end<=start:raise ValueError('Kết thúc phải sau bắt đầu')
- entries=base_entries(store,pool);selected=next((r for r in entries if r['entityId']==slot),None)
+ entries=base_entries(store,pool);roles=[r for r in entries if eligible(r['entityId'])];selected=roles[0] if roles else None
+ if selected and slot!=selected['entityId']:raise ValueError('Chỉ ô tướng đầu tiên được dùng làm ô xoay và bảo hiểm')
+ selected=next((r for r in entries if r['entityId']==slot),None)
  if not selected or entity(slot)['type']!='role':raise ValueError('Ô xoay phải là tướng trong pool tùy chỉnh')
  candidates=liveops.rewards(body.get('candidates',[]));ids=[r['entityId'] for r in candidates]
  if len(set(ids))!=len(ids) or any(entity(i)['type']!='role' for i in ids):raise ValueError('Danh sách xoay cần các tướng khác nhau')
