@@ -126,6 +126,19 @@ def draw(store,account,mode,count):
                 from .rules import constants
                 limit=constants('server.POINT.CONSTS.'+mode.upper()+'_MUST_STAR3_TIMES')
                 choices=overrides
+                if (previous+i+1)%limit==0:
+                    # Keep the standard pity cadence for custom pools too. The
+                    # first hero slot is the single rotating/pity slot.
+                    roles={r['kindId'] for r in rows('role')}
+                    first_role=next((r for r in base_entries(store,pool) if r['entityId'] in roles),None)
+                    if first_role:
+                        from .gacha_rotation import state as rotation_state
+                        current=rotation_state(store,pool).get('current')
+                        target=current if current else first_role
+                        guaranteed=next((r for r in overrides if r['entityId']==target['entityId']),target)
+                        item=dict(guaranteed);item['extra']={'star':3}
+                        rewards.append(item)
+                        continue
                 if mode=='advanced' and not base_entries(store,pool) and (previous+i+1)%limit==0:
                     roles={r['kindId'] for r in rows('role')};choices=[r for r in overrides if r['entityId'] in roles] or overrides
                 item=dict(choose(choices));item.pop('weight',None);rewards.append(item)
