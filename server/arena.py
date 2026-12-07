@@ -56,13 +56,14 @@ def participant(store,pid,against=None,target_power=None):
     if not entry:raise ValueError('Đối thủ không tồn tại trên bảng đấu')
     other=json.loads(entry['data'])if entry['source']=='npc'else profile_by_id(store,pid)
     if entry['source']=='npc':
-        from .pvp_bots import build_team
-        current=build_team(entry['rank'],against)
+        if against is not None:
+            from .pvp_bots import adapt_persisted
+            current=adapt_persisted(store,other,against['id'],'arena','',against,entry['rank'],20,target_power=target_power)
+        else:
+            from .pvp_bots import build_team
+            current=build_team(entry['rank'])
         current.update(id=pid,name=other.get('name',current['name']))
         other=current
-    if entry['source']=='npc'and against is not None:
-        from .pvp_bots import adapt
-        adapt(other,against,entry['rank'],20,target_power=target_power)
     return other,entry['rank']
 
 def raw_team(p):
