@@ -82,7 +82,9 @@ def build_team(rank,player=None):
     robot=next(r for r in table('robot')if r['miniRange']<=rank<=r['maxRange'])
     player=player or {'level':robot['level'],'ctime':int(time.time()*1000)-max(0,rank-1)*DAY_MS,'team':{'roles':{}},'power':1}
     age=age_days(player)
-    level=min(max(1,int(player.get('level',robot['level']))),robot['level']+age//7)
+    # Grow the bot close to the player's actual level while keeping early
+    # ladder opponents behind through their real star/awakening/gear stage.
+    level=min(max(1,int(player.get('level',robot['level']))),robot['level']+rank*2+age//14)
     roster_count=min(5,3+rank//8+age//30)
     roles={}
     for slot in range(1,roster_count+1):
