@@ -14,11 +14,10 @@ ROUTES={'logic.arenaHandler.'+name for name in ('info','match','setDefenseTeamIn
 
 def npc(rank):
     row=next(r for r in table('robot')if r['miniRange']<=rank<=r['maxRange'])
-    # Twenty fixed private opponents, using the shipped robot stat template.
-    role_row=next(r for r in table('role')if entity(r['kindId'])['color']==row['color']and r['positionType']==row['positionType'])
-    role=character(role_row['kindId'],1,row['star']);role['level']=row['level'];role['attr']={key:row[key]for key in ('hp','atk','def','mdef','hit','crit','dodge')};role['initAttr']=dict(role['attr']);role['skills']={str(k):{'kindId':k,'level':row['skillLevel']}for k in role_row['skillIds'][:row['skillNum']]}
-    power=round(row['hp']*.1+row['atk']+row['def']+row['mdef']+2*row['hit']+30*row['skillNum']*row['skillLevel']);role['power']=power
-    return {'id':-rank,'userId':None,'name':'Sparring '+str(rank),'level':row['level'],'serverId':1,'photoInfo':{'photoImgId':entity(role_row['kindId'])['imgId'],'shipImgId':900},'power':power,'team':{'roles':{'1':role}},'bag':{'items':{}},'arena':{'defenseTeamIndexs':[1],'defenseShipIndexs':[]}}
+    from .pvp_bots import build_team
+    bot=build_team(rank)
+    bot['level']=row['level']
+    return bot
 
 def seed_ladder(store):
     if store.db.execute('SELECT 1 FROM arena_entries LIMIT 1').fetchone():return
@@ -56,6 +55,11 @@ def participant(store,pid,against=None,target_power=None):
     entry=store.db.execute('SELECT * FROM arena_entries WHERE player=?',(pid,)).fetchone()
     if not entry:raise ValueError('Đối thủ không tồn tại trên bảng đấu')
     other=json.loads(entry['data'])if entry['source']=='npc'else profile_by_id(store,pid)
+    if entry['source']=='npc':
+        from .pvp_bots import build_team
+        current=build_team(entry['rank'],against)
+        current.update(id=pid,name=other.get('name',current['name']))
+        other=current
     if entry['source']=='npc'and against is not None:
         from .pvp_bots import adapt
         adapt(other,against,entry['rank'],20,target_power=target_power)
