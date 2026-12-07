@@ -10,7 +10,7 @@
   if(!id||id==='none'){if(node.__db2Applied){sprite.spriteFrame=node.__db2OriginalFrame;node.__db2Applied=false;}return;}
   if(!/^(10[1-9]|11[0-3]|12[1-9]|13[0-6])$/.test(String(id)))return;
   var R=window.__require,res=R('resource')['activity_'+id+'_png'];if(!res)return;
-  R('helper').setSpriteFrame(sprite,res,false,true);node.__db2Applied=true;
+  var helper=R('helper');if(helper&&typeof helper.setSpriteFrame==='function')helper.setSpriteFrame(sprite,res,false,true);else sprite.spriteFrame=res;node.__db2Applied=true;
  }
  function install(){
   var R=window.__require;if(!R)return;
