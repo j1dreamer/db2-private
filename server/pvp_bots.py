@@ -9,11 +9,8 @@ DAY_MS=86_400_000
 MAX_AGE_BONUS=.35
 AGE_RAMP_DAYS=120
 
-# Real role kind IDs from the shipped game catalogue; several characters have
-# multiple forms so the available team changes as ladder difficulty increases.
-HEROES=(100101,100401,100301,101101,102501,103101,102901,105501,104501,
-        102201,105401,105001,104101,106501,106601,105601,105801,107601,
-        107701,108301,108401,108701,108801)
+# Use only the catalogue's top quality group for the sparring roster.
+HEROES=(105501,105601,105801,107601,107701,108301,108401,108701,108801)
 GEAR_TYPES=('stone','artifact','capsule')
 
 def player_power(player):
@@ -84,7 +81,7 @@ def build_team(rank,player=None):
     age=age_days(player)
     # Grow the bot close to the player's actual level while keeping early
     # ladder opponents behind through their real star/awakening/gear stage.
-    level=min(max(1,int(player.get('level',robot['level']))),robot['level']+rank*2+age//14)
+    level=min(max(1,int(player.get('level',robot['level']))),robot['level']+rank*3+age//14)
     roster_count=min(5,3+rank//8+age//30)
     roles={}
     for slot in range(1,roster_count+1):
@@ -100,7 +97,7 @@ def _progression_stage(player,rank,max_rank,target_power):
     difficulty=(ratio-.55)/.65
     age=min(1.0,age_days(player)/AGE_RAMP_DAYS)
     level_progress=min(8,max(0,int(player.get('level',1))//15))
-    return max(1,min(30,round(1+rank_progress*12+max(0,min(1,difficulty))*7+age*5+level_progress)))
+    return max(6,min(30,round(6+rank_progress*4+max(0,min(1,difficulty))*12+age*4+level_progress*2)))
 
 def adapt(bot,player,rank,max_rank=20,base_ratio=.55,top_ratio=1.20,target_power=None):
     """Build a real, progressively upgraded roster instead of scaling raw stats."""
