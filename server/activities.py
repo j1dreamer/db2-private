@@ -142,18 +142,18 @@ def refresh(store,p):
     icon_cfg={name:liveops.configured(store,name) for name in liveops.TEMPLATES}
     p['activity']['privateIcon']={name:(1 if liveops.is_open(store,name) and cfg.get('showIcon',True) else 2) for name,cfg in icon_cfg.items()}
     p['activity']['privateIconOrder']={name:cfg.get('iconOrder',100)+1 for name,cfg in icon_cfg.items()}
-    p['activity']['privateIconImage']={name:cfg.get('iconImage') or 'none' for name,cfg in icon_cfg.items()}
+    p['activity']['privateIconImage']={name:'none' for name in icon_cfg}
     pack=liveops.record(store,'activity:privatePackIcon')
     p['activity']['privateIcon']['packActivity']=1 if pack.get('showIcon',True) else 2
     p['activity']['privateIconOrder']['packActivity']=pack.get('iconOrder',100)+1
-    p['activity']['privateIconImage']['packActivity']=pack.get('iconImage') or 'none'
+    p['activity']['privateIconImage']['packActivity']='none'
     p['activity']['privateLobbyEvents']={}
     for entry in liveops.custom_events(store):
         name=entry['id'];p['activity']['privateIcon'][name]=1 if liveops.window(entry)['active'] and entry.get('showIcon',True) else 2
         p['activity']['privateIconOrder'][name]=entry.get('iconOrder',100)+1
-        p['activity']['privateIconImage'][name]=entry.get('iconImage') or 'none'
+        p['activity']['privateIconImage'][name]='none'
         if entry.get('showLobby',False) and entry.get('showIcon',True) and liveops.window(entry)['active'] and p['level']>=entry.get('minLevel',1):
-            p['activity']['privateLobbyEvents'][name]={'name':entry.get('name',name),'image':entry.get('iconImage') or '126','order':entry.get('iconOrder',100)+1}
+            p['activity']['privateLobbyEvents'][name]={'name':entry.get('name',name),'image':'none','order':entry.get('iconOrder',100)+1}
     # Daily vouchers arrive in the mailbox; clear the legacy shortcut on older saves.
     pass_name='privateVoucherPassDaily'
     maps.pop(pass_name,None)
