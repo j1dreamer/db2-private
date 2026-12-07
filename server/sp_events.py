@@ -93,7 +93,7 @@ def validate(body):
  for row in rows:
   a=integer(row.get('rankBegin'),'Hạng đầu',1,10000);z=integer(row.get('rankEnd'),'Hạng cuối',a,10000)
   if a<=last:raise ValueError('Các khoảng hạng không được chồng nhau')
-  last=z;out['ranking'].append({'rankBegin':a,'rankEnd':z,'rewards':liveops.rewards(row.get('rewards',[]))})
+  last=z;out['ranking'].append({'rankBegin':a,'rankEnd':z,'limit':integer(row.get('limit',0),'Điểm tối thiểu',0,10**9),'rewards':liveops.rewards(row.get('rewards',[]))})
  rows=body.get('offers',d['offers'])
  if not isinstance(rows,list)or len(rows)>10:raise ValueError('Tối đa 10 gói vé')
  out['offers']=[]
@@ -239,7 +239,7 @@ def refresh(store,p):
   rank_score=store.db.execute('SELECT coalesce(sum(amount),0)FROM event_metrics WHERE player=?AND metric=?AND created>=?AND created<?',(p['id'],'voucher_spent',b['start'],b['end'])).fetchone()[0]
  else:rank_score=s['times']
  p['rankScores']['sp_wish_times']=rank_score
- p['activity']['spWishRankAllServer']=event('spWishRankAllServer_'+b['id'],'rank',a,z,{},[dict(reward(liveops.desc(r['rewards']),{},False,{}),status=1,rankBegin=r['rankBegin'],rankEnd=r['rankEnd'],limit=0)for r in b.get('ranking',[])],spClassId=cid,regionMap={},limitDesc='')
+ p['activity']['spWishRankAllServer']=event('spWishRankAllServer_'+b['id'],'rank',a,z,{},[dict(reward(liveops.desc(r['rewards']),{},False,{}),status=1,rankBegin=r['rankBegin'],rankEnd=r['rankEnd'],limit=r.get('limit',0))for r in b.get('ranking',[])],spClassId=cid,regionMap={},limitDesc='')
  p['activity']['spWishRankAllServer'].update(desc='BXH '+('Tích vé' if b.get('rankingMetric')=='voucher_spent' else 'Ước Nguyện')+' · thưởng qua thư',priority=200)
  goods.update(offers(store,p,b));base=goods_ids(b)
  def made(suffix,typ,title,reach,rows,priority):
@@ -316,7 +316,8 @@ def settle(store):
     if score>0 and not p.get('isBan'):people.append((p,score))
    people.sort(key=lambda v:(-v[1],v[0]['id']));awards=[]
    for rank,(p,score)in enumerate(people,1):
-    loot=next((r['rewards']for r in b.get('ranking',[])if r['rankBegin']<=rank<=r['rankEnd']),None)
+    rule=next((r for r in b.get('ranking',[])if r['rankBegin']<=rank<=r['rankEnd']),None)
+    loot=rule['rewards']if rule and score>=rule.get('limit',0)else None
     if not loot:continue
     if len(p['extra']['mails'])>=200:return # Retry safely after the player clears mail.
     awards.append((p,score,rank,loot))
