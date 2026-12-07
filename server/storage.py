@@ -79,6 +79,55 @@ class Store:
         self.disable_legacy_exchange_once()
         self.update_voucher_exchange_once()
         self.update_event_rewards_once()
+        self.prepare_ticket_sink_event_once()
+    def prepare_ticket_sink_event_once(self):
+        """Install capped ticket sinks and a recurring two-hour gold chest event."""
+        from . import liveops
+        from .commerce import EXCHANGES
+        from copy import deepcopy
+        from datetime import datetime,timezone,timedelta
+        marker='ticket-sink-gold-chest-v1'
+        if liveops.record(self,marker):return
+        zone=timezone(timedelta(hours=7));now=datetime.now(zone)
+        start=now.replace(hour=20,minute=0,second=0,microsecond=0)
+        if start<=now:start+=timedelta(days=1)
+        end=start+timedelta(hours=2);until=start+timedelta(days=7)
+        event={
+            'id':'gold_chest_spend_2h','name':'Rương Vàng · Tiêu Gem',
+            'start':int(start.timestamp()),'end':int(end.timestamp()),'repeat':'daily','until':int(until.timestamp()),
+            'enabled':True,'showIcon':True,'showLobby':True,'iconImage':'132','iconOrder':5,
+            'priority':150,'minLevel':1,
+            'description':'20:00–22:00 mỗi ngày. Tiêu Gem để nhận vé quay giới hạn; mỗi mốc nhận một lần trong ngày.',
+            'requirement':{'metric':'gem_spent','target':100000},
+            'rewards':[{'entityId':88,'count':1,'extra':{}}],
+            'extraTiers':[{'target':250000,'rewards':[{'entityId':114,'count':1,'extra':{}}]},
+                          {'target':500000,'rewards':[{'entityId':89,'count':1,'extra':{}}]}]
+        }
+        from .liveops import event_save
+        event=event_save(event)
+        with self.transaction():
+            if liveops.record(self,marker):return
+            configs=liveops.record(self,'economy:exchanges',{})
+            ticket=deepcopy(configs.get('privateTicketExchange',EXCHANGES['privateTicketExchange']))
+            for row in ticket.get('list',[]):
+                if row.get('id') in (90001,90002,90003,90004,90005):row['maxBuyTimes']=min(int(row.get('maxBuyTimes',5)),5)
+            offers=(
+                {'id':90086,'getDesc':'88x1','needDesc':'121x1000','maxBuyTimes':2},
+                {'id':90087,'getDesc':'89x1','needDesc':'121x2000','maxBuyTimes':1},
+                {'id':90088,'getDesc':'114x1','needDesc':'121x1500','maxBuyTimes':1},
+            )
+            ids={row.get('id')for row in ticket.get('list',[])}
+            ticket['list'].extend(deepcopy(row)for row in offers if row['id']not in ids)
+            ticket['list'].sort(key=lambda row:row.get('id',0))
+            configs['privateTicketExchange']=ticket
+            resource=deepcopy(configs.get('privateResourceExchange',EXCHANGES['privateResourceExchange']))
+            for row in resource.get('list',[]):
+                if row.get('id')==90152:row['maxBuyTimes']=min(int(row.get('maxBuyTimes',5)),5)
+            configs['privateResourceExchange']=resource
+            liveops.put(self,'economy:exchanges',configs)
+            existing=self.db.execute('SELECT 1 FROM events WHERE id=?',(event['id'],)).fetchone()
+            if not existing:self.db.execute('INSERT INTO events VALUES(?,?)',(event['id'],json.dumps(event,ensure_ascii=False)))
+            liveops.put(self,marker,{'event':event['id'],'start':event['start'],'end':event['end'],'dailyHours':'20:00-22:00','ticketLimits':5})
     def update_event_rewards_once(self):
         from .liveops import put,record
         if record(self,'event-rewards-v2'):return
