@@ -130,7 +130,7 @@ def draw(store,account,mode,count):
                     # Keep the standard pity cadence for custom pools too. The
                     # first hero slot is the single rotating/pity slot.
                     roles={r['kindId'] for r in rows('role')}
-                    first_role=next((r for r in base_entries(store,pool) if r['entityId'] in roles),None)
+                    first_role=next((r for r in base_entries(store,pool) if r['entityId'] in roles),None) or next((r for r in overrides if r['entityId'] in roles),None)
                     if first_role:
                         from .gacha_rotation import state as rotation_state
                         current=rotation_state(store,pool).get('current')
