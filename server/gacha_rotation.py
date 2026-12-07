@@ -21,7 +21,15 @@ def default_advanced(pool):
  for r in root:
   if not r['refClassId'] and r['entityId'] and eligible(r['entityId']):result.append({'entityId':r['entityId'],'count':r['count'] or 1,'extra':r['extra'] if isinstance(r['extra'],dict) else {},'weight':r['weight']*total})
  for r in heroes:result.append({'entityId':r['entityId'],'count':r['count'] or high['count'] or 1,'extra':r['extra'] if isinstance(r['extra'],dict) else {},'weight':high['weight']*r['weight']})
- return result
+ # The in-game card exchange shows nine shared heroes followed by four pool
+ # exclusives. Keep that exact hero roster available before an admin saves a
+ # custom list, with the same featured-hero weight as the source entries.
+ shared=(107501,104001,104101,104501,104601,104701,104801,104901,105001)
+ by_id={r['entityId']:r for r in result};weight=result[0]['weight'] if result else 1
+ for kind in shared:
+  if kind not in by_id:by_id[kind]={'entityId':kind,'count':1,'extra':{'star':3},'weight':weight}
+ order=list(dict.fromkeys((*shared,*(r['entityId'] for r in result))))
+ return [by_id[kind] for kind in order]
 def config(store,pool):return liveops.record(store,'gacha-rotation:'+str(pool),{'enabled':False,'slot':0,'start':0,'end':0,'step':86400,'candidates':[]})
 def base_entries(store,pool):
  if not store:return []
