@@ -276,7 +276,8 @@ class Admin:
    if pool in(202,203,204) and not custom:
     common=(107501,104001,104101,104501,104601,104701,104801,104901,105001)
     defaults={r['entityId']:r for r in base_heroes}
-    base_heroes=[defaults.get(kind,{'entityId':kind,'count':1,'weight':5,'extra':{'star':3}})for kind in (*common,*(r['entityId']for r in base_heroes))]
+    specific=[r['entityId']for r in base_heroes if r['entityId']not in common]
+    base_heroes=[defaults.get(kind,{'entityId':kind,'count':1,'weight':5,'extra':{'star':3}})for kind in (*common,*specific)]
    editable=[{**r,'item':item_view(entities()[r['entityId']])}for r in base_heroes if entities().get(r['entityId'],{}).get('type')=='role']
    cfg=gacha_rotation.config(self.store,pool);rotation=gacha_rotation.state(self.store,pool);version=self.store.db.execute('SELECT version FROM ops_records WHERE key=?',('gacha-rotation:'+str(pool),)).fetchone()
    pool_version=self.store.db.execute('SELECT version FROM ops_records WHERE key=?',('pool-revision:'+str(pool),)).fetchone()
