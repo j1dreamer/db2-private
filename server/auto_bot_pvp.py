@@ -4,8 +4,21 @@ from . import arena,arena3v3
 from .battle import simulate_async
 from .rules import constants
 
-COOLDOWN=8*3600
 FIRST_CHALLENGE=2*3600
+SETTINGS_KEY='pvp-bot-settings'
+DEFAULT_SETTINGS={'powerPercent':115,'cooldownHours':8}
+
+def settings(store):
+    from . import liveops
+    value=liveops.record(store,SETTINGS_KEY,DEFAULT_SETTINGS)
+    row=store.db.execute('SELECT version FROM ops_records WHERE key=?',(SETTINGS_KEY,)).fetchone()
+    return {**DEFAULT_SETTINGS,**value,'version':row[0]if row else 0}
+
+def save_settings(store,body):
+    from . import liveops
+    from .state import integer
+    data={'powerPercent':integer(body.get('powerPercent'),'Sức mạnh bot',40,160),'cooldownHours':integer(body.get('cooldownHours'),'Khoảng cách lượt bot',1,72)}
+    liveops.put(store,SETTINGS_KEY,data,body.get('version'))
 
 def _squad_power(p,limit):
     return sum(sorted((max(0,int(r.get('power',0)))for r in p.get('team',{}).get('roles',{}).values()),reverse=True)[:limit])
@@ -30,14 +43,15 @@ def _three_candidate(store,p):
 
 async def _play_arena(store,p,choice):
     _,player_rank,bot_id,bot_rank=choice
-    bot=arena.participant(store,bot_id,p,target_power=max(1,int(_squad_power(p,5)*1.15)))[0]
+    difficulty=settings(store)['powerPercent']/100
+    bot=arena.participant(store,bot_id,p,target_power=max(1,int(_squad_power(p,5)*difficulty)))[0]
     attack=arena.raw_team(bot);defense=arena.raw_team(p);seed=secrets.randbelow(2**31-1)+1
     result=await simulate_async({'mode':'pvp','team':arena.combat_raw(attack),'defender':arena.combat_raw(defense),'seed':seed})
     return {'mode':'arena','playerRank':player_rank,'botId':bot_id,'botRank':bot_rank,'bot':bot,'attack':attack,'defense':defense,'seed':seed,'isWin':result['isWin'],'damage':result['damageMap']}
 
 async def _play_three(store,p,choice):
     _,player_rank,bot_id,bot_rank,level=choice
-    power=max(1,int(_squad_power(p,15)*1.15))
+    power=max(1,int(_squad_power(p,15)*settings(store)['powerPercent']/100))
     bot,_,_=arena3v3.participant(store,bot_id,level,p,power)
     attack=arena3v3.raw_multi(bot);defense=arena3v3.raw_multi(p);seed=secrets.randbelow(2**31-1)+1
     run={'attack':attack,'defense':defense,'seed':seed}
@@ -49,7 +63,7 @@ def _commit_result(store,pid,result,now):
     with store.transaction():
         row=store.db.execute('SELECT data FROM players WHERE id=?',(pid,)).fetchone()
         if not row:return False
-        p=json.loads(row['data']);state=p.setdefault('privateBotPvP',{});state[mode]=now+COOLDOWN
+        p=json.loads(row['data']);state=p.setdefault('privateBotPvP',{});state[mode]=now+settings(store)['cooldownHours']*3600
         if mode=='arena':
             player=store.db.execute('SELECT rank FROM arena_entries WHERE player=? AND source="player"',(pid,)).fetchone()
             bot=store.db.execute('SELECT rank,source FROM arena_entries WHERE player=?',(result['botId'],)).fetchone()
