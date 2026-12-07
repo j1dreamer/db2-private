@@ -48,7 +48,7 @@ def defaults(role=105504):
   (500,loot(23002,30),loot(ticket,3)+loot(102,5000)),
  ]
  topup=[{'target':n*100,'rewards':loot(ticket,count)} for n,count in [(300,2),(500,3),(1000,5),(2000,5),(5000,7),(10000,10),(20000,15),(50000,20),(100000,30),(150000,40),(200000,50)]]
- return {'roleId':role,'ticketId':ticket,'costGem':2000,'dailyGemLimit':60,'maxLuck':100,'pool':reference_pool(role),'login':login,'pass':[{'target':target,'base':base,'advanced':advanced} for target,base,advanced in tiers],'topup':topup,'ranking':[{'rankBegin':1,'rankEnd':1,'rewards':loot(ticket,20)},{'rankBegin':2,'rankEnd':10,'rewards':loot(ticket,5)}],'offers':[{'costGem':price,'currency':'voucher','limit':limit,'rewards':loot(ticket,n)+loot(102,gem)+loot(98,gem)}for price,limit,n,gem in [(128,1,2,1280),(328,1,6,3280),(648,3,12,6480),(1000,6,20,10000),(2000,999,40,20000)]],'heroReward':loot(title,1) if title else [],'loginUnlockGem':300,'passUnlockGem':600,'loginUnlockCurrency':'voucher','passUnlockCurrency':'voucher'}
+ return {'roleId':role,'ticketId':ticket,'costGem':2000,'dailyGemLimit':60,'maxLuck':100,'pool':reference_pool(role),'login':login,'pass':[{'target':target,'base':base,'advanced':advanced} for target,base,advanced in tiers],'topup':topup,'rankingMetric':'wish_draws','ranking':[{'rankBegin':1,'rankEnd':1,'rewards':loot(ticket,20)},{'rankBegin':2,'rankEnd':10,'rewards':loot(ticket,5)}],'offers':[{'costGem':price,'currency':'voucher','limit':limit,'rewards':loot(ticket,n)+loot(102,gem)+loot(98,gem)}for price,limit,n,gem in [(128,1,2,1280),(328,1,6,3280),(648,3,12,6480),(1000,6,20,10000),(2000,999,40,20000)]],'heroReward':loot(title,1) if title else [],'loginUnlockGem':300,'passUnlockGem':600,'loginUnlockCurrency':'voucher','passUnlockCurrency':'voucher'}
 
 def config(store):return liveops.record(store,KEY,{'banners':[]})
 
@@ -63,6 +63,9 @@ def validate(body):
   value=body.get(key,'gem')
   if value not in ('gem','voucher'):raise ValueError('Chọn Gem hoặc vé nạp để mở khóa')
   out[key]=value
+ metric=body.get('rankingMetric','wish_draws')
+ if metric not in ('wish_draws','voucher_spent'):raise ValueError('Chọn lượt Ước Nguyện hoặc vé nạp đã tiêu cho BXH')
+ out['rankingMetric']=metric
  out.update(roleId=d['roleId'],ticketId=d['ticketId'])
  pool=body.get('pool',d['pool'])
  if not isinstance(pool,list)or not 1<=len(pool)<=30:raise ValueError('Bảng quay cần 1–30 phần thưởng')
@@ -232,9 +235,12 @@ def refresh(store,p):
  cid=entity(b['roleId'])['classId'];a=b['start']*1000;z=b['end']*1000
  maps['privateSpWish']=event('privateSpWish','spWish',a,z,{'wishTimes':s['luck'],'spWishGemTimes':s['gemTimes']},[],spClassId=cid,maxLuck=b['maxLuck'],costGem=b['costGem'],costGemMaxTiems=b['dailyGemLimit'],rdDropListDesc=','.join(liveops.desc([r])+'_W'+str(r['weight'])for r in b['pool']))
  maps['privateSpWish']['priority']=100
- p['rankScores']['sp_wish_times']=s['times']
+ if b.get('rankingMetric','wish_draws')=='voucher_spent':
+  rank_score=store.db.execute('SELECT coalesce(sum(amount),0)FROM event_metrics WHERE player=?AND metric=?AND created>=?AND created<?',(p['id'],'voucher_spent',b['start'],b['end'])).fetchone()[0]
+ else:rank_score=s['times']
+ p['rankScores']['sp_wish_times']=rank_score
  p['activity']['spWishRankAllServer']=event('spWishRankAllServer_'+b['id'],'rank',a,z,{},[dict(reward(liveops.desc(r['rewards']),{},False,{}),status=1,rankBegin=r['rankBegin'],rankEnd=r['rankEnd'],limit=0)for r in b.get('ranking',[])],spClassId=cid,regionMap={},limitDesc='')
- p['activity']['spWishRankAllServer'].update(desc='BXH Ước Nguyện · thưởng qua thư',priority=200)
+ p['activity']['spWishRankAllServer'].update(desc='BXH '+('Tích vé' if b.get('rankingMetric')=='voucher_spent' else 'Ước Nguyện')+' · thưởng qua thư',priority=200)
  goods.update(offers(store,p,b));base=goods_ids(b)
  def made(suffix,typ,title,reach,rows,priority):
   name=PREFIX+b['id']+'_'+suffix;claimed=s['claims'].get(name,[])
@@ -301,9 +307,12 @@ def settle(store):
   if not b['enabled']or time.time()<b['end']or liveops.record(store,key):continue
   with store.transaction():
    if liveops.record(store,key):continue
+   voucher_scores={}
+   if b.get('rankingMetric')=='voucher_spent':
+    voucher_scores={r['player']:r['score']for r in store.db.execute('SELECT player,coalesce(sum(amount),0)AS score FROM event_metrics WHERE metric=?AND created>=?AND created<? GROUP BY player',('voucher_spent',b['start'],b['end']))}
    people=[]
    for row in store.db.execute('SELECT data FROM players'):
-    p=json.loads(row[0]);s=p.get('privateActivities',{}).get('spCampaigns',{}).get(b['id'],{});score=s.get('times',0)
+    p=json.loads(row[0]);s=p.get('privateActivities',{}).get('spCampaigns',{}).get(b['id'],{});score=voucher_scores.get(p['id'],0)if b.get('rankingMetric')=='voucher_spent'else s.get('times',0)
     if score>0 and not p.get('isBan'):people.append((p,score))
    people.sort(key=lambda v:(-v[1],v[0]['id']));awards=[]
    for rank,(p,score)in enumerate(people,1):
@@ -312,7 +321,8 @@ def settle(store):
     if len(p['extra']['mails'])>=200:return # Retry safely after the player clears mail.
     awards.append((p,score,rank,loot))
    for p,score,rank,loot in awards:
-    mail={'_id':secrets.token_hex(12),'senderId':0,'senderName':'Hệ thống','title':b['name']+' · BXH #'+str(rank),'body':'Kết toán lượt ước: '+str(score)+'. Luật thưởng riêng của server.','status':1,'isSys':True,'dropList':copy.deepcopy(loot),'ctime':int(time.time()*1000)}
+    measure='vé đã tiêu'if b.get('rankingMetric')=='voucher_spent'else'lượt Ước Nguyện'
+    mail={'_id':secrets.token_hex(12),'senderId':0,'senderName':'Hệ thống','title':b['name']+' · BXH #'+str(rank),'body':'Kết toán '+measure+': '+str(score)+'. Luật thưởng riêng của server.','status':1,'isSys':True,'dropList':copy.deepcopy(loot),'ctime':int(time.time()*1000)}
     p['extra']['mails'].append(mail);store.save(p);store.notify(p['userId'],'onNewMail',{'mail':mail})
    liveops.put(store,key,{'participants':len(people),'mails':len(awards),'settled':int(time.time())})
    store.audit('sp_settlement',{'banner':b['id'],'participants':len(people),'mails':len(awards)})
