@@ -175,6 +175,7 @@ def validate_pool_entry(body):
     pool=int(body['pool']);entity=int(body['entity']);weight=int(body['weight']);count=int(body['count']);star=int(body.get('star',1))
     if pool not in (102,202,203,204) or not 1<=weight<=10**9 or not 1<=count<=10**6 or not 1<=star<=7:raise ValueError('Thông số pool không hợp lệ')
     role=any(r['kindId']==entity for r in rows('role'))
+    if pool in (202,203,204) and not role:raise ValueError('Pool Gacha Rồng Thần cao cấp chỉ nhận tướng')
     if not role and not any(r['kindId']==entity for name in ('entity','entityExt') for r in rows(name)):raise ValueError('Vật phẩm không tồn tại')
     if role and count!=1:raise ValueError('Tướng phải có số lượng 1')
     return pool,{'entityId':entity,'weight':weight,'count':count,'extra':{'star':star} if role else {}}
