@@ -51,8 +51,12 @@ def participant(store,pid,level_type=None,against=None,target_power=None):
     if not row:raise ValueError('Đối thủ không có trong bảng đấu')
     p=json.loads(row['data'])if row['source']=='npc'else profile_by_id(store,pid)
     if row['source']=='npc':
-        from .pvp_bots import build_team
-        current=build_team(row['rank'],against)
+        if against is not None:
+            from .pvp_bots import adapt_persisted
+            current=adapt_persisted(store,p,against['id'],MODE,row['bracket'],against,row['rank'],20,target_power=target_power)
+        else:
+            from .pvp_bots import build_team
+            current=build_team(row['rank'])
         # Three squads receive distinct heroes from the generated roster; older
         # persisted snapshots are rebuilt at read time without touching players.
         roles=list(current['team']['roles'].values())
@@ -62,9 +66,6 @@ def participant(store,pid,level_type=None,against=None,target_power=None):
         current['arena3v3']={'defenseTeamIndexsMap':{str(i):[str(i)]for i in range(1,4)},'defenseShipIndexsMap':{str(i):[]for i in range(1,4)}}
         current.update(id=pid,name=p.get('name',current['name']))
         p=current
-    if row['source']=='npc'and against is not None:
-        from .pvp_bots import adapt
-        adapt(p,against,row['rank'],20,target_power=target_power)
     return p,row['rank'],row['bracket']
 
 def hour_coin(rank):return next(r['hourCoin']for r in table('arenaRewards')if r['rankBetween'][0]<=rank<=r['rankBetween'][1])
