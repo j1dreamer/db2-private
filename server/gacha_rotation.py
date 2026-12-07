@@ -24,7 +24,7 @@ def default_advanced(pool):
  # The in-game card exchange shows nine shared heroes followed by four pool
  # exclusives. Keep that exact hero roster available before an admin saves a
  # custom list, with the same featured-hero weight as the source entries.
- shared=(107501,104001,104101,104501,104601,104701,104801,104901,105001)
+ shared=(107504,104004,104104,104504,104604,104704,104804,104904,105004)
  by_id={r['entityId']:r for r in result};weight=result[0]['weight'] if result else 1
  for kind in shared:
   if kind not in by_id:by_id[kind]={'entityId':kind,'count':1,'extra':{'star':3},'weight':weight}
@@ -34,9 +34,24 @@ def config(store,pool):return liveops.record(store,'gacha-rotation:'+str(pool),{
 def base_entries(store,pool):
  if not store:return []
  rows=[json.loads(r[0]) for r in store.db.execute('SELECT data FROM pool_entries WHERE pool=? ORDER BY entity',(pool,))]
+ if pool in (202,203,204):rows=[r for r in rows if entity(r['entityId'])['type']=='role']
  if rows:
-  order=liveops.record(store,'pool-revision:'+str(pool),{}).get('heroes',[]);positions={kind:i for i,kind in enumerate(order)}
-  rows.sort(key=lambda r:(positions.get(r['entityId'],len(positions)),r['entityId']))
+  config=liveops.record(store,'pool-revision:'+str(pool),{});order=config.get('heroes',[])
+  if pool in (202,203,204) and not order:
+   # Upgrade older manual pool edits in place conceptually: keep their
+   # featured entries and add the nine shared card choices from the game UI.
+   shared=(107504,104004,104104,104504,104604,104704,104804,104904,105004)
+   current={r['entityId']:r for r in rows};defaults={r['entityId']:r for r in default_advanced(pool)}
+   for kind in shared:
+    if kind not in current:current[kind]=defaults[kind]
+   rotation=liveops.record(store,'gacha-rotation:'+str(pool),{})
+   order=[rotation['slot']]if rotation.get('enabled') and rotation.get('slot') in current else []
+   order.extend(kind for kind in shared if kind in current and kind not in order)
+   order.extend(r['entityId'] for r in rows if r['entityId'] not in order)
+   rows=[current[kind] for kind in order]
+  else:
+   positions={kind:i for i,kind in enumerate(order)}
+   rows.sort(key=lambda r:(positions.get(r['entityId'],len(positions)),r['entityId']))
  return rows
 def validate(store,body):
  pool=integer(body.get('pool'),'Pool',1)
