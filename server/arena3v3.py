@@ -39,16 +39,29 @@ def seed_ladders(store):
     for index,level_type in enumerate(cfg['LEVEL_TYPE_BETWEEN']):
         if store.db.execute('SELECT 1 FROM multi_ladder WHERE mode=? AND bracket=? LIMIT 1',(MODE,level_type)).fetchone():continue
         for position in range(1,21):
-            p=arena.npc(position);p['id']=-200000-(index+1)*100-position;p['name']='Trio '+str(index+1)+'-'+str(position);template=p['team']['roles']['1'];roles={}
-            for slot,kind in enumerate((100106,100806,101106),1):
-                role=character(kind,slot);role.update(level=template['level'],power=template['power'],attr=copy.deepcopy(template['attr']),initAttr=copy.deepcopy(template['initAttr']));row=entity(kind);role['skills']={str(k):{'kindId':k,'level':9}for k in row['skillIds'][:2]};roles[str(slot)]=role
-            p['team']['roles']=roles;p['power']*=3;p['arena3v3']={'defenseTeamIndexsMap':{key:[key]for key in roles},'defenseShipIndexsMap':{key:[]for key in roles}}
+            p=arena.npc(position);p['id']=-200000-(index+1)*100-position;p['name']='Trio '+str(index+1)+'-'+str(position);roles={}
+            roster=list(p['team']['roles'].values())
+            while len(roster)<3:roster.append(copy.deepcopy(roster[-1]))
+            for slot,role in enumerate(roster[:3],1):role['idx']=slot;roles[str(slot)]=role
+            p['team']['roles']=roles;p['power']=sum(r.get('power',0)for r in roles.values());p['arena3v3']={'defenseTeamIndexsMap':{key:[key]for key in roles},'defenseShipIndexsMap':{key:[]for key in roles}}
             store.db.execute('INSERT INTO multi_ladder VALUES(?,?,?,?,?,?)',(MODE,level_type,p['id'],position,'npc',json.dumps(p)))
 
 def participant(store,pid,level_type=None,against=None,target_power=None):
     row=store.db.execute('SELECT * FROM multi_ladder WHERE mode=?AND player=?'+('AND bracket=?'if level_type else '')+'ORDER BY rank LIMIT 1',(MODE,pid,level_type)if level_type else (MODE,pid)).fetchone()
     if not row:raise ValueError('Đối thủ không có trong bảng đấu')
     p=json.loads(row['data'])if row['source']=='npc'else profile_by_id(store,pid)
+    if row['source']=='npc':
+        from .pvp_bots import build_team
+        current=build_team(row['rank'],against)
+        # Three squads receive distinct heroes from the generated roster; older
+        # persisted snapshots are rebuilt at read time without touching players.
+        roles=list(current['team']['roles'].values())
+        while len(roles)<3:roles.append(copy.deepcopy(roles[-1]))
+        current['team']['roles']={str(i+1):role for i,role in enumerate(roles)}
+        for i,role in enumerate(current['team']['roles'].values(),1):role['idx']=i
+        current['arena3v3']={'defenseTeamIndexsMap':{str(i):[str(i)]for i in range(1,4)},'defenseShipIndexsMap':{str(i):[]for i in range(1,4)}}
+        current.update(id=pid,name=p.get('name',current['name']))
+        p=current
     if row['source']=='npc'and against is not None:
         from .pvp_bots import adapt
         adapt(p,against,row['rank'],20,target_power=target_power)
