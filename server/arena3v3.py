@@ -45,10 +45,13 @@ def seed_ladders(store):
             p['team']['roles']=roles;p['power']*=3;p['arena3v3']={'defenseTeamIndexsMap':{key:[key]for key in roles},'defenseShipIndexsMap':{key:[]for key in roles}}
             store.db.execute('INSERT INTO multi_ladder VALUES(?,?,?,?,?,?)',(MODE,level_type,p['id'],position,'npc',json.dumps(p)))
 
-def participant(store,pid,level_type=None):
+def participant(store,pid,level_type=None,against=None,target_power=None):
     row=store.db.execute('SELECT * FROM multi_ladder WHERE mode=?AND player=?'+('AND bracket=?'if level_type else '')+'ORDER BY rank LIMIT 1',(MODE,pid,level_type)if level_type else (MODE,pid)).fetchone()
     if not row:raise ValueError('Đối thủ không có trong bảng đấu')
     p=json.loads(row['data'])if row['source']=='npc'else profile_by_id(store,pid)
+    if row['source']=='npc'and against is not None:
+        from .pvp_bots import adapt
+        adapt(p,against,row['rank'],20,target_power=target_power)
     return p,row['rank'],row['bracket']
 
 def hour_coin(rank):return next(r['hourCoin']for r in table('arenaRewards')if r['rankBetween'][0]<=rank<=r['rankBetween'][1])
@@ -82,7 +85,7 @@ def ensure(store,p):
     own.setdefault('receiveCoin',0);own['maxChallengeTimes']=cfg['FREE_TIMES']+p['vip'].get('buy3v3ChallengeTimesTimes',0);p.setdefault('worshipStatue3v3Map',{})
     refresh(store,p);tops={}
     for level in cfg['LEVEL_TYPE_BETWEEN']:
-        leader=store.db.execute('SELECT player FROM multi_ladder WHERE mode=? AND bracket=? ORDER BY rank LIMIT 1',(MODE,level)).fetchone();other,rank,_=participant(store,leader['player'],level);tops[level]=public(other)
+        leader=store.db.execute('SELECT player FROM multi_ladder WHERE mode=? AND bracket=? ORDER BY rank LIMIT 1',(MODE,level)).fetchone();other,rank,_=participant(store,leader['player'],level,p);tops[level]=public(other)
     own['playerInfoMap']=tops;store.save(p)
 
 def choose(store,account,args):
@@ -95,7 +98,8 @@ def choose(store,account,args):
             run=json.loads(previous['data'])
             if run['target']==target and run['roles']==roles and run['ships']==ships:return delta(before,p,'logic.arena3v3Handler.choose',{'attackTeam':run['attack'],'defenseTeam':run['defense'],'seed':run['seed']})
         if p['arena3v3']['remainingChallengeTimes']<=0:raise ValueError('Đã hết lượt thách đấu')
-        other,rank,level=participant(store,target,level);attack=raw_multi(p,roles,ships);defense=raw_multi(other);seed=secrets.randbelow(2**31-1)+1;run={'target':target,'roles':roles,'ships':ships,'attack':attack,'defense':defense,'seed':seed,'bracket':level}
+        target_power=sum(p['team']['roles'][idx].get('power',0)for team in roles.values()for idx in team)
+        other,rank,level=participant(store,target,level,p,target_power);attack=raw_multi(p,roles,ships);defense=raw_multi(other);seed=secrets.randbelow(2**31-1)+1;run={'target':target,'roles':roles,'ships':ships,'attack':attack,'defense':defense,'seed':seed,'bracket':level}
         p['arena3v3']['remainingChallengeTimes']-=1;store.db.execute('INSERT INTO pvp_runs VALUES(?,?,?,?)ON CONFLICT(player,mode)DO UPDATE SET data=excluded.data,expires=excluded.expires',(p['id'],MODE,json.dumps(run),int(time.time())+900));store.save(p)
         return delta(before,p,'logic.arena3v3Handler.choose',{'attackTeam':attack,'defenseTeam':defense,'seed':seed})
 
@@ -144,9 +148,9 @@ async def handle(store,account,route,args):
             for target in (max(1,own['rank']//2),max(1,own['rank']-2),own['rank']+2):
                 row=min((row for row in rows if row['player']not in selected),key=lambda row:abs(row['rank']-target));selected.append(row['player'])
             for key,target in zip(('smaller','middle','larger'),selected):
-                other,rank,_=participant(store,target,level);temp[key]={**public(other),'rank':rank,'totalPower':other['power']}
+                other,rank,_=participant(store,target,level,p);temp[key]={**public(other),'rank':rank,'totalPower':other['power']}
         elif action=='defenseTeam':
-            other,rank,_=participant(store,integer(args.get('playerId'),'Đối thủ',-10**9,10**9));temp['defenseTeam']=raw_multi(other)
+            other,rank,_=participant(store,integer(args.get('playerId'),'Đối thủ',-10**9,10**9),against=p);temp['defenseTeam']=raw_multi(other)
         elif action=='receive':
             count=own['receiveCoin']
             if count<=0:raise ValueError('Chưa tích lũy đủ phần thưởng')
@@ -165,7 +169,7 @@ async def handle(store,account,route,args):
         elif action=='top50':
             selected=args.get('levelType')
             if selected not in constants('server.ARENA_3V3.CONSTS.LEVEL_TYPE_BETWEEN'):raise ValueError('Bảng cấp không hợp lệ')
-            rows=store.db.execute('SELECT player,rank FROM multi_ladder WHERE mode=?AND bracket=?ORDER BY rank LIMIT 50',(MODE,selected)).fetchall();temp['list']=[{**public(participant(store,row['player'],selected)[0]),'rank':row['rank'],'value':row['rank']}for row in rows]
+            rows=store.db.execute('SELECT player,rank FROM multi_ladder WHERE mode=?AND bracket=?ORDER BY rank LIMIT 50',(MODE,selected)).fetchall();temp['list']=[{**public(participant(store,row['player'],selected,p)[0]),'rank':row['rank'],'value':row['rank']}for row in rows]
         elif action=='worshipRank':
             rows=store.db.execute('SELECT player,value FROM worship_counts WHERE mode=?ORDER BY value DESC,player LIMIT 50',(MODE,)).fetchall();temp['list']=[{**public(profile_by_id(store,row['player'])),'rank':i+1,'value':row['value']}for i,row in enumerate(rows)]
         elif action=='reportList':

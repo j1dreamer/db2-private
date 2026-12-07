@@ -52,10 +52,14 @@ def refresh(store,p):
         p['extra']['mails'].append(mail);p['arena']['dailyRank']=rank;store.notify(p['userId'],'onNewMail',{'mail':mail})
     return old!=fingerprint(p)
 
-def participant(store,pid):
+def participant(store,pid,against=None,target_power=None):
     entry=store.db.execute('SELECT * FROM arena_entries WHERE player=?',(pid,)).fetchone()
     if not entry:raise ValueError('Đối thủ không tồn tại trên bảng đấu')
-    return (json.loads(entry['data'])if entry['source']=='npc'else profile_by_id(store,pid)),entry['rank']
+    other=json.loads(entry['data'])if entry['source']=='npc'else profile_by_id(store,pid)
+    if entry['source']=='npc'and against is not None:
+        from .pvp_bots import adapt
+        adapt(other,against,entry['rank'],20,target_power=target_power)
+    return other,entry['rank']
 
 def raw_team(p):
     indices=p['arena'].get('defenseTeamIndexs')or list(p['team']['roles'])[:5];indices=[str(k)for k in indices if str(k)in p['team']['roles']]
@@ -77,7 +81,7 @@ def choose(store,account,args):
             run=json.loads(prior['data'])
             if run['defenderId']==defender and run['indices']==indices and list(map(str,run['shipIndices']))==list(map(str,ships)):return delta(before,p,'logic.arenaHandler.choose',{'attackTeam':run['attackTeam'],'defenseTeam':run['defenseTeam'],'seed':run['seed']})
         if p['arena']['remainingChallengeTimes']<=0:raise ValueError('Đã hết lượt thách đấu hôm nay')
-        other,rank=participant(store,defender);defense=raw_team(other);attack={'playerId':p['id'],'playerName':p['name'],'playerLevel':p['level'],'playerPhotoInfo':p['photoInfo'],'roles':[copy.deepcopy(p['team']['roles'][key])for key in indices],'ships':[copy.deepcopy(p['bag']['items'][str(key)])for key in ships]}
+        other,rank=participant(store,defender,p,sum(p['team']['roles'][key].get('power',0)for key in indices));defense=raw_team(other);attack={'playerId':p['id'],'playerName':p['name'],'playerLevel':p['level'],'playerPhotoInfo':p['photoInfo'],'roles':[copy.deepcopy(p['team']['roles'][key])for key in indices],'ships':[copy.deepcopy(p['bag']['items'][str(key)])for key in ships]}
         p['arena']['remainingChallengeTimes']-=1;seed=secrets.randbelow(2**31-1)+1;run={'defenderId':defender,'indices':indices,'shipIndices':ships,'attackTeam':attack,'defenseTeam':defense,'seed':seed}
         store.db.execute('INSERT INTO pvp_runs VALUES(?,?,?,?)ON CONFLICT(player,mode)DO UPDATE SET data=excluded.data,expires=excluded.expires',(p['id'],'arena',json.dumps(run),int(time.time())+900));store.save(p);store.audit('arena_choose',{'player':p['id'],'defender':defender})
         from .battle_prefetch import begin as prefetch
@@ -130,10 +134,10 @@ async def handle(store,account,route,args):
             for target in (max(1,rank//2),max(1,rank-2),rank+2):
                 entry=min((row for row in rows if row['player']not in chosen),key=lambda row:abs(row['rank']-target));chosen.append(entry['player'])
             for key,pid in zip(('smaller','middle','larger'),chosen):
-                other,rank=participant(store,pid);temp[key]={**public(other),'rank':rank,'totalPower':other['power']}
+                other,rank=participant(store,pid,p);temp[key]={**public(other),'rank':rank,'totalPower':other['power']}
         elif action=='defenseTeam':
             pid=integer(args.get('playerId'),'Đối thủ',-10000,10**9)
-            other,rank=(profile_by_id(store,pid),0)if args.get('isShow')is True and pid>0 else participant(store,pid)
+            other,rank=(profile_by_id(store,pid),0)if args.get('isShow')is True and pid>0 else participant(store,pid,p)
             temp['defenseTeam']={**public(other),**raw_team(other),'totalPower':sum(r.get('power',0)for r in raw_team(other)['roles']),'rank':rank}
         elif action=='reportList':
             rows=store.db.execute('SELECT * FROM battle_reports WHERE mode=? AND(attacker=?OR defender=?)ORDER BY rowid DESC LIMIT 50',('arena',p['id'],p['id'])).fetchall();logs=[]

@@ -45,15 +45,19 @@ def raw(p):return raw_multi(p,p[MODE]['defenseTeamIndexsMap'],p[MODE]['defenseSh
 def admit(p):
     if not p[MODE]['isOpen']:raise ValueError('Mùa đấu đã đóng, chờ mùa tiếp theo')
 
-def sparring(pid):
+def sparring(pid,against=None,target_power=None):
     if pid not in (-700001,-700002,-700003):raise ValueError('Đối thủ luyện tập không tồn tại')
     p=arena.npc(18+(-pid-700001));template=p['team']['roles']['1'];p.update(id=pid,name='Private trio '+str(-pid-700000));roles={}
     for i,kind in enumerate((100106,100806,101106),1):
         r=character(kind,i);r.update(level=template['level'],star=template['star'],power=template['power'],attr=copy.deepcopy(template['attr']),initAttr=copy.deepcopy(template['initAttr']));data=next(x for x in table('role')if x['kindId']==kind);r['skills']={str(k):{'kindId':k,'level':1}for k in data['skillIds'][:1]};roles[str(i)]=r
-    p['team']['roles']=roles;p['arena3v3']={};p[MODE]={'defenseTeamIndexsMap':{key:[key]for key in roles},'defenseShipIndexsMap':{key:[]for key in roles},'score':0};return p
+    p['team']['roles']=roles;p['power']=sum(r.get('power',0)for r in roles.values());p['arena3v3']={};p[MODE]={'defenseTeamIndexsMap':{key:[key]for key in roles},'defenseShipIndexsMap':{key:[]for key in roles},'score':0}
+    if against is not None:
+        from .pvp_bots import adapt
+        adapt(p,against,1+(-pid-700001),3,target_power=target_power)
+    return p
 
-def opponent(store,pid):
-    if pid<0:return sparring(pid)
+def opponent(store,pid,against=None,target_power=None):
+    if pid<0:return sparring(pid,against,target_power)
     other=profile_by_id(store,pid);refresh(other)
     if not other[MODE].get('joined'):raise ValueError('Đối thủ chưa đăng ký mùa đấu')
     ensure(other);return other
@@ -145,9 +149,9 @@ async def handle(store,account,route,args):
                 if len(ids)<3:ids.append(pid)
             private['matched']={'ids':ids,'expires':int(time.time())+900};temp['list']=[]
             for pid in ids:
-                other=opponent(store,pid);temp['list'].append({**public(other),'score':other[MODE]['score'],'privateSparring':pid<0})
+                other=opponent(store,pid,p);temp['list'].append({**public(other),'score':other[MODE]['score'],'privateSparring':pid<0})
         elif action=='defenseTeam':
-            target=integer(args.get('playerId'),'Đối thủ',-10**9,10**9);temp['team']=raw(opponent(store,target))
+            target=integer(args.get('playerId'),'Đối thủ',-10**9,10**9);temp['team']=raw(opponent(store,target,p))
         elif action=='choose':
             admit(p);target=integer(args.get('defenderId'),'Đối thủ',-10**9,10**9)
             if target==p['id']:raise ValueError('Không được tự thách đấu')
@@ -155,7 +159,8 @@ async def handle(store,account,route,args):
             if target not in ids and not seat:raise ValueError('Đối thủ chưa được ghép hoặc không giữ vị trí')
             roles,ships=validate_maps(p,args.get('attackTeamIndexsMap'),args.get('attackShipIndexsMap',{}));previous=store.db.execute('SELECT *FROM pvp_runs WHERE player=?AND mode=?',(p['id'],MODE)).fetchone();run=json.loads(previous['data'])if previous and previous['expires']>time.time()else None
             if not run or (run['target'],run['roles'],run['ships'],run['season'])!=(target,roles,ships,number):
-                run={'target':target,'roles':roles,'ships':ships,'attack':raw_multi(p,roles,ships),'defense':raw(opponent(store,target)),'seed':secrets.randbelow(2**31-1)+1,'season':number,'offered':ids};store.db.execute('INSERT INTO pvp_runs VALUES(?,?,?,?)ON CONFLICT(player,mode)DO UPDATE SET data=excluded.data,expires=excluded.expires',(p['id'],MODE,json.dumps(run),int(time.time())+900))
+                target_power=sum(p['team']['roles'][idx].get('power',0)for team in roles.values()for idx in team)
+                run={'target':target,'roles':roles,'ships':ships,'attack':raw_multi(p,roles,ships),'defense':raw(opponent(store,target,p,target_power)),'seed':secrets.randbelow(2**31-1)+1,'season':number,'offered':ids};store.db.execute('INSERT INTO pvp_runs VALUES(?,?,?,?)ON CONFLICT(player,mode)DO UPDATE SET data=excluded.data,expires=excluded.expires',(p['id'],MODE,json.dumps(run),int(time.time())+900))
             temp.update(attackTeam=run['attack'],defenseTeam=run['defense'],seed=run['seed'])
         elif action=='buyMatchTimes':
             admit(p)
