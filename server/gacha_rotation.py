@@ -24,7 +24,12 @@ def default_advanced(pool):
  return result
 def config(store,pool):return liveops.record(store,'gacha-rotation:'+str(pool),{'enabled':False,'slot':0,'start':0,'end':0,'step':86400,'candidates':[]})
 def base_entries(store,pool):
- return [json.loads(r[0]) for r in store.db.execute('SELECT data FROM pool_entries WHERE pool=? ORDER BY entity',(pool,))] if store else []
+ if not store:return []
+ rows=[json.loads(r[0]) for r in store.db.execute('SELECT data FROM pool_entries WHERE pool=? ORDER BY entity',(pool,))]
+ if rows:
+  order=liveops.record(store,'pool-revision:'+str(pool),{}).get('heroes',[]);positions={kind:i for i,kind in enumerate(order)}
+  rows.sort(key=lambda r:(positions.get(r['entityId'],len(positions)),r['entityId']))
+ return rows
 def validate(store,body):
  pool=integer(body.get('pool'),'Pool',1)
  if pool not in POOLS or type(body.get('enabled'))is not bool:raise ValueError('Pool hoặc trạng thái không hợp lệ')
