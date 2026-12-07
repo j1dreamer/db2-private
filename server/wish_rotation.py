@@ -21,13 +21,24 @@ def effective(store,player=None):
  from . import summon_wish
  from .gacha_rotation import sss_classes
  allowed=sss_classes();base=summon_wish.config(store);base['classes']=[c for c in base['classes'] if c in allowed];state_=state(store)
- if state_['active'] and state_['current'] in allowed and state_['current'] not in base['classes']:base['classes'].append(state_['current'])
+ # Keep every scheduled rotation hero eligible for the prayer guarantee,
+ # including upcoming candidates before they become the active slot.
+ rotation=config(store)
+ role_to_class={role:cls for cls,role in summon_wish.role_map().items()}
+ rotating_classes=[*rotation.get('classes',[])]
  if player is not None:
   from .gameplay import pool_role_ids
   from .gacha_rotation import entries
   pool=(202,203,204)[player['point']['selectAdvancedIdx']]
-  by_role={role:cls for cls,role in summon_wish.role_map().items()}
-  for role in pool_role_ids(pool,entries(store,pool)):
-   cls=by_role.get(role)
-   if cls is not None and cls not in base['classes']:base['classes'].append(cls)
+  # Include the pool's rotating candidates as protection targets as well as
+  # whichever hero is currently occupying the first slot.
+  from .gacha_rotation import config as pool_rotation_config
+  pool_rotation=pool_rotation_config(store,pool)
+  rotating_classes.extend(role_to_class[kind] for kind in
+   [r.get('entityId') for r in pool_rotation.get('candidates',[])]
+   if kind in role_to_class)
+  rotating_classes.extend(role_to_class[role] for role in pool_role_ids(pool,entries(store,pool))
+   if role in role_to_class)
+ for cls in rotating_classes:
+  if cls in allowed and cls not in base['classes']:base['classes'].append(cls)
  return base
