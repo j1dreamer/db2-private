@@ -73,7 +73,8 @@ def begin(store,account,args):
 async def finish(store,account,args):
     player_row=store.db.execute('SELECT id FROM players WHERE account=?',(account,)).fetchone()
     if not player_row:raise ValueError('Không tìm thấy nhân vật')
-    row=store.db.execute("SELECT *FROM pvp_runs WHERE player=?AND mode='endless'",(player_row['id'],)).fetchone()
+    player_id=player_row['id']
+    row=store.db.execute("SELECT *FROM pvp_runs WHERE player=?AND mode='endless'",(player_id,)).fetchone()
     if not row or row['expires']<time.time():raise ValueError('Không có trận đang chờ')
     run=json.loads(row['data']);ships=args.get('shipIdxs',[]);raw_indices=args.get('teamIndexs')
     if not isinstance(raw_indices,list)or not 1<=len(raw_indices)<=5:raise ValueError('Đội hình không hợp lệ')
@@ -86,7 +87,7 @@ async def finish(store,account,args):
     if maps()[run['smapId']]['mobZoneCount']==1:first,second=second,{}
     check_started=time.monotonic()
     from .combat_prefetch import outcome as checked_outcome
-    out,prefetched=await checked_outcome(store,p['id'],run,{'team':run['team'],'smapId':run['smapId'],'seed':run['seed'],'manualRecordMap1':first,'manualRecordMap2':second})
+    out,prefetched=await checked_outcome(store,player_id,run,{'team':run['team'],'smapId':run['smapId'],'seed':run['seed'],'manualRecordMap1':first,'manualRecordMap2':second})
     tick_mismatch=out['tickNumber']!=args['tickNumber']
     if not out['isWin']or (tick_mismatch and run['bmapId']!=401):
         print(f'ENDLESS replay bmap={run["bmapId"]} smap={run["smapId"]} win={bool(out["isWin"])} serverTick={out["tickNumber"]} clientTick={args["tickNumber"]} prefetched={prefetched}',flush=True)
@@ -94,7 +95,7 @@ async def finish(store,account,args):
     if tick_mismatch and run['bmapId']==401:
         print(f'ENDLESS Xà Đạo tick mismatch accepted smap={run["smapId"]} serverTick={out["tickNumber"]} clientTick={args["tickNumber"]} prefetched={prefetched}',flush=True)
     with store.transaction():
-        current=store.db.execute("SELECT *FROM pvp_runs WHERE player=?AND mode='endless'",(p['id'],)).fetchone()
+        current=store.db.execute("SELECT *FROM pvp_runs WHERE player=?AND mode='endless'",(player_id,)).fetchone()
         if not current or current['data']!=row['data']or current['expires']<time.time():raise ValueError('Tầng đã được nhận hoặc đã đổi')
         p=store.player(account);before=snapshot(p);smap=maps()[run['smapId']]
         if validate_team(p,args.get('teamIndexs'))!=run['indices']or p['privateDay']!=run['day']or top(p,run['bmapId'])+1!=smap['no']:raise ValueError('Tiến độ tầng đã đổi')
