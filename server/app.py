@@ -3,7 +3,7 @@ from pathlib import Path
 from aiohttp import web,WSMsgType
 from .storage import Store
 from .protocol import package,packages,request,response,push
-from . import adventure,player_actions,social,mail,rank,shops,chat,bag_actions,team_actions,item_actions,tasks,online,gm,arena,local_boosts,arena3v3,guild,tail,bosses,practice,eye,endless,expedition,commerce,activities,tournaments,top_arena,resources,guild_wars,island,cooperative,time_peak
+from . import adventure,player_actions,social,mail,rank,shops,chat,bag_actions,team_actions,item_actions,tasks,online,gm,arena,local_boosts,arena3v3,guild,tail,bosses,practice,eye,endless,expedition,commerce,activities,tournaments,top_arena,resources,guild_wars,island,cooperative,time_peak,auto_bot_pvp
 ROOT=Path(__file__).resolve().parent.parent
 
 def advertised_endpoint(authority,public_host,game_port,forwarded_proto='http'):
@@ -30,6 +30,7 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
     def is_online(uid):return any(not peer.closed for peer in live.get(uid,()))
     war_maintenance_task=None
     liveops_task=None
+    pvp_maintenance_task=None
     # Offline users load durable state on login; stale pre-restart pushes must not
     # be delivered again after that full snapshot.
     store.db.execute('DELETE FROM notifications')
@@ -101,10 +102,16 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
         while True:
             control.tick()
             await asyncio.sleep(10)
+    async def pvp_bot_maintenance():
+        while True:
+            try:await auto_bot_pvp.run_once(store,limit=1)
+            except Exception as exc:store.audit('private_bot_pvp_maintenance_error',{'error':str(exc)[:500]})
+            await asyncio.sleep(300)
     async def start_war_maintenance(app):
-        nonlocal war_maintenance_task,liveops_task
+        nonlocal war_maintenance_task,liveops_task,pvp_maintenance_task
         liveops_task=asyncio.create_task(liveops_maintenance())
         war_maintenance_task=asyncio.create_task(maintain_guild_wars())
+        pvp_maintenance_task=asyncio.create_task(pvp_bot_maintenance())
     app.on_startup.append(start_war_maintenance)
     async def health(req):
         from .node_runtime import runtime_status
@@ -366,6 +373,8 @@ def create_app(data_dir,public_host='127.0.0.1',game_port=20003,admin_token=None
     app.router.add_get('/db2test',draft_page);app.router.add_get('/db2test/',draft_page);app.router.add_static('/db2test/static/',ROOT/'draft-studio')
     async def close(app):
         await auto_adventure.close()
+        if pvp_maintenance_task and not pvp_maintenance_task.done():
+            pvp_maintenance_task.cancel();await asyncio.gather(pvp_maintenance_task,return_exceptions=True)
         if liveops_task and not liveops_task.done():
             liveops_task.cancel();await asyncio.gather(liveops_task,return_exceptions=True)
         if war_maintenance_task and not war_maintenance_task.done():
