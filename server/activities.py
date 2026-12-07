@@ -142,6 +142,9 @@ def refresh(store,p):
     icon_cfg={name:liveops.configured(store,name) for name in liveops.TEMPLATES}
     p['activity']['privateIcon']={name:(1 if liveops.is_open(store,name) and cfg.get('showIcon',True) else 2) for name,cfg in icon_cfg.items()}
     p['activity']['privateIconOrder']={name:cfg.get('iconOrder',100)+1 for name,cfg in icon_cfg.items()}
+    # The legacy lobby resolves every private image through SpriteFrame. On
+    # some client builds the target node has no Sprite component, so keep
+    # server managed event images on the explicit no-image sentinel.
     p['activity']['privateIconImage']={name:'none' for name in icon_cfg}
     pack=liveops.record(store,'activity:privatePackIcon')
     p['activity']['privateIcon']['packActivity']=1 if pack.get('showIcon',True) else 2
