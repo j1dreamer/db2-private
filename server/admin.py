@@ -274,7 +274,7 @@ class Admin:
    effective=gacha_rotation.entries(self.store,pool);heroes=[item_view(entities()[id]) for id in pool_role_ids(pool,effective) if id in entities()]
    base_heroes=custom if custom else gacha_rotation.default_advanced(pool) if pool in(202,203,204) else []
    if pool in(202,203,204) and not custom:
-    common=(107501,104001,104101,104501,104601,104701,104801,104901,105001)
+    common=(107504,104004,104104,104504,104604,104704,104804,104904,105004)
     defaults={r['entityId']:r for r in base_heroes}
     specific=[r['entityId']for r in base_heroes if r['entityId']not in common]
     base_heroes=[defaults.get(kind,{'entityId':kind,'count':1,'weight':5,'extra':{'star':3}})for kind in (*common,*specific)]
