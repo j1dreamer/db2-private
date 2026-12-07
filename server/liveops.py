@@ -28,6 +28,11 @@ def objective_label(item):
  goal=requirement(item.get('requirement'))
  return EVENT_METRICS[goal['metric']]+(' · mốc '+format(goal['target'],',').replace(',','.')if goal['metric']!='none'else'')
 
+def display_text(value,fallback=''):
+ text=str(value or '').strip()
+ if not text or text.lower() in ('undefined','null','none','nan'):return fallback
+ return text
+
 def progress_events(store,p):
  return {e['id']:p['activity']['map'][e['id']]for e in custom_events(store)if not e.get('deleted')and requirement(e.get('requirement'))['metric']!='none'and e['id']in p['activity']['map']}
 TEMPLATES={
@@ -233,7 +238,8 @@ def apply(store,p):
   if name in p['activity'].get('scorePointInfoMap',{}):target=p['activity']['scorePointInfoMap'][name]['activityItem']
   if name=='dream':target=p['activity']['dream']['activityItem']
   if not target:continue
-  if cfg.get('description'):target['desc']=cfg['description']
+  fallback=display_text(target.get('desc'),TEMPLATES[name][0])
+  target['desc']=display_text(cfg.get('description'),fallback)
   if 'start'in cfg:target.update(start_time=cfg['start']*1000,end_time=cfg['end']*1000);w=window(cfg,now);target.update(start_time=w['start']*1000,end_time=w['end']*1000)
   if not is_open(store,name,now):target.update(start_time=0,end_time=1)
   overrides=cfg.get('rewards',[])
@@ -280,7 +286,8 @@ def apply_custom(store,p,now=None):
   loot=item.get('rewards')or([{'entityId':102,'count':item['gem'],'extra':{}}]if item.get('gem')else[])
   level=item.get('minLevel',1);goal=requirement(item.get('requirement'));progress=event_progress(store,p,item,now);eligible=p['level']>=level and progress>=goal['target']
   text=item.get('name',key)if goal['metric']=='none'else EVENT_METRICS[goal['metric']]+': '+str(progress)+' / '+str(goal['target'])
-  maps[key]={'name':key,'title':item.get('name',key),'type':'login','desc':item.get('description')or item.get('name',key),'resId':126,'priority':item.get('priority',200),'start_time':w['start']*1000 if item.get('enabled',True)else 0,'end_time':w['end']*1000 if item.get('enabled',True)else 1,'reachMap':{'playerLevel':p['level']},'rewards':[{'dropListDesc':desc(loot),'needMap':{'playerLevel':level},'status':3 if claimed else 2 if w['active']and eligible else 1,'desc':text,'desci18n':text}]}
+  title=display_text(item.get('name'),key);intro=display_text(item.get('description'),title)
+  maps[key]={'name':key,'title':title,'type':'login','desc':intro,'resId':126,'priority':item.get('priority',200),'start_time':w['start']*1000 if item.get('enabled',True)else 0,'end_time':w['end']*1000 if item.get('enabled',True)else 1,'reachMap':{'playerLevel':p['level']},'rewards':[{'dropListDesc':desc(loot),'needMap':{'playerLevel':level},'status':3 if claimed else 2 if w['active']and eligible else 1,'desc':text,'desci18n':text}]}
   if item.get('presentation')=='topup':maps[key].update(resId=109,leftResId=2,itemResId=3)
   claimed_tiers={r[0] for r in store.db.execute('SELECT idx FROM event_tier_claims WHERE event=? AND player=? AND period=?',(key,p['id'],w['period']))}
   for index,tier in enumerate(item.get('extraTiers',[]),1):
