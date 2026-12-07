@@ -30,6 +30,7 @@ class Store:
         CREATE TABLE IF NOT EXISTS task_counters(player INTEGER REFERENCES players(id),name TEXT NOT NULL,period TEXT NOT NULL,value INTEGER NOT NULL,PRIMARY KEY(player,name,period));
         CREATE TABLE IF NOT EXISTS task_claims(player INTEGER REFERENCES players(id),task INTEGER NOT NULL,period TEXT NOT NULL,PRIMARY KEY(player,task,period));
         CREATE TABLE IF NOT EXISTS arena_entries(player INTEGER PRIMARY KEY,rank INTEGER UNIQUE NOT NULL,source TEXT NOT NULL,data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS pvp_bot_profiles(owner INTEGER NOT NULL REFERENCES players(id),mode TEXT NOT NULL,bracket TEXT NOT NULL DEFAULT '',bot INTEGER NOT NULL,rank INTEGER NOT NULL,data TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(owner,mode,bracket,bot));
         CREATE TABLE IF NOT EXISTS pvp_runs(player INTEGER REFERENCES players(id),mode TEXT NOT NULL,data TEXT NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(player,mode));
         CREATE TABLE IF NOT EXISTS battle_reports(id TEXT PRIMARY KEY,mode TEXT NOT NULL,attacker INTEGER NOT NULL,defender INTEGER NOT NULL,data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS multi_ladder(mode TEXT NOT NULL,bracket TEXT NOT NULL,player INTEGER NOT NULL,rank INTEGER NOT NULL,source TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(mode,bracket,player),UNIQUE(mode,bracket,rank));
