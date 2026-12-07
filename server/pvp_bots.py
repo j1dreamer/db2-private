@@ -75,17 +75,21 @@ def _role_for(kind,slot,level,rank,age):
         pass
     return role
 
-def build_team(rank,player=None):
+def build_team(rank,player=None,heroes=None,team_size=None):
     robot=next(r for r in table('robot')if r['miniRange']<=rank<=r['maxRange'])
     player=player or {'level':robot['level'],'ctime':int(time.time()*1000)-max(0,rank-1)*DAY_MS,'team':{'roles':{}},'power':1}
     age=age_days(player)
     # Grow the bot close to the player's actual level while keeping early
     # ladder opponents behind through their real star/awakening/gear stage.
     level=min(max(1,int(player.get('level',robot['level']))),robot['level']+rank*3+age//14)
-    roster_count=min(5,3+rank//8+age//30)
+    roster=tuple(heroes or HEROES)
+    if not roster:roster=HEROES
+    # Most PvP NPCs use three to five heroes. Bracket bots can request a
+    # larger roster so their separate lineups never reuse the same hero.
+    roster_count=min(max(1,int(team_size)),len(roster)) if team_size is not None else min(5,3+rank//8+age//30)
     roles={}
     for slot in range(1,roster_count+1):
-        kind=HEROES[(rank*3+slot*5-1)%len(HEROES)]
+        kind=roster[(rank*3+slot*5-1)%len(roster)]
         roles[str(slot)]=_role_for(kind,slot,level,rank,age)
     power=sum(int(r.get('power',0))for r in roles.values())
     first=roles['1']
@@ -99,16 +103,16 @@ def _progression_stage(player,rank,max_rank,target_power):
     level_progress=min(8,max(0,int(player.get('level',1))//15))
     return max(6,min(30,round(6+rank_progress*4+max(0,min(1,difficulty))*12+age*4+level_progress*2)))
 
-def adapt(bot,player,rank,max_rank=20,base_ratio=.55,top_ratio=1.20,target_power=None):
+def adapt(bot,player,rank,max_rank=20,base_ratio=.55,top_ratio=1.20,target_power=None,heroes=None,team_size=None):
     """Build a real, progressively upgraded roster instead of scaling raw stats."""
     stage=_progression_stage(player,rank,max_rank,target_power)
-    fresh=build_team(stage,player)
+    fresh=build_team(stage,player,heroes,team_size)
     bot.update({k:v for k,v in fresh.items() if k not in ('id','userId')})
     bot['id']=bot.get('id',-rank)
     bot['privateBotProgressionStage']=stage
     return bot
 
-def adapt_persisted(store,bot,owner,mode,bracket,player,rank,max_rank=20,target_power=None):
+def adapt_persisted(store,bot,owner,mode,bracket,player,rank,max_rank=20,target_power=None,heroes=None,team_size=None):
     """Persist a separate Dragon Ball bot profile for each player and ladder opponent."""
     stage=_progression_stage(player,rank,max_rank,target_power)
     bot_id=int(bot.get('id',-rank))
@@ -117,6 +121,6 @@ def adapt_persisted(store,bot,owner,mode,bracket,player,rank,max_rank=20,target_
         saved=json.loads(row['data'])
         if int(saved.get('privateBotProgressionStage',0))>=stage:
             return saved
-    adapt(bot,player,rank,max_rank,target_power=target_power)
+    adapt(bot,player,rank,max_rank,target_power=target_power,heroes=heroes,team_size=team_size)
     store.db.execute('INSERT INTO pvp_bot_profiles(owner,mode,bracket,bot,rank,data,updated) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner,mode,bracket,bot) DO UPDATE SET rank=excluded.rank,data=excluded.data,updated=excluded.updated',(owner,mode,str(bracket or ''),bot_id,rank,json.dumps(bot,separators=(',',':')),int(time.time())))
     return bot

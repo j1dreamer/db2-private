@@ -37,11 +37,21 @@ def refresh(p):
     for six in (False,True):
         for name,default in (('passId',0),('prePassId',0),('status',1),('selfInfo',{'hpMap':{},'mpMap':{}})):state.setdefault(key(six,name),copy.deepcopy(default))
         if key(six,'challengerInfo')not in state:state[key(six,'challengerInfo')]={'team':opponents(p,six)[0]}
-    state.setdefault('sixPlayerInfos',[])
+    # The Six Expedition screen allows selecting a floor immediately. Seed
+    # this PvE roster on first load instead of requiring a reset first.
+    expeditions=p.setdefault('privateExpeditions',{})
+    saved=expeditions.get(mode(True))
+    if not isinstance(saved,dict)or not isinstance(saved.get('teams'),list)or len(saved['teams'])!=cfg(True)['CHALLENGER_COUNT']:
+        expeditions[mode(True)]={'teams':opponents(p,True)}
+        next_team(p,True)
+    state['sixPlayerInfos']=[{k:team[k]for k in ('playerId','playerName','playerLevel','playerPhotoInfo','serverId')}for team in state_for(p,True)['teams']]
     return old!=fingerprint(p)
 
 def state_for(p,six):
     data=p.get('privateExpeditions',{}).get(mode(six))
+    if not data and six:
+        data={'teams':opponents(p,True)};p.setdefault('privateExpeditions',{})[mode(True)]=data;next_team(p,True)
+        p['expedition']['sixPlayerInfos']=[{k:team[k]for k in ('playerId','playerName','playerLevel','playerPhotoInfo','serverId')}for team in data['teams']]
     if not data:raise ValueError('Hãy đặt lại viễn chinh trước')
     return data
 

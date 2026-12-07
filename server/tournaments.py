@@ -1,7 +1,7 @@
 """Worship and themed Double tournaments with original team restrictions/rewards.
 
 Private matchmaking/schedule: weekly local roster, maximum 32 per level bracket,
-seeded by a fixed season random key; vacant slots are byes, never NPC entrants.
+seeded by a fixed season random key. A lone entrant gets a persistent NPC opponent.
 All fights execute the recovered PvP engine. Delayed rounds settle on next access.
 """
 import asyncio,copy,datetime,hashlib,json,secrets,time,weakref
@@ -106,7 +106,7 @@ def teams(p,mode,theme,roles,ships):
     return normalized,fleets,raw
 
 def award(store,room,pid,stage,rewards):
-    if not pid:return
+    if pid<=0:return
     args=(room['mode'],room['theme'],room['season'],pid,stage)
     if store.db.execute('SELECT 1 FROM tournament_awards WHERE mode=?AND theme=?AND season=?AND player=?AND stage=?',args).fetchone():return
     p=profile_by_id(store,pid);notice(store,p,'Private '+room['mode'],stage+' — '+room['season'],copy.deepcopy(rewards));store.save(p);store.db.execute('INSERT INTO tournament_awards VALUES(?,?,?,?,?)',args)
@@ -115,10 +115,41 @@ def seed_room(store,room):
     c=cfg(room['mode'])
     for level in c['LEVEL_TYPE_BETWEEN']:
         entrants=[int(pid)for pid,e in room['entries'].items()if e['level']==level];entrants.sort(key=lambda pid:hashlib.sha256((room['seed']+':'+str(pid)).encode()).digest());slots=[0]*32
+        if len(entrants)==1:
+            owner=profile_by_id(store,entrants[0]);bot_ids=_tournament_bot_ids(room,level,1)
+            room['entries'].update({str(pid):_tournament_bot(store,room,level,owner,rank,pid)for rank,pid in enumerate(bot_ids,1)})
+            entrants.extend(bot_ids);entrants.sort(key=lambda pid:hashlib.sha256((room['seed']+':'+str(pid)).encode()).digest())
         for i,pid in enumerate(entrants):
             position=int(f'{i:05b}'[::-1],2);slots[position]=pid;award(store,room,pid,'BE_32',c['BE_32_REWARD_DROP_LIST'])
         if entrants:room['groups'][level]=[{str(i+1):{'players':[slot(room,slots[2*i]),slot(room,slots[2*i+1])],'winPlayerId':0,'reportId':None}for i in range(16)}]
     room['seeded']=True;save_room(store,room)
+
+def _tournament_bot_ids(room,level,count):
+    mode_salt=1 if room['mode']=='worshipBattle'else 2
+    level_no=cfg(room['mode'])['LEVEL_TYPE_BETWEEN'].index(level)
+    return [-800000-mode_salt*10000-room['theme']*1000-level_no*100-rank for rank in range(1,count+1)]
+
+def _tournament_bot(store,room,level,owner,rank,bot_id):
+    from . import pvp_bots,auto_bot_pvp
+    mode=room['mode'];count=3 if mode=='doubleBattle'else 5;roles_per_team=2 if mode=='doubleBattle'else 5
+    allowed=set(cfg(mode)['THEME_ROLE_CLASS_IDS_MAP'][str(room['theme'])])if mode=='doubleBattle'else None
+    role_rows=[r for r in table('role')if allowed is None or r['classId']in allowed]
+    heroes=sorted({r['kindId']for r in role_rows})
+    if not heroes:raise ValueError('Không có tướng phù hợp để tạo bot giải đấu')
+    settings=auto_bot_pvp.settings(store)
+    power=pvp_bots.player_power(owner)*settings['powerPercent']/100*(.65+.1*rank)
+    team_size=count*roles_per_team
+    bot=pvp_bots.build_team(1+rank,owner,heroes,team_size);bot['id']=bot_id
+    bot=pvp_bots.adapt_persisted(store,bot,owner['id'],mode,room['season']+':'+str(room['theme'])+':'+str(level),owner,rank,max_rank=7,target_power=max(1,int(power)),heroes=heroes,team_size=team_size)
+    bot['id']=bot_id;bot['name']=('Song Long'if mode=='doubleBattle'else 'Giải Đấu')+' · Bot '+str(rank)
+    roster=list(bot['team']['roles'].values());roles_map={};ships_map={}
+    for team_no in range(1,count+1):
+        chosen=[]
+        for index in range(roles_per_team):
+            role=copy.deepcopy(roster[(team_no-1)*roles_per_team+index]);role['idx']=index+1;chosen.append(role)
+        roles_map[str(team_no)]=chosen;ships_map[str(team_no)]=[]
+    public_data={**public(bot),'playerId':bot['id'],'playerName':bot['name'],'playerLevel':bot['level'],'playerPhotoInfo':bot['photoInfo'],'rolesMap':roles_map,'shipsMap':ships_map}
+    return {'indices':{},'fleets':{},'raw':public_data,'public':public(bot),'level':level,'bot':True}
 
 async def play(room,a,b,seed):
     left=room['entries'][str(a)]['raw'];right=room['entries'][str(b)]['raw'];pairs=[]
@@ -164,7 +195,7 @@ async def settle(store,mode,theme):
                     room['phase']+=1;room['finished']=room['phase']==5
                     if room['finished']:
                         for level,winner in room['champions'].items():
-                            if winner:store.db.execute('INSERT INTO tournament_champions VALUES(?,?,?,?,?,?)ON CONFLICT(mode,theme,level)DO UPDATE SET player=excluded.player,data=excluded.data,season=excluded.season WHERE excluded.season>=tournament_champions.season',(mode,theme,level,winner,json.dumps(room['entries'][str(winner)]),room['season']))
+                            if winner>0:store.db.execute('INSERT INTO tournament_champions VALUES(?,?,?,?,?,?)ON CONFLICT(mode,theme,level)DO UPDATE SET player=excluded.player,data=excluded.data,season=excluded.season WHERE excluded.season>=tournament_champions.season',(mode,theme,level,winner,json.dumps(room['entries'][str(winner)]),room['season']))
                         for pid,bets in room['bets'].items():
                             for level,target in bets.items():
                                 if room['champions'].get(level)==target:award(store,room,int(pid),'BET:'+level,[{'entityId':102,'count':cfg(mode)['BET_COST_GEM']*cfg(mode)['BET_WIN_GET_X'],'extra':{}}])
@@ -228,7 +259,9 @@ async def handle(store,account,route,args):
                 champion=champion_catalog(store,mode,theme).get(level)
                 if not champion:raise ValueError('Bảng này chưa có nhà vô địch')
                 temp['team']=champion['raw'];target=champion['raw']['playerId']
-            integer(target,'Đội dự giải',1)
+            if type(target)is not int:raise ValueError('Đội dự giải không hợp lệ')
+            if target>0:integer(target,'Đội dự giải',1)
+            elif action=='getMyTeam' or str(target)not in room['entries']:raise ValueError('Đội bot dự giải không tồn tại')
             if action!='getChampionTeam':
                 if not source or str(target)not in source['entries']:source=previous(store,mode,theme,season)
                 if not source or str(target)not in source['entries']:raise ValueError('Đội dự giải không tồn tại')
