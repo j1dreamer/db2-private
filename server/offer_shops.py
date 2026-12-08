@@ -79,7 +79,9 @@ def save(store,body):
   if rotation and len(rotation)!=len(heroes):raise ValueError('Mỗi tướng cần đúng một quà xoay vòng ở mỗi mốc đã chọn')
   normalized.append({'id':rid,'enabled':active,'currency':mode,'price':0 if mode=='free' else integer(row.get('price'),'Giá',1,10**9),'limit':1 if mode=='free' else integer(row.get('limit'),'Giới hạn mua',1,10**6),'rewards':liveops.rewards(row.get('rewards')),'rotationRewards':rotation})
  cycle_hours=integer(body.get('cycleHours',old.get('cycleHours',0) if old else 0),'Thời lượng kỳ (giờ)',0,8760) if limit_period=='event' else 0
- item={'id':ident,'name':name,'enabled':enabled,'limitPeriod':limit_period,'cycleHours':cycle_hours,'kind':kind,'heroes':heroes,'itemResId':integer(body.get('itemResId',old.get('itemResId',2) if old else 2),'Màu mốc',1,8),'leftResId':integer(body.get('leftResId',old.get('leftResId',4) if old else 4),'Ảnh trái',1,16),**schedule,'rows':normalized}
+ icon_image=str(body.get('iconImage',old.get('iconImage','') if old else ''))
+ if icon_image and (not icon_image.isdigit() or int(icon_image) not in (101,102,103,104,105,106,107,108,109,110,111,112,113,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136)):raise ValueError('Icon shop không hợp lệ')
+ item={'id':ident,'name':name,'enabled':enabled,'limitPeriod':limit_period,'cycleHours':cycle_hours,'kind':kind,'heroes':heroes,'iconImage':icon_image,'itemResId':integer(body.get('itemResId',old.get('itemResId',2) if old else 2),'Màu mốc',1,8),'leftResId':integer(body.get('leftResId',old.get('leftResId',4) if old else 4),'Ảnh trái',1,16),**schedule,'rows':normalized}
  if kind=='newHero' and enabled:
   for other in cfg['shops']:
    if other['id']!=ident and other.get('kind')=='newHero' and other.get('enabled') and item['start']<other['end'] and other['start']<item['end']:raise ValueError('Lịch Hero Mới đang trùng shop khác')

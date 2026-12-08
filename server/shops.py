@@ -1,5 +1,5 @@
 """Weighted shop stock, scheduled/paid refresh and atomic purchases."""
-import datetime,secrets
+import datetime,secrets,time
 from .profile import table
 from .rules import constants
 from .state import integer,snapshot,delta,consume
@@ -26,7 +26,7 @@ def stock(player,kind,store=None):
         # Private fallback, disclosed in provenance: use the declared minimum.
         low=row['minCount'];high=max(low,row['maxCount'])
         amount=low+secrets.randbelow(high-low+1)
-        result[str(row['kindId'])]={'entityId':row['entityId'],'moneyId':row['requireEntityId'],'count':amount,'price':row['price']*amount,'isSaleOut':False,'requireVip':row['requireVip'],'shopType':kind,'priority':row['priority'],'isUnlimit':bool(row['isUnlimit']),'privateGroup':row['group']}
+        result[str(row['kindId'])]={'entityId':row['entityId'],'moneyId':row['requireEntityId'],'count':amount,'price':row['price']*amount,'isSaleOut':False,'requireVip':row['requireVip'],'shopType':kind,'priority':row['priority'],'isUnlimit':bool(row['isUnlimit']),'privateGroup':row['group'],'expireDays':row.get('expireDays',0)}
     return result
 
 def initialize(player):
@@ -82,7 +82,8 @@ def buy(store,account,args):
         if p['vip']['level']<item['requireVip']:raise ValueError('Chưa đủ VIP để mua')
         if item['moneyId']==1:raise ValueError('Vé giới hạn chỉ dùng để đổi vé thường')
         consume(p,item['moneyId'],item['price'])
-        rewards=add_reward(p,{'entityId':item['entityId'],'count':item['count'],'extra':{}})
+        extra={'expireTime':int((time.time()+item['expireDays']*86400)*1000)}if item.get('expireDays',0)>0 else {}
+        rewards=add_reward(p,{'entityId':item['entityId'],'count':item['count'],'extra':extra})
         if not item.get('isUnlimit'):item['isSaleOut']=True
         store.save(p);store.audit('buy_shop',{'player':p['id'],'shop':int(typ),'id':key,'count':item['count']})
         return delta(before,p,'logic.shopHandler.buy',{'entityCountMap':rewards})

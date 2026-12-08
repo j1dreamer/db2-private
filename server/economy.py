@@ -126,6 +126,7 @@ def save(store,body):
    ident=integer(r.get('kindId'),'Mã hàng',1)
    if ident not in source:raise ValueError('Mã hàng không thuộc shop')
    out={k:integer(r.get(k,source[ident][k]),k,lo,hi)for k,lo,hi in [('entityId',1,10**9),('requireEntityId',1,10**9),('price',0,10**9),('minCount',1,10**6),('maxCount',1,10**6),('weight',0,10**9),('requireVip',0,16)]}
+   out['expireDays']=integer(r.get('expireDays',rows.get(str(ident),{}).get('expireDays',0)),'Hạn dùng (ngày)',0,36500)
    if out['maxCount']<out['minCount']:raise ValueError('Số lượng tối đa phải >= tối thiểu')
    entity(out['entityId']);entity(out['requireEntityId'])
    if entity(out['requireEntityId'])['type']=='role':raise ValueError('Không dùng tướng trong đội làm tiền mua shop')

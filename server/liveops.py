@@ -86,6 +86,9 @@ def rewards(value,allow_empty=False):
    ident=integer(r['extra']['id'],'Mã rương',1)
    if ident not in (90000010,90000020,90000030):raise ValueError('Mẫu rương không hợp lệ')
    extra={'id':ident}
+  if r.get('extra',{}).get('expireTime') is not None:
+   expiry=integer(r['extra']['expireTime'],'Hạn dùng',1,4102444800000)
+   extra['expireTime']=expiry
   out.append({'entityId':kind,'count':count,'extra':extra})
  return out
 
