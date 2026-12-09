@@ -103,7 +103,13 @@ def apply(store,player,now=None):
   if value=='event':continue
   rows=description(value);out=[]
   for index,row in enumerate(rows):
-   kind=row['entityId'];typ=entity(kind)['type'];pool=heroes if typ=='soul' else artifacts if typ=='artifactFragment' or kind==333 else cfg['boxes'] if typ=='box' else cfg['tickets'] if typ=='money' else cfg['materials'] if typ=='consumables' else None if typ=='stone' else cfg['extra'].get(typ)
+   # The screenshots define a fixed reward for each board position.  Only the
+   # two rotating shard families are allowed to change identity; rotating the
+   # other item types by category moved chests, currencies and materials into
+   # the wrong spaces.  In particular, a treasure chest (e.g. #333) is a board
+   # reward, not an artifact-fragment slot.
+   typ=entity(row['entityId'])['type']
+   pool=heroes if typ=='soul' else artifacts if typ=='artifactFragment' else None
    if pool:
     selected=pool[(period+int(pos)+index)%len(pool)]
     row=copy.deepcopy(selected) if isinstance(selected,dict) else {**row,'entityId':selected,'count':row['count']}
