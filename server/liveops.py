@@ -187,7 +187,7 @@ def validate_activity(name,body):
     from .dream_rotation import validate as validate_dream_rotation
     out['options']['rotation']=validate_dream_rotation(options['rotation'])
    for flag in ('linkDiceShop','linkRuins'):
-    value=options.get(flag,False)
+    value=options.get(flag,True)
     if type(value) is not bool:raise ValueError('Thiết lập liên kết sự kiện không hợp lệ')
     out['options'][flag]=value
    board=options.get('board',{})

@@ -72,7 +72,7 @@ def goods(store=None):
  from .commerce import GOODS
  edits=liveops.record(store,KEY+'goods',{})
  result={k:{**copy.deepcopy(v),**edits.get(str(k),{})}for k,v in GOODS.items()}
- if store is not None and liveops.configured(store,'dream').get('options',{}).get('linkDiceShop'):
+ if store is not None and liveops.configured(store,'dream').get('options',{}).get('linkDiceShop',True):
   window=dream_window(store)
   for ident in (5,6):
    row=result[ident];row.update(start=window['start'],end=window['end'],repeat='none',until=0,enabled=row.get('enabled',True) and window['active'],privateDreamShop=True)
@@ -87,7 +87,10 @@ def exchanges(store=None):
  coin_rows.extend(copy.deepcopy(r) for r in DRAGON_RESOURCE_OFFERS if r['id'] not in coin_ids)
  if store is not None:
   from . import sp_events
-  window=dream_window(store);row=result['privateRuins'];row.update(start=window['start'],end=window['end'],repeat='none',until=0,enabled=row.get('enabled',True) and window['active'],limitPeriod='event',privateDreamLinked=True)
+  dream_options=liveops.configured(store,'dream').get('options',{})
+  row=result['privateRuins']
+  if dream_options.get('linkRuins',True):
+   window=dream_window(store);row.update(start=window['start'],end=window['end'],repeat='none',until=0,enabled=row.get('enabled',True) and window['active'],limitPeriod='event',privateDreamLinked=True)
   title_by_role=sp_title_by_role();found=set()
   row['list']=[r for r in row['list'] if entity(r['entityId'])['type']!='title']
   for b in sorted(sp_events.config(store)['banners'],key=lambda b:(b['start'],b['id']),reverse=True):

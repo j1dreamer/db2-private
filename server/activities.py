@@ -104,7 +104,7 @@ def refresh(store,p):
     liveops.apply(store,p)
     from .dream_rotation import apply as apply_dream_rotation
     apply_dream_rotation(store,p)
-    if liveops.configured(store,'dream').get('options',{}).get('linkDiceShop') and liveops.is_open(store,'dream'):
+    if liveops.configured(store,'dream').get('options',{}).get('linkDiceShop',True) and liveops.is_open(store,'dream'):
         from .economy import goods,active
         offers=goods(store);rows=[];reached={};purchases=p.get('privateCommerce',{}).get('counts',{})
         for ident in (5,6):
