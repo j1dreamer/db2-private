@@ -199,8 +199,8 @@ class Admin:
    if key=='dream':
     from .dream_rotation import config as dream_rotation_config,default_board as dream_default_board,previous_banner as dream_previous_banner
     if options is None:options={'tiles':[description(x)for x in('333x1','50670x10','50680x10','50320x10')],'lap':description('93x100'),'linkDiceShop':True,'linkRuins':True}
-    if options.get('boardMapVersion',0)<3:
-     options['board']=dream_default_board();options['boardMapVersion']=3
+    if options.get('boardMapVersion',0)<4:
+     options['board']=dream_default_board();options['boardMapVersion']=4
     options['rotation']=dream_rotation_config(self.store);options['rotation']['sourceBanner']=dream_previous_banner(self.store)
    groups=[{'label':f'Mốc {i+1}','items':r['items']}for i,r in enumerate(reward_rows)]
    if key in ('scorePoint1','scorePoint2','scorePoint3','scorePointStarSign'):groups.extend({'label':f'Chiêu mộ · ô {i+1}','items':[r]}for i,r in enumerate(options.get('pool',[])))

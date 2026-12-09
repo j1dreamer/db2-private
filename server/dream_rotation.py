@@ -14,14 +14,14 @@ DEFAULT_BOARD=(
  '341x10','81004x10','80103x20','event','102x500',
  '81004x10','342x3','93x10','341x10','313x1',
  '102x500','322x1','event','114x2','341x10',
- '343x1','80503x20','50710x10','102x500','313x1',
- '80505x5','50710x10','event','80103x20','81004x10',
- '342x3','114x2','117x2','102x500','50710x10',
- '80103x10','313x1','324x1','314x1','event',
- '313x1','341x20','80103x10','50710x10','80103x10',
- '80103x20','80103x10','50710x10','80103x10','80503x20',
- '80103x10','50710x10','80103x10','80103x20','event',
- '50710x10','80505x5','342x3','80103x10','117x2',
+ '343x1','80504x20','50710x10','102x500','313x1',
+ '80505x5','50710x10','event','81004x10','80103x20',
+ '342x3','114x2','117x2','102x500','81004x10',
+ '81004x10','313x1','322x1','314x1','event',
+ '314x1','102x500','343x1','114x2','82302x5',
+ '81004x10','81004x10','341x10','82302x5','81004x10',
+ '80503x5','342x3','80504x10','114x2','event',
+ '313x1','80503x5','342x3','80504x10','114x2',
  '102x500','108x150000','50710x30'
 )
 
@@ -35,7 +35,7 @@ def defaults():
  heroes=sorted({r['kindId'] for r in table('soul') if r.get('star',0)>=3})
  artifacts=sorted(r['kindId'] for r in entities().values() if r.get('type')=='artifactFragment' and r.get('color',0)>=5)
  loot=lambda rows:[{'entityId':kind,'count':count,'extra':{}} for kind,count in rows]
- return {'enabled':True,'step':604800,'heroSource':'previous_banner','heroes':heroes,'artifacts':artifacts,'artifactBoxes':[331,333],
+ return {'enabled':True,'step':604800,'heroSource':'previous_banner','heroes':heroes,'artifacts':artifacts,'artifactMode':'pool','artifactBox':331,'artifactBoxes':[331,333],
   'boxes':loot([(i,1) for i in (311,312,313,314,315,321,322,323,324,325,331,332,341,342,343,354,702,712,729,730)]),
   'tickets':loot([(101,100000),(102,500),(93,50),(119,2),(120,2),(91,2),(92,2),(61003,2),(94,2),(95,1),(113,2),(114,1),(117,1),(1,500),(2,200),(60007,100)]),
   'materials':loot([(20001,30),(20002,10),(20003,3),(21001,30),(21002,10),(21003,3),(23001,30),(23002,20)]),
@@ -58,6 +58,12 @@ def validate(value):
  boxes=value.get('artifactBoxes',defaults()['artifactBoxes'])
  if not isinstance(boxes,list) or len(boxes)!=2 or boxes[0] not in (331,332) or boxes[1] not in (332,333) or any(type(i)is not int for i in boxes) or boxes[0]==boxes[1]:raise ValueError('Chọn rương thường/hiếm ở pool A và rương hiếm/quý ở pool B')
  result['artifactBoxes']=list(boxes)
+ mode=value.get('artifactMode','pool')
+ if mode not in ('pool','selected','random'):raise ValueError('Cách lấy mảnh bảo vật không hợp lệ')
+ result['artifactMode']=mode
+ artifact_box=value.get('artifactBox',331)
+ if type(artifact_box)is not int or artifact_box not in (331,332,333):raise ValueError('Chọn rương bảo vật hợp lệ')
+ result['artifactBox']=artifact_box
  from .liveops import rewards
  for key,typ in (('boxes','box'),('tickets','money'),('materials','consumables')):
   pool=rewards(value.get(key,defaults()[key]))
@@ -117,7 +123,14 @@ def apply(store,player,now=None):
  rewards=player['activity']['dream']['activityItem']['rewardMap'];clock=int(time.time() if now is None else now)
  schedule=liveops.configured(store,'dream')
  period=max(0,(clock-int(schedule['start']))//cfg['step']) if 'start' in schedule else (clock+7*3600+3*86400)//cfg['step']
- heroes=hero_pool(store,cfg,clock);artifact_box=cfg.get('artifactBoxes',[331,333])[period%2];artifacts=artifact_fragments(artifact_box)
+ heroes=hero_pool(store,cfg,clock)
+ mode=cfg.get('artifactMode','pool')
+ if mode=='selected':artifact_box=cfg.get('artifactBox',331)
+ elif mode=='random':
+  boxes=cfg.get('artifactBoxes',[331,333]);seed=hashlib.sha256(f'dream-chest:{period}'.encode()).digest()
+  artifact_box=random.Random(int.from_bytes(seed[:8],'big')).choice(boxes)
+ else:artifact_box=cfg.get('artifactBoxes',[331,333])[period%2]
+ artifacts=artifact_fragments(artifact_box)
  for pos,value in rewards.items():
   if value=='event':continue
   rows=description(value);out=[]
