@@ -119,7 +119,11 @@ def configured(store,name):return record(store,'activity:'+name)
 
 def is_open(store,name,now=None):
  cfg=configured(store,name)
- return cfg.get('enabled',True)and('start'not in cfg or window(cfg,now)['active'])
+ active=cfg.get('enabled',True)and('start'not in cfg or window(cfg,now)['active'])
+ if active and name=='dream':
+  from .dream_rotation import blocked_by_feature_banner
+  if blocked_by_feature_banner(store,now):return False
+ return active
 
 def require_open(store,name):
  if not is_open(store,name):raise ValueError('Sự kiện đang đóng hoặc ngoài thời gian chạy')

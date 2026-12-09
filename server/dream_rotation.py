@@ -35,7 +35,7 @@ def defaults():
  heroes=sorted({r['kindId'] for r in table('soul') if r.get('star',0)>=3})
  artifacts=sorted(r['kindId'] for r in entities().values() if r.get('type')=='artifactFragment' and r.get('color',0)>=5)
  loot=lambda rows:[{'entityId':kind,'count':count,'extra':{}} for kind,count in rows]
- return {'enabled':True,'step':604800,'heroSource':'previous_banner','heroes':heroes,'artifacts':artifacts,'artifactMode':'pool','artifactBox':331,'artifactBoxes':[331,333],
+ return {'enabled':True,'step':604800,'heroSource':'previous_banner','heroes':heroes,'artifacts':artifacts,'artifactMode':'pool','artifactBox':331,'artifactBoxes':[331,333],'artifactChestCount':1,
   'boxes':loot([(i,1) for i in (311,312,313,314,315,321,322,323,324,325,331,332,341,342,343,354,702,712,729,730)]),
   'tickets':loot([(101,100000),(102,500),(93,50),(119,2),(120,2),(91,2),(92,2),(61003,2),(94,2),(95,1),(113,2),(114,1),(117,1),(1,500),(2,200),(60007,100)]),
   'materials':loot([(20001,30),(20002,10),(20003,3),(21001,30),(21002,10),(21003,3),(23001,30),(23002,20)]),
@@ -59,11 +59,12 @@ def validate(value):
  if not isinstance(boxes,list) or len(boxes)!=2 or boxes[0] not in (331,332) or boxes[1] not in (332,333) or any(type(i)is not int for i in boxes) or boxes[0]==boxes[1]:raise ValueError('Chọn rương thường/hiếm ở pool A và rương hiếm/quý ở pool B')
  result['artifactBoxes']=list(boxes)
  mode=value.get('artifactMode','pool')
- if mode not in ('pool','selected','random'):raise ValueError('Cách lấy mảnh bảo vật không hợp lệ')
+ if mode not in ('pool','selected','random','chest_selected','chest_random'):raise ValueError('Cách lấy bảo vật không hợp lệ')
  result['artifactMode']=mode
  artifact_box=value.get('artifactBox',331)
  if type(artifact_box)is not int or artifact_box not in (331,332,333):raise ValueError('Chọn rương bảo vật hợp lệ')
  result['artifactBox']=artifact_box
+ result['artifactChestCount']=integer(value.get('artifactChestCount',1),'Số rương bảo vật',1,1000)
  from .liveops import rewards
  for key,typ in (('boxes','box'),('tickets','money'),('materials','consumables')):
   pool=rewards(value.get(key,defaults()[key]))
@@ -116,6 +117,18 @@ def hero_pool(store,cfg,now=None):
   return []
  return cfg['heroes']
 
+def blocked_by_feature_banner(store,now=None):
+ """Dreamland yields its slot while Goku Black or Goku SSJ banner is active."""
+ from .sp_events import config as banner_config
+ clock=time.time() if now is None else now
+ protected_classes={22,47}
+ for banner in banner_config(store).get('banners',[]):
+  if not banner.get('enabled') or not banner['start']<=clock<banner['end']:continue
+  try:class_id=entity(banner['roleId']).get('classId')
+  except (KeyError,ValueError):class_id=None
+  if class_id in protected_classes:return True
+ return False
+
 def apply(store,player,now=None):
  from . import liveops
  cfg=config(store)
@@ -124,33 +137,42 @@ def apply(store,player,now=None):
  schedule=liveops.configured(store,'dream')
  period=max(0,(clock-int(schedule['start']))//cfg['step']) if 'start' in schedule else (clock+7*3600+3*86400)//cfg['step']
  heroes=hero_pool(store,cfg,clock)
- mode=cfg.get('artifactMode','pool')
- if mode=='selected':artifact_box=cfg.get('artifactBox',331)
- elif mode=='random':
-  boxes=cfg.get('artifactBoxes',[331,333]);seed=hashlib.sha256(f'dream-chest:{period}'.encode()).digest()
+ mode=cfg.get('artifactMode','pool');boxes=cfg.get('artifactBoxes',[331,333])
+ if mode in ('selected','chest_selected'):artifact_box=cfg.get('artifactBox',331)
+ elif mode in ('random','chest_random'):
+  seed=hashlib.sha256(f'dream-chest:{period}'.encode()).digest()
   artifact_box=random.Random(int.from_bytes(seed[:8],'big')).choice(boxes)
- else:artifact_box=cfg.get('artifactBoxes',[331,333])[period%2]
+ else:artifact_box=boxes[period%2]
  artifacts=artifact_fragments(artifact_box)
+ # Shuffle once per event cycle and deal without replacement. When board slots
+ # outnumber the chest pool, reshuffle a new deck; avoid repeats at deck edges.
+ seed=hashlib.sha256(f'dream-fragments:{period}:{artifact_box}'.encode()).digest()
+ rng=random.Random(int.from_bytes(seed[:8],'big'));deck=list(artifacts);rng.shuffle(deck)
+ shard_index=0;last_shard=None;assigned={}
+ for pos in sorted(rewards,key=lambda item:int(item)):
+  value=rewards[pos]
+  if value=='event':continue
+  rows=description(value)
+  for index,row in enumerate(rows):
+   if entity(row['entityId'])['type']!='artifactFragment':continue
+   if mode in ('chest_selected','chest_random'):
+    assigned[(pos,index)]={'entityId':artifact_box,'count':cfg.get('artifactChestCount',1),'extra':{}}
+    continue
+   if shard_index>=len(deck):
+    deck=list(artifacts);rng.shuffle(deck)
+    if len(deck)>1 and deck[0]['entityId']==last_shard:
+     deck[0],deck[1]=deck[1],deck[0]
+    shard_index=0
+   selected=deck[shard_index];shard_index+=1;last_shard=selected['entityId']
+   assigned[(pos,index)]={**row,'entityId':selected['entityId']}
  for pos,value in rewards.items():
   if value=='event':continue
   rows=description(value);out=[]
   for index,row in enumerate(rows):
-   # The screenshots define a fixed reward for each board position.  Only the
-   # two rotating shard families are allowed to change identity; rotating the
-   # other item types by category moved chests, currencies and materials into
-   # the wrong spaces.  In particular, a treasure chest (e.g. #333) is a board
-   # reward, not an artifact-fragment slot.
    typ=entity(row['entityId'])['type']
-   pool=heroes if typ=='soul' else artifacts if typ=='artifactFragment' else None
-   if pool:
-    if typ=='artifactFragment':
-     # One stable pseudo-random shard per space and period, drawn from the
-     # selected chest's fragment pool. Keep the screenshot's quantity.
-     seed=hashlib.sha256(f"dream:{period}:{artifact_box}:{pos}:{index}".encode()).digest()
-     selected=random.Random(int.from_bytes(seed[:8],'big')).choice(pool)
-     row={**row,'entityId':selected['entityId']}
-    else:
-     selected=pool[(period+int(pos)+index)%len(pool)]
-     row={**row,'entityId':selected,'count':row['count']}
+   if typ=='soul' and heroes:
+    selected=heroes[(period+int(pos)+index)%len(heroes)]
+    row={**row,'entityId':selected}
+   elif typ=='artifactFragment':row=assigned[(pos,index)]
    out.append(row)
   rewards[pos]=liveops.desc(out)
