@@ -25,7 +25,7 @@ def apply_once(store):
  """Apply the newly supplied rates to existing configurations once only."""
  from . import liveops
  import json,time
- key='recruit-x7-rates-2026-12-v2'
+ key='recruit-x7-rates-2026-12-v3'
  if liveops.record(store,key):return
  with store.transaction():
   if liveops.record(store,key):return

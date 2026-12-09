@@ -30,8 +30,7 @@ def install_catalog(player):
  # Older live data included a hero selection chest that this client cannot
  # actually select. Convert unopened copies to the supported fragment chest.
  for item in player.get('bag',{}).get('items',{}).values():
-  if item.get('kindId')==351 and item.get('id')==90000030:
-   item.pop('id',None)
+  if item.get('kindId')==351 and str(item.get('kindName','')).startswith('Rương chọn tướng SP'):
    item.pop('privateBoxConfig',None)
    item.update(configuration('sp20'))
 
