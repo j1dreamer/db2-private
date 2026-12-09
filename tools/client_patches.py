@@ -286,7 +286,41 @@ if (t._temp && typeof t._temp.fromPos === "number") {
 e.index = t._temp.fromPos;
 e._bye = !!t._temp.skipReward;
 }
-a && a();'''
+a && a();''',
+        '''l.setAnimation(0, c || "action", !1) && l.setCompleteListener(function(e) {
+if ((e.animation ? e.animation.name : "") === c) {
+o.node.active = !0;
+o.string = n.t("前进$1步", [ t ]);
+a.judge();
+a.manorComponent.playerMoveToPlaceById(s);
+a.index = s;
+}
+});''':'''if (a._inAuto) {
+// Auto uses the authoritative server result and skips the die and path tweens.
+a.judge();
+a.manorComponent.initThePlayerByTiledID(s, a.manorComponent.getPlayerPosData());
+a.index = s;
+var privateDreamTile = null;
+for (var privateDreamIndex = 0; privateDreamIndex < a.manorComponent._tiledObj.length; privateDreamIndex++) {
+if (Number(a.manorComponent._tiledObj[privateDreamIndex].id) === s) { privateDreamTile = a.manorComponent._tiledObj[privateDreamIndex]; break; }
+}
+a.manorComponent.onClickClearTouchData_();
+if (a.allEntityCountMap && a.entityCountMap && a.entityCountMap.length) {
+for (var privateDreamRewardIndex = 0; privateDreamRewardIndex < a.entityCountMap.length; privateDreamRewardIndex++) a.allEntityCountMap.push(a.entityCountMap[privateDreamRewardIndex]);
+a.entityCountMap = null;
+}
+a.onMoveEnd(privateDreamTile || {});
+} else {
+l.setAnimation(0, c || "action", !1) && l.setCompleteListener(function(e) {
+if ((e.animation ? e.animation.name : "") === c) {
+o.node.active = !0;
+o.string = n.t("前进$1步", [ t ]);
+a.judge();
+a.manorComponent.playerMoveToPlaceById(s);
+a.index = s;
+}
+});
+}'''
     }
     for old,new in changes.items():
         if text.count(old)!=1:raise ValueError('Unexpected dream state implementation')

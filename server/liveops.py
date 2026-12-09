@@ -186,11 +186,14 @@ def validate_activity(name,body):
    if 'rotation' in options:
     from .dream_rotation import validate as validate_dream_rotation
     out['options']['rotation']=validate_dream_rotation(options['rotation'])
+   board_version=options.get('boardMapVersion',2 if options.get('board') else 0)
+   if type(board_version)is not int or board_version not in (0,2):raise ValueError('Phiên bản map Dreamland không hợp lệ')
+   out['options']['boardMapVersion']=board_version
    for flag in ('linkDiceShop','linkRuins'):
     value=options.get(flag,True)
     if type(value) is not bool:raise ValueError('Thiết lập liên kết sự kiện không hợp lệ')
     out['options'][flag]=value
-   board=options.get('board',{})
+   board=options.get('board',{}) if board_version==2 else {}
    if not isinstance(board,dict)or len(board)>58:raise ValueError('Bàn cờ cần tối đa 58 ô')
    out['options']['board']={}
    for key,value in board.items():
@@ -274,8 +277,9 @@ def apply(store,p):
    previous=[desc(row) for row in tiles]
    use_default=previous in (['101x5000','20001x5','93x10','23001x5'],['333x1','50670x10','50680x10','50320x10'])
    from .dream_rotation import default_tile
-   target['fillReward']=desc(options['lap']);target['rewardMap']={str(i):'event'if i in EVENT_TILES else default_tile(i) if use_default else desc(tiles[(i-1)%4])for i in range(1,59)}
-   target['rewardMap'].update({key:'event'if value=='event'else desc(value)for key,value in options.get('board',{}).items()})
+   board_version=options.get('boardMapVersion',0)
+   target['fillReward']=desc(options['lap']);target['rewardMap']={str(i):'event'if i in EVENT_TILES else default_tile(i) if use_default or board_version<2 else desc(tiles[(i-1)%4])for i in range(1,59)}
+   if board_version==2:target['rewardMap'].update({key:'event'if value=='event'else desc(value)for key,value in options.get('board',{}).items()})
  apply_custom(store,p,now)
 
 def apply_custom(store,p,now=None):

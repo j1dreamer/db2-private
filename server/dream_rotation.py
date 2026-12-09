@@ -1,5 +1,6 @@
 """Dreamland rewards linked to the previous SP banner and treasure chests."""
 import copy,time
+import hashlib,random
 from functools import lru_cache
 from .inventory import entity,entities
 from .profile import table
@@ -7,9 +8,19 @@ from .state import integer
 from .item_actions import description
 
 EXTRA_TYPES=('fragment','fruitFragment','shipFragment','stone','fruit','starSign','evolutionItem','artifact','capsule','treasure','ship')
-DEFAULT_SEEDS=('333x1','50670x10','102x500','341x3','120x2','20001x10','50680x10','325x1','119x2','21001x10','50320x10','60007x100')
+# Screenshot map, translated in the client's actual path order (1..58).
+# The five event spaces are preserved; only marked soul/artifact shards rotate.
+DEFAULT_BOARD=(
+ '341x10','81004x10','80103x20','event','102x500','81004x10','342x3','93x10','341x10','313x1','102x500','322x1','event','114x2','341x10',
+ '343x1','80503x20','50710x10','102x500','313x1','80505x5','50710x10','event','80103x20','81004x10','342x3','114x2','117x2','102x500','50710x10',
+ '50710x10','313x1','324x1','314x1','event','313x1','341x20','50710x10','50710x10','50710x10','80103x20','50710x10','50710x10','50710x10','80503x20',
+ '50710x10','50710x10','50710x10','80103x20','event','50710x10','80505x5','342x3','80103x10','117x2','102x500','108x150000','50710x30'
+)
 
-def default_tile(position):return DEFAULT_SEEDS[(int(position)-1)%len(DEFAULT_SEEDS)]
+def default_tile(position):return DEFAULT_BOARD[int(position)-1]
+
+def default_board():
+ return {str(pos):('event' if value=='event' else description(value)) for pos,value in enumerate(DEFAULT_BOARD,1)}
 
 @lru_cache(maxsize=1)
 def defaults():
@@ -111,7 +122,14 @@ def apply(store,player,now=None):
    typ=entity(row['entityId'])['type']
    pool=heroes if typ=='soul' else artifacts if typ=='artifactFragment' else None
    if pool:
-    selected=pool[(period+int(pos)+index)%len(pool)]
-    row=copy.deepcopy(selected) if isinstance(selected,dict) else {**row,'entityId':selected,'count':row['count']}
+    if typ=='artifactFragment':
+     # One stable pseudo-random shard per space and period, drawn from the
+     # selected chest's fragment pool. Keep the screenshot's quantity.
+     seed=hashlib.sha256(f"dream:{period}:{artifact_box}:{pos}:{index}".encode()).digest()
+     selected=random.Random(int.from_bytes(seed[:8],'big')).choice(pool)
+     row={**row,'entityId':selected['entityId']}
+    else:
+     selected=pool[(period+int(pos)+index)%len(pool)]
+     row={**row,'entityId':selected,'count':row['count']}
    out.append(row)
   rewards[pos]=liveops.desc(out)
