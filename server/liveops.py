@@ -84,7 +84,7 @@ def rewards(value,allow_empty=False):
    extra={'star':integer(r.get('extra',{}).get('star',1),'Sao tướng',1,7)}
   elif kind==351 and r.get('extra',{}).get('id') is not None:
    ident=integer(r['extra']['id'],'Mã rương',1)
-   if ident not in (90000010,90000020,90000030):raise ValueError('Mẫu rương không hợp lệ')
+   if ident not in (90000010,90000020):raise ValueError('Mẫu rương không hợp lệ')
    extra={'id':ident}
   if r.get('extra',{}).get('expireTime') is not None:
    expiry=integer(r['extra']['expireTime'],'Hạn dùng',1,4102444800000)

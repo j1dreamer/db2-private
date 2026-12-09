@@ -63,7 +63,7 @@ def refresh(store,p):
         maps[name]['privateClaimPeriod']=period
         return maps[name]
     saved=state.get('saved',0);reach={'saveGemUpgradeLevelSaveGem':saved,'playerLevel':p['level']}
-    made('saveGemUpgradeLevel','saveGemUpgradeLevel','lifetime',reach,[('102x600',{'saveGemUpgradeLevelSaveGem':1000,'playerLevel':20}),('102x600',{'saveGemUpgradeLevelSaveGem':1000,'playerLevel':40})],needSaveGem=1000,needVip=0)
+    made('saveGemUpgradeLevel','saveGemUpgradeLevel','lifetime',reach,[('102x600',{'saveGemUpgradeLevelSaveGem':1000,'playerLevel':20}),('102x600',{'saveGemUpgradeLevelSaveGem':1000,'playerLevel':40})],needSaveGem=1000,needVip=0,leftResId=2,itemResId=3)
     freeReach={'saveGemUpgradeLevelCount':int(saved==1000)}
     made('saveGemUpgradeLevelFree','saveGemUpgradeLevelFree',day,freeReach,[('119x1',{'saveGemUpgradeLevelCount':1})],match='saveGemUpgradeLevel')
     active=min(100,p['task']['dailyActivePoint']+daily.get('filled',0))
@@ -98,6 +98,10 @@ def refresh(store,p):
         value=weekly['score'].get(name,0);info[name]={'activityName':name,'score':value,'receivedScoreMap':weekly['boxes'].get(name,{}),'isReset':False,'activityItem':{'name':name,'desc':'Private score draw','costMoneyId':cost,'rdDropListDesc':pool_desc,'needScoresDesc':json.dumps(scores),'boxDropListDescs':boxes,'start_time':ws,'end_time':we,'rewards':[]}}
         if name in RECRUIT_TICKETS or name=='scorePointStarSign':info[name]['activityItem']['rdDropListDesc']=','.join(liveops.desc([r])+'_W'+str(r['weight']) for r in liveops.score_pool(store,name))
         p.setdefault('rankScores',{})[name+'_score']=value
+        # Score/recruit events are not SP wish banners; the SP panel treats
+        # any open activity with spClassId as a selectable banner.
+        if name in ('scorePoint2','scorePoint3'):
+            info[name]['activityItem'].pop('spClassId',None)
     p['rankScores']['sp_wish_times']=weekly['spTimes']
     from .dream_rotation import default_tile
     dream=weekly['dream'];p['activity']['dream']={**dream,'activityItem':{'start_time':ws,'end_time':we,'fillReward':'93x100','rewardMap':{str(i):'event'if i in EVENT_TILES else default_tile(i) for i in range(1,59)}}}

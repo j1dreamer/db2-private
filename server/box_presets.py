@@ -24,6 +24,16 @@ def configuration(key):
 def install_catalog(player):
  boxes=player['shop'].setdefault('randomBoxList',{})
  for amount in (10,20):boxes[str(90000000+amount)]=copy.deepcopy(configuration('sp'+str(amount)))
+ # Keep the legacy catalog row so pre-existing reward references can be
+ # migrated on login, but never offer it from the admin editor or new rewards.
+ boxes['90000030']=copy.deepcopy(configuration('sp20'))
+ # Older live data included a hero selection chest that this client cannot
+ # actually select. Convert unopened copies to the supported fragment chest.
+ for item in player.get('bag',{}).get('items',{}).values():
+  if item.get('kindId')==351 and item.get('id')==90000030:
+   item.pop('id',None)
+   item.pop('privateBoxConfig',None)
+   item.update(configuration('sp20'))
 
 def grant(player,key,count):
  integer(count,'Số rương',1,100)

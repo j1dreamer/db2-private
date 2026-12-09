@@ -216,6 +216,11 @@ def offers(store,p,b):
 
 def refresh(store,p):
  maps=p['activity']['map']
+ for name in ('scorePoint2','scorePoint3'):
+  item=p['activity'].get('scorePointInfoMap',{}).get(name,{}).get('activityItem')
+  if item:item.pop('spClassId',None)
+ # The native SP panel lists every open activity with spClassId. Clear stale
+ # recruit banners there so only the scheduled SP wish banner is shown.
  for k in list(maps):
   if k.startswith(PREFIX):maps.pop(k)
  p['activity'].pop('spWishRankAllServer',None)
