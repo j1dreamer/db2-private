@@ -322,6 +322,10 @@ def handle(store,account,route,args):
             temp['idxs']=selected;temp['idx']=selected[0]
         elif action in ('scorePoint','receiveScorePointBoxReward'):
             name=name_arg(args,set(RECRUIT_TICKETS)|{'scorePointStarSign'});info=p['activity']['scorePointInfoMap'][name]
+            # Hiding a rotated Goku recruit banner in the profile is not
+            # enough: enforce the same Dreamland/recruit schedule on every
+            # draw and milestone claim request.
+            if name in ('scorePoint2','scorePoint3'):liveops.require_open(store,name)
             if action=='scorePoint':
                 times=times_arg(args);consume(p,info['activityItem']['costMoneyId'],times)
                 from .gameplay import choose
