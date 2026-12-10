@@ -198,7 +198,8 @@ class Admin:
    if key=='privateSelect'and options is None:options={'choices':[description(x)for x in SELECT]}
    if key=='dream':
     from .dream_rotation import config as dream_rotation_config,default_board as dream_default_board,previous_banner as dream_previous_banner
-    if options is None:options={'tiles':[description(x)for x in('333x1','50670x10','50680x10','50320x10')],'lap':description('93x100'),'linkDiceShop':True,'linkRuins':True}
+    if options is None:options={'tiles':[description(x)for x in('333x1','50670x10','50680x10','50320x10')],'lap':description('93x100'),'linkDiceShop':True,'linkRuins':True,'linkRecruitTickets':True}
+    options.setdefault('linkRecruitTickets',True)
     if options.get('boardMapVersion',0)<4:
      options['board']=dream_default_board();options['boardMapVersion']=4
     options['rotation']=dream_rotation_config(self.store);options['rotation']['sourceBanner']=dream_previous_banner(self.store)

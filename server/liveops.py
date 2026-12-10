@@ -120,6 +120,12 @@ def configured(store,name):return record(store,'activity:'+name)
 def is_open(store,name,now=None):
  cfg=configured(store,name)
  active=cfg.get('enabled',True)and('start'not in cfg or window(cfg,now)['active'])
+ if active and name in ('scorePoint2','scorePoint3'):
+  options=configured(store,'dream').get('options',{})
+  # Dreamland and the two Goku ticket banners share a rotation: when the
+  # dice board is open, the Black Goku and Goku SSJ recruit events are hidden.
+  # Use is_open so its own feature-banner exclusions and schedule are honored.
+  if options.get('linkRecruitTickets',True) and is_open(store,'dream',now):return False
  if active and name=='dream':
   from .dream_rotation import blocked_by_feature_banner
   if blocked_by_feature_banner(store,now):return False
@@ -193,7 +199,7 @@ def validate_activity(name,body):
    board_version=options.get('boardMapVersion',4 if options.get('board') else 0)
    if type(board_version)is not int or board_version not in (0,2,3,4):raise ValueError('Phiên bản map Dreamland không hợp lệ')
    out['options']['boardMapVersion']=board_version
-   for flag in ('linkDiceShop','linkRuins'):
+   for flag in ('linkDiceShop','linkRuins','linkRecruitTickets'):
     value=options.get(flag,True)
     if type(value) is not bool:raise ValueError('Thiết lập liên kết sự kiện không hợp lệ')
     out['options'][flag]=value
