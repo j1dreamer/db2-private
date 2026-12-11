@@ -94,7 +94,7 @@ class Admin:
    return snapshot(database)
   if path=='/admin/box-presets':
    from .box_presets import presets
-   return {'presets':[{**r,'choices':[{**v,'item':item_view(entities()[v['entityId']])}for v in r['choices']]}for r in presets().values()]}
+   return {'presets':[{**r,'choices':[{**v,'item':item_view(entities()[v['entityId']])}for v in r['choices']]}for r in presets(s).values()]}
   if path=='/admin/catalog':
    q=search_key(req.query.get('q','').strip()[:100]);typ=req.query.get('type','');color=req.query.get('color','');page,limit=page_args(req)
    all_rows=list(entities().values());groups={'artifact':('artifact','artifactFragment'),'fruit':('fruit','fruitFragment'),'ship':('ship','shipFragment')};selected=groups.get(typ,(typ,));matches=[r for r in all_rows if(not typ or r['type'] in selected)and(not color or str(r.get('color'))==color)and(not q or q in search_key(str(r['kindId'])+' '+r['kindName']+' '+labels().get(str(r['kindId']),{}).get('name','')))];matches.sort(key=lambda r:r['kindId'])
@@ -496,7 +496,7 @@ class Admin:
      p['privateGM']=b['enabled']
     elif a=='grant_box_preset':
      from .box_presets import grant as grant_preset
-     grant_preset(p,b.get('preset'),b.get('count'))
+     grant_preset(p,b.get('preset'),b.get('count'),s)
     elif a=='grant_items':
      from .adventure import grant
      grant(p,loot)

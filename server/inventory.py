@@ -20,7 +20,7 @@ def entity(kind):
 
 def active(item,now=None):return not item.get('expireTime') or item['expireTime']>=(int(time.time()*1000)if now is None else now)
 
-SP_SHARD_BOX_NAMES={'Rương chọn SP · 10 mảnh','Rương chọn SP · 20 mảnh'}
+SP_SHARD_BOX_NAMES={'Rương chọn SP · 10 mảnh','Rương chọn SP · 20 mảnh','Rương chọn SP · 60 mảnh'}
 SP_SHARD_BOX_STACK_LIMIT=9999
 
 def is_sp_shard_box(item):

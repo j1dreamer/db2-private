@@ -201,6 +201,17 @@ def current(store,now=None):
  if not liveops.is_open(store,'privateSpWish',now):return None
  return next((b for b in config(store)['banners']if b['enabled']and b['start']<=now<b['end']),None)
 
+def rotation_banner(store,now=None):
+ """Hero used by SP shard boxes: current banner, then next scheduled banner."""
+ now=time.time()if now is None else now
+ banners=[b for b in config(store)['banners']if b.get('enabled') and b.get('roleId')]
+ active=[b for b in banners if b['start']<=now<b['end']]
+ if active:return max(active,key=lambda b:(b['start'],b['id']))
+ upcoming=[b for b in banners if b['start']>now]
+ if upcoming:return min(upcoming,key=lambda b:(b['start'],b['id']))
+ ended=[b for b in banners if b['end']<=now]
+ return max(ended,key=lambda b:(b['end'],b['start'],b['id']))if ended else None
+
 def state(p,b):return p['privateActivities'].setdefault('spCampaigns',{}).setdefault(b['id'],{'days':[],'luck':0,'times':0,'gemDay':'','gemTimes':0,'claims':{},'offers':{},'credit':0})
 
 def goods_ids(b):return 1000000+(int.from_bytes(hashlib.sha256(b['id'].encode()).digest()[:4],'big')%9000000)*100

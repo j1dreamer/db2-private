@@ -37,7 +37,7 @@ def refresh(store,p):
     from . import liveops
     before=fingerprint(p)
     from .box_presets import install_catalog
-    install_catalog(p)
+    install_catalog(p,store)
     day,start,end,week,ws,we=periods();now=int(time.time()*1000)
     state=p.setdefault('privateActivities',{});daily=state.setdefault('daily',{})
     if daily.get('day')!=day:daily.clear();daily.update(day=day,filled=0,spGem=0,dial={},repeat={})
